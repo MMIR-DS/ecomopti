@@ -38,6 +38,11 @@ def validate_evaluation_horizon(train_df, test_df, horizon):
             f"Horizon {horizon} is outside overlapping follow-up support "
             f"({lower_support}, {upper_support})."
         )
+    if float(test_df["T"].max()) > float(train_df["T"].max()):
+        raise ValueError(
+            "Test follow-up exceeds the training censoring-distribution support; "
+            "IPCW evaluation cannot extrapolate beyond training follow-up."
+        )
     return float(horizon)
 
 

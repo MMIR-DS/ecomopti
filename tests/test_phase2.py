@@ -334,7 +334,7 @@ class TestMetrics:
         })
         test = pd.DataFrame({
             "E": ([1, 0, 1, 1] * 20),
-            "T": np.tile([3.0, 9.0, 15.0, 21.0], 20),
+            "T": np.tile([1.5, 7.5, 13.5, 19.5], 20),
         })
         survival = np.linspace(0.95, 0.55, len(test))
         brier = compute_brier_at_horizon(train, test, survival, 6.0)

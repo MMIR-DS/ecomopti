@@ -43,7 +43,7 @@ def test_survival_feature_contract_fails_on_schema_drift():
 
 def test_ipcw_metrics_return_finite_scores():
     train = _survival_frame(120)
-    test = _survival_frame(80, offset=0.5)
+    test = _survival_frame(80, offset=-0.5)
     survival = np.linspace(0.98, 0.4, len(test))
     brier = compute_brier_at_horizon(train, test, survival, 6.0)
     aucs, mean_auc = compute_dynamic_auc(
