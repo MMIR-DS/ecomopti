@@ -1,91 +1,49 @@
-# Phase 3: Causal Uplift Modeling
+# Phase 3 — Causal uplift benchmark (DGP v2)
 
-**Prerequisites**: Python 3.9+, install dependencies via `pip install -r src/ecomopti/phase3/requirements.txt`
+## Status and scope
 
-**Run Full Pipeline (Recommended):**  
-`python -m ecomopti.phase3.build`
+Phase 3 is a semi-synthetic causal-method benchmark, not evidence of real campaign effectiveness. It uses the public Telco snapshot as pre-treatment covariates and creates a known randomized intervention/outcome process. It does not estimate actual customer-level intervention effects from the original Telco data.
 
-**Alternative (manual):**  
-```bash
-python -m ecomopti.phase3.generate_semi_synthetic
-python -m ecomopti.phase3.estimate_propensity
-python -m ecomopti.phase3.train_uplift
-python -m ecomopti.phase3.eval_uplift
-python -m ecomopti.phase3.plots
-```
+**Phase 4 is intentionally blocked from consuming DGP v2 outputs.** Its current optimizer assumes positive relative uplift and multiplies it by the Phase 2 model-derived six-month charge proxy. DGP v2 estimates churn CATE with the opposite sign convention and has no observed economic outcome. Do not run Phase 4 until a separately reviewed Stage D changes its sign, units, value model, and policy objective.
 
-**Prerequisite:** Phase 2 must be completed first (`data/splits/`, `models/phase2/cox_model.pkl`, `rsf_model.pkl`, `clv_model.pkl` must exist).
+## Run
 
-**Produced Artifacts:**
-- `artifacts/phase3/processed/{train,val,test}_uplift.csv` → semi-synthetic uplift datasets with true_uplift & clv
-- `models/phase3/propensity_model.pkl` → calibrated propensity score model
-- `models/phase3/s_learner_fitted.pkl`, `dr_learner_fitted.pkl` → trained uplift meta-learners (XGBoost + Optuna)
-- `models/phase3/{s_learner,dr_learner,ensemble}_pred_{train,val,test}.npy` → predicted uplift scores
-- `artifacts/phase3/uplift_metrics.json` → AUOC & correlation metrics
-- `artifacts/phase3/revenue_impact.json` → business simulation (top-20% targeting)
-- `artifacts/phase3/feature_importance_*.{csv,json}` → S-Learner & DR-Learner outcome model importances
-- `plots/phase3/*.png` → propensity, uplift curves, calibration, policy, lift, feature importance, etc.
+After Phase 1 has generated the train, val and test splits:
 
-**Configuration:** `src/ecomopti/phase3/config.py`
+    PYTHONPATH=src python -m ecomopti.phase3.build
 
-**Tests:** `pytest -q`
+## DGP and estimands
 
----
+- A=1: treatment; assignment is Bernoulli with deterministic, saved e(X)=P(A=1|X).
+- Y=1: churn.
+- p0_churn: deterministic P(Y(0)=1|X).
+- p1_churn: deterministic P(Y(1)=1|X).
+- tau_cate_churn = p1_churn - p0_churn = E[Y(1)-Y(0)|X]. Beneficial treatment is negative.
+- absolute_churn_reduction = p0_churn - p1_churn. Beneficial treatment is positive.
+- Propensity is bounded by the predeclared [0.20, 0.80] design interval. No fixed-quota ranking is used.
+- DGP context and potential risks are deterministic functions of pre-treatment covariates and invariant across splits. Only assignment and observed outcomes use split-specific, recorded random seeds.
+- DGP truth, propensity, identifiers, treatment, outcomes, E and T are excluded from the ordered feature contract.
+- Random CLV quantiles, individual treatment-effect noise and revenue-weighted uplift are removed from the primary causal benchmark.
 
-## Overview
+## Estimation
 
-Phase 3 builds production-grade causal uplift models to identify customers most responsive to retention interventions:
+- S-Learner tuning and fitting use the same [X,A] representation.
+- DR-Learner nuisance predictions are out-of-fold and include separate outcome regressions for A=0 and A=1 plus an estimated propensity model.
+- DR final-stage hyperparameters are tuned against the cross-fitted DR pseudo-outcome, not raw Y.
+- The DR score is m1(X)-m0(X)+A(Y-m1(X))/e(X)-(1-A)(Y-m0(X))/(1-e(X)). Propensity truncation is used only inside this estimator; raw overlap diagnostics are retained.
 
-1. Generates realistic **semi-synthetic uplift data** using Phase 2 CLV and survival insights
-2. Estimates **calibrated propensity scores** (Logistic + isotonic calibration)
-3. Trains **S-Learner** and **DR-Learner** with XGBoost (hyper-tuned via Optuna)
-4. Combines into a **weighted ensemble** (30% S + 70% DR)
-5. Evaluates using **ground-truth AUOC** and **revenue impact simulation**
-6. Generates comprehensive diagnostics and interpretability plots
+## Evaluation
 
-Ground-truth uplift enables rigorous model comparison (rare in observational settings).
+Validation and test reports include CATE RMSE/PEHE, rank correlation, equal-count calibration bins, expected churn rate under a model-selected top-20% policy, no-treatment/random/oracle policy values, and regret against the oracle. Random-policy uncertainty is summarized over 200 independent random allocations. Unit tests repeat the DGP under multiple independent seeds.
 
----
+The policy-value unit is expected churn probability under known potential risks, not revenue, CLV, contribution margin, ROI or real campaign impact.
 
-## Key Design Decisions
+## Artifacts
 
-### Semi-Synthetic DGP (Data Generating Process)
-- Realistic heterogeneous effects: ~80% positive responders, ~20% negative (do-not-disturb)
-- Mean uplift ≈ +3%, Cohen’s d ≈ 1.0 (strong but plausible signal)
-- Confounding via tenure, charges, contract type
+- processed train/val/test CSVs and feature_contract.json
+- propensity_diagnostics.json
+- causal_metrics.json
+- S-Learner, DR-Learner and ensemble prediction arrays
+- training_diagnostics.json
 
-### Model Overview
-| Model     | Learner Type       | Base Model | Key Strength                         | Test AUOC | Test Correlation |
-|-----------|--------------------|------------|--------------------------------------|-----------|------------------|
-| S-Learner | Single model       | XGBoost    | Simple, fast, explicit interactions  | **0.1742**| 0.095            |
-| DR-Learner| Doubly robust      | XGBoost    | Better weak-signal detection         | **0.2422**| 0.134            |
-| Ensemble  | Weighted average   | –          | Combines strengths (70% DR weight)   | **0.2430**| 0.135            |
-
-### Business Simulation (Top 20% Targeting)
-| Model     | Targeted Revenue | Lift vs Random | Efficiency vs Oracle | Z-Score |
-|-----------|------------------|----------------|----------------------|---------|
-| S-Learner | $1,347           | **+35.8%**     | 35.0%                | +2.8σ   |
-| DR-Learner| $1,535           | **+58.6%**     | 39.9%                | +5.0σ   |
-| Ensemble  | **$1,525**       | **+64.3%**     | **39.6%**            | +4.6σ   |
-| Random    | $992 ± $128      | –              | 25.8%                | –       |
-| Oracle    | $3,850           | 100%           | 100%                 | –       |
-
-### Reproducibility & Robustness
-- Fixed `RANDOM_STATE = 42`
-- Optuna hyperparameter search with 25 trials per component
-- Positivity enforcement (propensity clipped [0.05, 0.95])
-- Master diagnostics with correlation, AUOC debug, and DGP validation
-- Strict Phase 2 dependency checks
-
-### Directory Structure Created
-```
-artifacts/phase3/
-├── processed/                  ← uplift CSVs with true_uplift
-├── uplift_metrics.json
-├── revenue_impact.json
-├── feature_importance_*.{csv,json}
-models/phase3/                  ← fitted uplift & propensity models + predictions
-plots/phase3/                   ← propensity, uplift curves, calibration, policy, lift, importance
-```
-
-Run `build.py` once to complete Phase 3. Results are ready for stakeholder reporting, model selection, or integration into a recommendation engine.
+Legacy AUOC/revenue-simulation artifacts and Phase 4 compatibility are not supported by this DGP version.

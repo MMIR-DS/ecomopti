@@ -1,74 +1,54 @@
-"""
-Uplift Metrics: FIXED AUOC calculation for negative mean uplift.
-"""
-
+"""CATE recovery and policy evaluation using known potential-outcome risks."""
 import numpy as np
-import logging
-from typing import Optional
+from scipy.stats import spearmanr
+from ecomopti.phase3.config import TARGET_FRACTION
 
-logger = logging.getLogger("phase3.metrics")
+def _value(p0, tau, selected):
+    return float(np.mean(p0 + selected.astype(float) * tau))
 
-__all__ = ["compute_auuc", "compute_auoc", "compute_qini"]
-
-def compute_auuc(
-    *,
-    tau_hat: np.ndarray,
-    true_uplift: np.ndarray,
-    treatment: Optional[np.ndarray] = None,
-    y: Optional[np.ndarray] = None,
-    propensity: Optional[np.ndarray] = None,
-) -> float:
-    """
-    Compute Area Under Uplift Curve - FIXED for semi-synthetic data.
-    Handles negative mean uplift correctly.
-    """
-    if np.max(np.abs(true_uplift)) < 1e-8:
-        logger.warning("All true uplift values are zero - returning 0.0")
-        return 0.0
-    
-    # Rank predictions high to low
-    order = np.argsort(-tau_hat)
-    sorted_true = true_uplift[order]
-    
-    # Cumulative uplift curve
-    cum_uplift = np.cumsum(sorted_true)
-    
-    # X-axis: fraction of population
-    n = len(cum_uplift)
-    x = np.arange(1, n + 1) / n
-    
-    # Area under curve (trapezoidal integration)
-    area = np.trapz(cum_uplift, x)
-    
-    # Perfect ranking area (all positive uplift first, then negative)
-    perfect_order = np.argsort(-true_uplift)
-    perfect_cum = np.cumsum(true_uplift[perfect_order])
-    perfect_area = np.trapz(perfect_cum, x)
-    
-    # Random baseline area (straight line from 0 to total uplift)
-    total_uplift = np.sum(true_uplift)
-    random_area = total_uplift * 0.5  # Area of triangle: base=1, height=total_uplift
-    
-    # Debug info
-    logger.debug(f"AUOC Debug: area={area:.4f}, perfect={perfect_area:.4f}, random={random_area:.4f}")
-    
-    # Handle edge cases
-    denom = perfect_area - random_area
-    if abs(denom) < 1e-8:
-        logger.warning("Denominator near zero in AUOC normalization - returning 0.0")
-        return 0.0
-    
-    # ✅ FIXED: Proper normalization that works for negative mean
-    auoc = (area - random_area) / denom
-    
-    return float(np.clip(auoc, 0.0, 1.0))
-
-
-def compute_auoc(tau_hat: np.ndarray, true_uplift: np.ndarray) -> float:
-    """Convenience wrapper: AUOC = AUUC."""
-    return compute_auuc(tau_hat=tau_hat, true_uplift=true_uplift)
-
-
-def compute_qini(tau_hat: np.ndarray, true_uplift: np.ndarray) -> float:
-    """Compute Qini coefficient (same as AUOC for our purposes)."""
-    return compute_auuc(tau_hat=tau_hat, true_uplift=true_uplift)
+def evaluate_cate_and_policy(tau_hat, p0, p1, target_fraction=TARGET_FRACTION, random_repeats=200, random_state=42):
+    tau_hat, p0, p1 = [np.asarray(x, dtype=float).reshape(-1) for x in (tau_hat, p0, p1)]
+    if len(tau_hat) == 0 or not (len(tau_hat) == len(p0) == len(p1)):
+        raise ValueError("Prediction and potential-risk arrays must be non-empty and aligned.")
+    if not (np.isfinite(tau_hat).all() and np.isfinite(p0).all() and np.isfinite(p1).all()):
+        raise ValueError("Evaluation arrays must be finite.")
+    if ((p0 < 0) | (p0 > 1) | (p1 < 0) | (p1 > 1)).any():
+        raise ValueError("Potential outcome risks must be probabilities.")
+    if not 0 < target_fraction <= 1 or random_repeats < 1:
+        raise ValueError("Invalid policy fraction or random repetition count.")
+    tau = p1 - p0
+    n, k = len(tau), max(1, int(np.ceil(len(tau) * target_fraction)))
+    model_sel, oracle_sel = np.zeros(n, bool), np.zeros(n, bool)
+    model_sel[np.argsort(tau_hat)[:k]] = True
+    oracle_sel[np.argsort(tau)[:k]] = True
+    rng = np.random.default_rng(random_state)
+    random_values = []
+    for _ in range(random_repeats):
+        selected = np.zeros(n, bool)
+        selected[rng.choice(n, k, replace=False)] = True
+        random_values.append(_value(p0, tau, selected))
+    rho = spearmanr(tau_hat, tau)[0]
+    if not np.isfinite(rho):
+        rho = 0.0
+    model_value, oracle_value = _value(p0, tau, model_sel), _value(p0, tau, oracle_sel)
+    residual = tau_hat - tau
+    order = np.argsort(tau_hat)
+    bins = np.array_split(order, min(10, n))
+    calibration = [{"n": int(len(ix)), "mean_predicted_tau": float(tau_hat[ix].mean()),
+                    "mean_true_tau": float(tau[ix].mean())} for ix in bins if len(ix)]
+    random_values = np.asarray(random_values)
+    return {
+        "cate_rmse": float(np.sqrt(np.mean(residual ** 2))),
+        "pehe": float(np.sqrt(np.mean(residual ** 2))),
+        "cate_rank_spearman": float(rho),
+        "policy_fraction": float(k / n),
+        "model_expected_churn_rate": model_value,
+        "no_treatment_expected_churn_rate": float(p0.mean()),
+        "oracle_expected_churn_rate": oracle_value,
+        "random_expected_churn_rate_mean": float(random_values.mean()),
+        "random_expected_churn_rate_std": float(random_values.std(ddof=1)) if random_repeats > 1 else 0.0,
+        "policy_regret_vs_oracle": float(max(0.0, model_value - oracle_value)),
+        "model_churn_reduction_vs_no_treatment": float(p0.mean() - model_value),
+        "oracle_churn_reduction_vs_no_treatment": float(p0.mean() - oracle_value),
+        "calibration_bins": calibration,
+    }

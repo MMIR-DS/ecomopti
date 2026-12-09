@@ -71,6 +71,18 @@ def compute_base_churn_probability(df: pd.DataFrame) -> np.ndarray:
 
 def load_phase3_uplift_with_base_churn(split: str = "val", model_hint: str = "dr_learner") -> pd.DataFrame:
     """Load uplift predictions AND compute base churn probability on-the-fly."""
+    # Fail closed: Phase 4 currently assumes positive relative uplift multiplied by
+    # a model-derived charge proxy. Phase 3 DGP v2 emits negative churn CATE and
+    # no observed economic value, so it is not a compatible optimizer input.
+    version_path = PHASE3_ARTIFACTS_DIR / "processed" / f"{split}_uplift.csv"
+    if version_path.exists():
+        version = pd.read_csv(version_path, usecols=["dgp_version"])["dgp_version"].dropna().unique()
+        if "causal_dgp_v2" in version:
+            raise DataLoadingError(
+                "Phase 3 causal_dgp_v2 is intentionally incompatible with the current "
+                "Phase 4 optimizer. Complete Stage D (sign, units, economic value and "
+                "policy objective) before running Phase 4."
+            )
     # Get customer IDs from original split (Phase 1)
     raw_split_path = SPLITS_DIR / f"{split}.csv"
     if not raw_split_path.exists():
