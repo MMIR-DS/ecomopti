@@ -20,6 +20,7 @@ warnings.filterwarnings(action='ignore', category=UserWarning, message="X does n
 from .config import MODELS_DIR, ARTIFACTS_DIR, PLOTS_DIR, HORIZON_MONTHS, PDP_TOP_FEATURES, RANDOM_STATE
 from .data_loader import load_processed, get_cached_survival  # Import from data_loader
 from .utils import safe_load_model
+from .feature_contract import load_feature_contract, survival_feature_frame
 # Remove this import - no longer needed
 # from .train_clv_model import get_cached_survival
 
