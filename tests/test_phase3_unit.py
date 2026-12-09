@@ -111,3 +111,15 @@ def test_policy_metric_rejects_misaligned_or_invalid_probabilities():
         evaluate_cate_and_policy(np.array([0.]), np.array([.2, .3]), np.array([.1, .2]))
     with pytest.raises(ValueError, match="probabilities"):
         evaluate_cate_and_policy(np.array([0.]), np.array([1.2]), np.array([.2]))
+
+
+def test_phase4_loader_fails_closed_for_causal_dgp_v2(tmp_path, monkeypatch):
+    from ecomopti.phase4 import loader as phase4_loader
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    pd.DataFrame({"dgp_version": ["causal_dgp_v2"]}).to_csv(
+        processed / "test_uplift.csv", index=False
+    )
+    monkeypatch.setattr(phase4_loader, "PHASE3_ARTIFACTS_DIR", tmp_path)
+    with pytest.raises(phase4_loader.DataLoadingError, match="Stage D"):
+        phase4_loader.load_phase3_uplift_with_base_churn("test", "dr_learner")
