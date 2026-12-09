@@ -17,6 +17,8 @@ import numpy as np
 ORACLE_OR_OUTCOME_COLUMNS = frozenset(
     {
         "customerID",
+        "E",
+        "T",
         "A",
         "Y",
         "true_uplift",
