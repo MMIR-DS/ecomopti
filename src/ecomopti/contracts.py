@@ -161,8 +161,11 @@ def derive_churn_estimands(
         raise ValueError("estimand inputs must not be empty")
     if not np.isfinite(p0).all() or not np.isfinite(relative).all():
         raise ValueError("estimand inputs must be finite")
-    if ((p0 < 0.0) | (p0 > 1.0)).any():
-        raise ValueError("baseline churn probabilities must be in [0, 1]")
+    if ((p0 <= 0.0) | (p0 > 1.0)).any():
+        raise ValueError(
+            "baseline churn probabilities must be in (0, 1]; "
+            "relative churn reduction is undefined when baseline risk is zero"
+        )
 
     p1 = p0 * (1.0 - relative)
     if ((p1 < 0.0) | (p1 > 1.0)).any():
