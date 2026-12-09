@@ -119,3 +119,9 @@ def test_dgp_manifest_rejects_oracle_features_and_real_currency_units():
 def test_dgp_manifest_rejects_split_specific_parameterization():
     with pytest.raises(ValueError, match="shared_dgp_parameters"):
         _manifest(split_policy="fit_per_split")
+
+
+@pytest.mark.parametrize("missing_id", [None, float("nan"), "", "  ", "NaN", "<NA>"])
+def test_customer_ids_reject_null_and_missing_values(missing_id):
+    with pytest.raises(ValueError, match="missing|empty"):
+        validate_customer_ids(["C1", missing_id])
