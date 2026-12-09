@@ -349,7 +349,7 @@ def main():
     plot_cox_hazard_ratios()
     plot_rsf_feature_importance()
     plot_clv_pred_vs_actual()
-    plot_calibration()
+    # Calibration is omitted until a censoring-aware calibration estimator exists.
     plot_clv_distribution()
     plot_risk_clv_scatter()
     
