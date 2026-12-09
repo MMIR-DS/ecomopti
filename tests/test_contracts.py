@@ -54,6 +54,7 @@ def test_negative_relative_reduction_means_treatment_harms_churn_risk():
     "p0, relative",
     [
         ([1.2], [0.1]),
+        ([0.0], [0.1]),
         ([0.2], [2.0]),
         ([0.2, 0.3], [0.1]),
         ([float("nan")], [0.1]),
