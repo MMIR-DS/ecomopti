@@ -2,6 +2,7 @@
 import json
 import logging
 import pandas as pd
+import numpy as np
 from sklearn.metrics import mean_absolute_error, r2_score, mean_absolute_percentage_error
 from .config import MODELS_DIR, ARTIFACTS_DIR
 
@@ -18,7 +19,7 @@ def main():
         prediction = frame["predicted_clv"].to_numpy(dtype=float)
         if len(target) == 0 or len(target) != len(prediction):
             raise ValueError(f"Invalid proxy predictions for {split}.")
-        if not (pd.notna(target).all() and pd.notna(prediction).all()):
+        if not (np.isfinite(target).all() and np.isfinite(prediction).all()):
             raise ValueError(f"Non-finite proxy values for {split}.")
         mae = float(mean_absolute_error(target, prediction))
         r2 = float(r2_score(target, prediction))
