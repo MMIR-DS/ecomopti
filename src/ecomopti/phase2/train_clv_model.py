@@ -114,9 +114,12 @@ def main():
         
         pred = model.predict(X_df)
         
+        proxy_target = df["base_clv"].to_numpy(dtype=float)
         pd.DataFrame({
             "customerID": df["customerID"],
-            "actual_clv": df["base_clv"],
+            "proxy_target": proxy_target,
+            # Legacy aliases retained for downstream Phase 4 compatibility.
+            "actual_clv": proxy_target,
             "predicted_clv": pred
         }).to_csv(ARTIFACTS_DIR / f"clv_{split}_predictions.csv", index=False)
         logger.info(f"Saved CLV predictions for {split}: {len(pred)} rows")

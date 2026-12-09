@@ -1,81 +1,81 @@
-"""
-RSF Evaluation: C-index and Integrated Brier Score.
-Fixed: Ensure time points count matches predictions exactly.
-"""
-
+"""Evaluate RSF with censoring-aware metrics and supported training-derived time grids."""
+import json
 import logging
 import joblib
 import numpy as np
-import json
-from .config import MODELS_DIR, RANDOM_STATE
-from .data_loader import load_processed
-import warnings
-warnings.filterwarnings(
-    "ignore", 
-    category=DeprecationWarning, 
-    module="sksurv.metrics",
-    message="`trapz` is deprecated"
-)
 from sksurv.metrics import concordance_index_censored, integrated_brier_score
 from sksurv.util import Surv
+from .config import MODELS_DIR, HORIZON_MONTHS
+from .data_loader import load_processed
+from .feature_contract import load_feature_contract, survival_feature_frame
+from .metrics import compute_dynamic_auc, validate_evaluation_horizon
 
 logger = logging.getLogger("phase2.eval_rsf")
 
-def evaluate_split(split: str):
-    """Evaluate RSF on a single split."""
-    logger.info(f"Evaluating RSF on {split}")
-    
+
+def _supported_time_grid(train, test, n_times=20):
+    lower = max(float(train["T"].min()), float(test["T"].min()))
+    upper = min(float(train["T"].max()), float(test["T"].max()))
+    if not upper > lower:
+        raise ValueError("Train/test follow-up intervals do not overlap.")
+    start = np.nextafter(lower, upper)
+    end = np.nextafter(upper, lower)
+    grid = np.linspace(start, end, num=n_times)
+    grid = np.unique(grid[grid > 0])
+    if len(grid) < 2:
+        raise ValueError("Insufficient overlapping follow-up support for IBS.")
+    return grid
+
+
+def evaluate_split(split):
+    logger.info("Evaluating RSF on %s", split)
+    train = load_processed("train")
     df = load_processed(split)
-    y = Surv.from_dataframe(event="E", time="T", data=df)
-    X = df.drop(columns=["E", "T", "customerID","tenure"])
-    
+    features = load_feature_contract(MODELS_DIR, "rsf")
+    X = survival_feature_frame(df, features)
     model = joblib.load(MODELS_DIR / "rsf_model.pkl")
-    pred = model.predict(X)
-    
-    # C-index
-    event_field, time_field = y.dtype.names
-    c_index = concordance_index_censored(
-        y[event_field], y[time_field], pred
-    )[0]
-    
-    # === FIXED: Compute time points and deduplicate ===
-    event_times = df.loc[df["E"] == 1, "T"]
-    
-    # Generate time points
-    if len(event_times) >= 15:
-        times = np.percentile(event_times, np.linspace(5, 95, 15))
-    else:
-        times = np.unique(event_times)
-    
-    # === CRITICAL: Remove duplicates after clipping ===
-    max_time = df["T"].max() - 1e-5  # Ensure strictly less than max
-    times = np.unique(np.clip(times, 0, max_time))  # DEDUPLICATE & SORT
-    
-    # Predict survival functions at these EXACT times
-    surv_funcs = model.predict_survival_function(X)
-    preds = np.vstack([fn(times) for fn in surv_funcs])
-    
-    # IBS
-    df_train = load_processed("train")
-    y_train = Surv.from_dataframe(event="E", time="T", data=df_train)
-    ibs = integrated_brier_score(y_train, y, preds, times)
-    
-    logger.info(f"{split.upper()}: C-index={c_index:.4f} | IBS={ibs:.4f} | n_times={len(times)}")
-    return c_index, ibs
+    y_train = Surv.from_dataframe(event="E", time="T", data=train)
+    y_test = Surv.from_dataframe(event="E", time="T", data=df)
+    risk = np.asarray(model.predict(X), dtype=float).reshape(-1)
+    if len(risk) != len(df) or not np.isfinite(risk).all():
+        raise ValueError("RSF returned invalid or misaligned risk predictions.")
+    event_field, time_field = y_test.dtype.names
+    c_index = float(concordance_index_censored(
+        y_test[event_field], y_test[time_field], risk
+    )[0])
+    times = _supported_time_grid(train, df)
+    survival_functions = model.predict_survival_function(X)
+    survival_estimates = np.vstack([fn(times) for fn in survival_functions])
+    if survival_estimates.shape != (len(df), len(times)):
+        raise ValueError("RSF survival predictions are not aligned to rows/time grid.")
+    if not np.isfinite(survival_estimates).all() or (
+        (survival_estimates < 0) | (survival_estimates > 1)
+    ).any():
+        raise ValueError("RSF survival predictions must be finite probabilities in [0, 1].")
+    ibs = float(integrated_brier_score(y_train, y_test, survival_estimates, times))
+    horizon = min(float(HORIZON_MONTHS), float(np.nextafter(times[-1], times[0])))
+    validate_evaluation_horizon(train, df, horizon)
+    aucs, mean_auc = compute_dynamic_auc(train, df, risk, [horizon])
+    result = {
+        "model": "Random Survival Forest",
+        "split": split,
+        "c_index": c_index,
+        "integrated_brier_score_ipcw": ibs,
+        "ibs_time_grid_months": [float(value) for value in times],
+        "cumulative_dynamic_auc": {str(horizon): float(aucs[0])},
+        "mean_cumulative_dynamic_auc": mean_auc,
+        "evaluation_note": "IPCW metrics use the training split's censoring distribution.",
+    }
+    logger.info("%s: C-index=%.4f | IPCW IBS=%.4f", split.upper(), c_index, ibs)
+    return result
+
 
 def main():
-    """Evaluate RSF on val and test splits."""
     if not (MODELS_DIR / "rsf_model.pkl").exists():
         raise FileNotFoundError("RSF model not found. Run train_rsf.py first.")
-    
-    results = {}
-    for split in ["val", "test"]:
-        c_index, ibs = evaluate_split(split)
-        results[split] = {"c_index": float(c_index), "ibs": float(ibs)}
-    
-    # Save results
+    results = {split: evaluate_split(split) for split in ("val", "test")}
     (MODELS_DIR / "rsf_metrics.json").write_text(json.dumps(results, indent=2))
-    logger.info(f"Saved RSF metrics: {MODELS_DIR / 'rsf_metrics.json'}")
+
 
 if __name__ == "__main__":
     main()

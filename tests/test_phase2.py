@@ -31,6 +31,7 @@ from ecomopti.phase2.config import (
 from ecomopti.phase2.data_loader import load_processed, get_cached_survival, _PROCESSED_CACHE
 from ecomopti.phase2.build import check_leakage_prevention, check_survival_models
 from ecomopti.phase2.utils import safe_load_model
+from ecomopti.phase2.feature_contract import load_feature_contract, survival_feature_frame
 
 
 # =========================================================
@@ -205,14 +206,14 @@ class TestSurvivalModels:
     
     def test_cox_model_can_predict(self, cox_model, sample_processed_data):
         """Cox model should produce valid predictions."""
-        X = sample_processed_data.drop(columns=["E", "T", "customerID"])
+        X = survival_feature_frame(sample_processed_data, load_feature_contract(MODELS_DIR, "cox"))
         pred = cox_model.predict_partial_hazard(X)
         assert len(pred) == len(sample_processed_data)
         assert np.isfinite(pred).all(), "Predictions must be finite"
     
     def test_rsf_model_can_predict(self, rsf_model, sample_processed_data):
         """RSF model should produce valid predictions."""
-        X = sample_processed_data.drop(columns=["E", "T", "customerID"])
+        X = survival_feature_frame(sample_processed_data, load_feature_contract(MODELS_DIR, "rsf"))
         pred = rsf_model.predict(X)
         assert len(pred) == len(sample_processed_data)
         assert np.isfinite(pred).all(), "Predictions must be finite"
@@ -227,8 +228,12 @@ class TestSurvivalModels:
     def test_cox_metrics_exist(self):
         """Cox evaluation metrics should be saved."""
         for split in ["val", "test"]:
-            assert (MODELS_DIR / f"{split}_metrics.json").exists()
-            assert (MODELS_DIR / f"{split}_calibration.csv").exists()
+            path = MODELS_DIR / f"{split}_metrics.json"
+            assert path.exists()
+            metrics = json.loads(path.read_text())
+            assert "brier_ipcw_at_horizon" in metrics
+            assert "bootstrap" in metrics
+            assert metrics["bootstrap"]["attempted"] == BOOTSTRAP_N
     
     def test_rsf_metrics_exist(self):
         """RSF evaluation metrics should be saved."""
@@ -253,7 +258,8 @@ class TestCLVModel:
             assert path.exists(), f"Missing CLV predictions for {split}"
             
             df = pd.read_csv(path)
-            assert "actual_clv" in df.columns
+            assert "proxy_target" in df.columns
+            assert "actual_clv" in df.columns  # legacy Phase 4 compatibility
             assert "predicted_clv" in df.columns
             assert len(df) > 0
     
@@ -278,6 +284,8 @@ class TestCLVModel:
         
         for split in ["train", "val", "test"]:
             assert split in metrics
+            assert metrics[split]["target_name"] == "CLV_6_proxy"
+            assert "not observed future revenue" in metrics[split]["target_semantics"]
             assert "r2" in metrics[split]
             assert "mae" in metrics[split]
             assert metrics[split]["r2"] > 0.9, f"R² too low for {split}"
@@ -287,36 +295,25 @@ class TestBuildOrchestration:
     """Test the build.py orchestration logic."""
     
     def test_build_main_sequence(self):
-        """Verify build.py calls modules in correct order."""
-        # Mock all training modules to test orchestration logic
-        with patch("ecomopti.phase2.build.train_cox") as mock_cox, \
-             patch("ecomopti.phase2.build.train_rsf") as mock_rsf, \
-             patch("ecomopti.phase2.build.train_clv_model") as mock_clv, \
-             patch("ecomopti.phase2.build.check_survival_models") as mock_check, \
-             patch("ecomopti.phase2.build.check_leakage_prevention") as mock_leakage, \
-             patch("ecomopti.phase2.build.get_cached_survival") as mock_cache, \
-             patch("ecomopti.phase2.build.validate_phase1"), \
-             patch("ecomopti.phase2.build.ensure_dirs"):
-            
-            # Simulate successful training
-            mock_cox.main = MagicMock()
-            mock_rsf.main = MagicMock()
-            mock_clv.main = MagicMock()
-            
-            # Import and run main
-            from ecomopti.phase2.build import main
-            try:
-                main()
-            except:
-                pass  # We expect this to fail due to mocking
-            
-            # Verify call order
-            mock_cox.main.assert_called_once()
-            mock_rsf.main.assert_called_once()
-            mock_check.assert_called_once()  # Check models exist BEFORE CLV
-            mock_leakage.assert_called_once()  # Leakage check BEFORE CLV
-            mock_clv.main.assert_called_once()
-    
+        """Verify every build stage executes in order without swallowing failures."""
+        from ecomopti.phase2 import build
+        with patch.object(build, "train_cox") as mock_cox, \
+             patch.object(build, "train_rsf") as mock_rsf, \
+             patch.object(build, "train_clv_model") as mock_clv, \
+             patch.object(build, "eval_cox") as mock_eval_cox, \
+             patch.object(build, "eval_rsf") as mock_eval_rsf, \
+             patch.object(build, "eval_clv") as mock_eval_clv, \
+             patch.object(build, "plots") as mock_plots, \
+             patch.object(build, "check_survival_models"), \
+             patch.object(build, "check_leakage_prevention"), \
+             patch.object(build, "get_cached_survival"), \
+             patch.object(build, "validate_phase1"), \
+             patch.object(build, "ensure_dirs"):
+            build.main()
+            for module in (mock_cox, mock_rsf, mock_clv, mock_eval_cox,
+                           mock_eval_rsf, mock_eval_clv, mock_plots):
+                module.main.assert_called_once()
+
     def test_build_fails_without_phase1(self):
         """build.py should fail fast if Phase 1 is missing."""
         from ecomopti.phase2.build import main
@@ -329,45 +326,41 @@ class TestBuildOrchestration:
 class TestMetrics:
     """Test statistical metrics and evaluation functions."""
     
-    def test_calibration_table_shape(self):
-        """Calibration table should have correct structure."""
-        from ecomopti.phase2.metrics import calibration_table
-        
-        # Mock predictions and observations
-        preds = np.random.uniform(0, 1, 1000)
-        obs = np.random.randint(0, 2, 1000)
-        
-        cal = calibration_table(preds, obs, n_bins=10)
-        assert len(cal) <= 10  # May be fewer if bins are merged
-        assert "pred_mean" in cal.columns
-        assert "obs_rate" in cal.columns
-        assert "n" in cal.columns
-    
+    def test_brier_and_auc_are_censoring_aware(self):
+        from ecomopti.phase2.metrics import compute_brier_at_horizon, compute_dynamic_auc
+        train = pd.DataFrame({
+            "E": ([1, 0, 1, 1] * 30),
+            "T": np.tile([2.0, 8.0, 14.0, 20.0], 30),
+        })
+        test = pd.DataFrame({
+            "E": ([1, 0, 1, 1] * 20),
+            "T": np.tile([3.0, 9.0, 15.0, 21.0], 20),
+        })
+        survival = np.linspace(0.95, 0.55, len(test))
+        brier = compute_brier_at_horizon(train, test, survival, 6.0)
+        assert 0 <= brier <= 1
+        aucs, mean_auc = compute_dynamic_auc(train, test, np.linspace(0.1, 2, len(test)), [6.0])
+        assert len(aucs) == 1
+        assert 0 <= aucs[0] <= 1
+        assert 0 <= mean_auc <= 1
+
     def test_bootstrap_c_index_convergence(self, cox_model):
         """Bootstrap CI should converge with reasonable variance."""
         from ecomopti.phase2.metrics import bootstrap_c_index
         
         df = load_processed("val").head(200)  # Use small sample for speed
         
-        mean, (lo, hi) = bootstrap_c_index(cox_model, df, n_bootstrap=50)
+        mean, (lo, hi), diagnostics = bootstrap_c_index(
+            cox_model, df, n_bootstrap=50,
+            feature_names=load_feature_contract(MODELS_DIR, "cox"),
+            min_success_fraction=0.5,
+        )
         
+        assert diagnostics["attempted"] == 50
+        assert diagnostics["successful"] + diagnostics["failed"] == 50
         assert 0 <= lo <= mean <= hi <= 1, "CI bounds invalid"
         assert hi - lo < 0.2, f"CI too wide: {hi-lo:.3f} (indicates high variance)"
     
-    def test_brier_score_range(self):
-        """Brier score should be between 0 and 1."""
-        from ecomopti.phase2.metrics import compute_brier_at_horizon
-        
-        # Mock model
-        mock_model = MagicMock()
-        mock_model.predict_survival_function.return_value = pd.DataFrame(
-            {HORIZON_MONTHS: np.random.uniform(0.8, 1.0, 100)}
-        )
-        
-        df = load_processed("val").head(100)
-        brier, _, _ = compute_brier_at_horizon(mock_model, df, HORIZON_MONTHS)
-        
-        assert 0 <= brier <= 1, f"Brier score out of bounds: {brier}"
 
 
 class TestPlotsGeneration:
@@ -384,7 +377,7 @@ class TestPlotsGeneration:
             "cox_hazard_ratios.png",
             "clv_pred_vs_actual.png",
             "clv_distribution.png",
-            "risk_vs_clv.png",
+            "risk_vs_clv_segmented.png",
         ]
         
         for plot in required_plots:

@@ -1,55 +1,50 @@
-"""
-CLV Evaluation: Compute metrics on test set.
-"""
-
-import logging
-import joblib
+"""Evaluate the model-derived six-month charge proxy, not observed CLV."""
 import json
+import logging
 import pandas as pd
 from sklearn.metrics import mean_absolute_error, r2_score, mean_absolute_percentage_error
 from .config import MODELS_DIR, ARTIFACTS_DIR
 
 logger = logging.getLogger("phase2.eval_clv")
 
+
 def main():
-    """Evaluate CLV model on test set."""
-    logger.info("=" * 60)
-    logger.info("EVALUATING CLV MODEL")
-    logger.info("=" * 60)
-    
-    # Load model and preprocessor
-    model = joblib.load(MODELS_DIR / "clv_model.pkl")
-    pre = joblib.load(ARTIFACTS_DIR / "preprocessor_clv.pkl")
-    
-    # Load test predictions (created by train_clv_model.py)
-    test_pred = pd.read_csv(ARTIFACTS_DIR / "clv_test_predictions.csv")
-    train_pred = pd.read_csv(ARTIFACTS_DIR / "clv_train_predictions.csv")
-    val_pred = pd.read_csv(ARTIFACTS_DIR / "clv_val_predictions.csv")
-    
-    # Compute metrics for all splits
     metrics = {}
-    for split, df in [("train", train_pred), ("val", val_pred), ("test", test_pred)]:
-        mae = mean_absolute_error(df["actual_clv"], df["predicted_clv"])
-        r2 = r2_score(df["actual_clv"], df["predicted_clv"])
-        mape = mean_absolute_percentage_error(df["actual_clv"], df["predicted_clv"])
-        
+    for split in ("train", "val", "test"):
+        path = ARTIFACTS_DIR / f"clv_{split}_predictions.csv"
+        frame = pd.read_csv(path)
+        target_column = "proxy_target" if "proxy_target" in frame.columns else "actual_clv"
+        target = frame[target_column].to_numpy(dtype=float)
+        prediction = frame["predicted_clv"].to_numpy(dtype=float)
+        if len(target) == 0 or len(target) != len(prediction):
+            raise ValueError(f"Invalid proxy predictions for {split}.")
+        if not (pd.notna(target).all() and pd.notna(prediction).all()):
+            raise ValueError(f"Non-finite proxy values for {split}.")
+        mae = float(mean_absolute_error(target, prediction))
+        r2 = float(r2_score(target, prediction))
+        mape = float(mean_absolute_percentage_error(target, prediction))
         metrics[split] = {
-            "mae": float(mae),
-            "r2": float(r2),
-            "mape": float(mape),
-            "mean_actual": float(df["actual_clv"].mean()),
-            "mean_predicted": float(df["predicted_clv"].mean())
+            "target_name": "CLV_6_proxy",
+            "target_semantics": (
+                "Cox six-month survival probability multiplied by monthly charges "
+                "and horizon; model-derived illustrative proxy, not observed future revenue or CLV."
+            ),
+            "mae": mae,
+            "r2": r2,
+            "mape": mape,
+            "mean_proxy_target": float(target.mean()),
+            "mean_predicted_proxy": float(prediction.mean()),
+            # Compatibility aliases; do not interpret as actual CLV accuracy.
+            "legacy_mae": mae,
+            "legacy_r2": r2,
+            "legacy_mape": mape,
         }
-        
-        logger.info(f"{split.upper()}: MAE=${mae:.2f} | R²={r2:.4f} | MAPE={mape:.2%}")
-    
-    # Save metrics
+        logger.info("%s proxy: MAE=%.3f | R2=%.4f | MAPE=%.2f%%",
+                    split.upper(), mae, r2, 100 * mape)
     (MODELS_DIR / "clv_metrics.json").write_text(json.dumps(metrics, indent=2))
-    logger.info(f"Saved CLV metrics: {MODELS_DIR / 'clv_metrics.json'}")
-    
-    logger.info("=" * 60)
-    logger.info("✅ CLV EVALUATION COMPLETE")
-    logger.info("=" * 60)
+    logger.info("Saved proxy-target evaluation metrics.")
+
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     main()

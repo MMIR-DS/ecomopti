@@ -95,7 +95,7 @@ def plot_rsf_feature_importance():
     logger.info(f"Saved: {PLOTS_DIR / 'rsf_importance.png'}")
 
 def plot_clv_pred_vs_actual():
-    """CLV predictions vs actual."""
+    """Compare predictions with the Cox-derived six-month charge proxy."""
     model = safe_load_model(MODELS_DIR / "clv_model.pkl", "CLV")
     pre = safe_load_model(ARTIFACTS_DIR / "preprocessor_clv.pkl", "CLV Preprocessor")
     df = load_processed("val")
@@ -112,49 +112,25 @@ def plot_clv_pred_vs_actual():
     plt.figure(figsize=(10, 6))
     plt.scatter(df["base_clv"], y_pred, alpha=0.5, s=15, color="purple")
     plt.plot([df["base_clv"].min(), df["base_clv"].max()], [df["base_clv"].min(), df["base_clv"].max()], "r--")
-    plt.title(f"CLV: Pred vs Actual (MAE=${mae:.2f})")
-    plt.xlabel("Actual CLV ($)")
-    plt.ylabel("Predicted CLV ($)")
+    plt.title(f"Six-month charge proxy: prediction vs derived target (MAE={mae:.2f})")
+    plt.xlabel("Derived six-month charge proxy")
+    plt.ylabel("Predicted six-month charge proxy")
     plt.tight_layout()
     plt.savefig(PLOTS_DIR / "clv_pred_vs_actual.png", dpi=150, bbox_inches="tight")
     plt.close()
     logger.info(f"Saved: {PLOTS_DIR / 'clv_pred_vs_actual.png'}")
 
-def plot_calibration():
-    """Calibration curve for Cox model at 6-month horizon."""
-    fig, axes = plt.subplots(1, 2, figsize=(14, 6))
-    
-    for idx, split in enumerate(["val", "test"]):
-        cal_path = MODELS_DIR / f"{split}_calibration.csv"
-        if not cal_path.exists():
-            logger.warning(f"Calibration file not found: {cal_path}")
-            continue
-            
-        cal = pd.read_csv(cal_path)
-        
-        axes[idx].plot(cal["pred_mean"], cal["obs_rate"], marker='o', label="Model")
-        axes[idx].plot([0, 1], [0, 1], linestyle="--", color="gray", label="Perfect")
-        axes[idx].set_title(f"Calibration ({split})")
-        axes[idx].set_xlabel("Predicted churn probability")
-        axes[idx].set_ylabel("Observed churn rate")
-        axes[idx].legend()
-        axes[idx].grid(True, alpha=0.3)
-    
-    plt.tight_layout()
-    plt.savefig(PLOTS_DIR / "cox_calibration.png", dpi=150, bbox_inches="tight")
-    plt.close()
-    logger.info(f"Saved: {PLOTS_DIR / 'cox_calibration.png'}")
-
 def plot_clv_distribution():
-    """Histogram of actual vs predicted CLV."""
+    """Histogram of the derived proxy target and its prediction."""
     # Load predictions which already contains both actual and predicted CLV
     pred_df = pd.read_csv(ARTIFACTS_DIR / "clv_test_predictions.csv")
     
     plt.figure(figsize=(12, 6))
-    plt.hist(pred_df["actual_clv"], bins=50, alpha=0.6, label="Actual CLV", color="steelblue")
-    plt.hist(pred_df["predicted_clv"], bins=50, alpha=0.6, label="Predicted CLV", color="darkorange")
-    plt.title("CLV Distribution: Actual vs Predicted")
-    plt.xlabel("CLV ($)")
+    target = pred_df["proxy_target"] if "proxy_target" in pred_df.columns else pred_df["actual_clv"]
+    plt.hist(target, bins=50, alpha=0.6, label="Derived proxy target", color="steelblue")
+    plt.hist(pred_df["predicted_clv"], bins=50, alpha=0.6, label="Predicted proxy", color="darkorange")
+    plt.title("Six-month charge proxy: target vs prediction")
+    plt.xlabel("Illustrative proxy units (not observed revenue)")
     plt.ylabel("Number of customers")
     plt.legend()
     plt.tight_layout()
@@ -189,17 +165,17 @@ def plot_risk_clv_scatter():
         (df["risk"] <= risk_median) & (df["clv"] < clv_median),
         (df["risk"] > risk_median) & (df["clv"] < clv_median)
     ]
-    choices = ["Stable Value", "At-Risk High-Value", "Safe Low-Value", "High-Risk Low-Value"]
+    choices = ["Lower Risk / Higher Proxy", "Higher Risk / Higher Proxy", "Lower Risk / Lower Proxy", "Higher Risk / Lower Proxy"]
     df["segment"] = np.select(conditions, choices, default="Uncategorized")
     
     # Plot setup
     plt.figure(figsize=(12, 8))
     
     # Scatter by segment (color and marker)
-    colors = {"Stable Value": "steelblue", "At-Risk High-Value": "darkred", 
-              "Safe Low-Value": "lightgray", "High-Risk Low-Value": "orange"}
-    markers = {"Stable Value": "o", "At-Risk High-Value": "s", 
-               "Safe Low-Value": "^", "High-Risk Low-Value": "x"}
+    colors = {"Lower Risk / Higher Proxy": "steelblue", "Higher Risk / Higher Proxy": "darkred",
+              "Lower Risk / Lower Proxy": "lightgray", "Higher Risk / Lower Proxy": "orange"}
+    markers = {"Lower Risk / Higher Proxy": "o", "Higher Risk / Higher Proxy": "s",
+               "Lower Risk / Lower Proxy": "^", "Higher Risk / Lower Proxy": "x"}
     
     for segment in choices:
         seg_data = df[df["segment"] == segment]
@@ -211,11 +187,11 @@ def plot_risk_clv_scatter():
     plt.axvline(x=risk_median, color='black', linestyle='--', alpha=0.5, 
                 label=f'Median Risk ({risk_median:.2f})')
     plt.axhline(y=clv_median, color='black', linestyle='--', alpha=0.5, 
-                label=f'Median CLV (${clv_median:.0f})')
+                label=f'Median proxy ({clv_median:.2f})')
     
     # 🔷 ANNOTATE: Add segment statistics
     stats_text = "\n".join([
-        f"{seg}: Avg CLV=${df[df['segment']==seg]['clv'].mean():.0f}, "
+        f"{seg}: Avg proxy={df[df['segment']==seg]['clv'].mean():.2f}, "
         f"Churn Rate={df[df['segment']==seg]['E'].mean():.1%}"
         for seg in choices
     ])
@@ -224,9 +200,9 @@ def plot_risk_clv_scatter():
              bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.8))
     
     # Formatting
-    plt.title("Risk vs CLV: Customer Segmentation", fontsize=14, fontweight='bold')
-    plt.xlabel("Cox Risk Score (higher = more likely to churn)", fontsize=12)
-    plt.ylabel(f"6-Month CLV ($)", fontsize=12)
+    plt.title("Cox risk vs derived charge proxy (descriptive only)", fontsize=14, fontweight='bold')
+    plt.xlabel("Cox risk score (higher = greater relative hazard)", fontsize=12)
+    plt.ylabel("Six-month survival-weighted charge proxy", fontsize=12)
     plt.legend(loc='upper left', fontsize=9)
     plt.grid(True, alpha=0.3)
     plt.tight_layout()
@@ -235,37 +211,39 @@ def plot_risk_clv_scatter():
     plt.savefig(PLOTS_DIR / "risk_vs_clv_segmented.png", dpi=150, bbox_inches="tight")
     plt.close()
     
-    # 🔷 EXPORT: Save segment assignments for CRM
+    # Export descriptive proxy-based segments; this is not a CRM targeting recommendation.
     export_path = ARTIFACTS_DIR / "customer_segments_test.csv"
     df[["customerID", "risk", "clv", "segment"]].to_csv(export_path, index=False)
     
     logger.info(f"Saved segmented plot: {PLOTS_DIR / 'risk_vs_clv_segmented.png'}")
-    logger.info(f"Saved segment assignments: {export_path}")
+    logger.info(f"Saved descriptive proxy-based segments: {export_path}")
 
 def plot_time_dependent_roc():
+    """Plot IPCW cumulative/dynamic AUC, accounting for right censoring."""
+    train = load_processed("train")
     df = load_processed("val")
-    cox = safe_load_model(MODELS_DIR / "cox_model.pkl", "Cox")
-    X = df.drop(columns=["E", "T", "customerID"])
-    risk = cox.predict_partial_hazard(X).squeeze()
-    
-    fig, axes = plt.subplots(1, 3, figsize=(14, 5))
-    
-    for idx, horizon in enumerate([6, 12, 18]):
-        observed = ((df["T"] <= horizon) & (df["E"] == 1)).astype(int)
-        fpr, tpr, _ = roc_curve(observed, risk)  # ✅ Keep this fixed line
-        roc_auc = auc(fpr, tpr)
-        
-        axes[idx].plot(fpr, tpr, color='steelblue', lw=2, label=f'AUC = {roc_auc:.3f}')
-        axes[idx].plot([0, 1], [0, 1], 'k--', lw=1, alpha=0.3)
-        axes[idx].set_title(f'{horizon}-month ROC')
-        axes[idx].legend()
-        axes[idx].set_xlabel('False Positive Rate')
-        axes[idx].set_ylabel('True Positive Rate')
-    
+    model = safe_load_model(MODELS_DIR / "cox_model.pkl", "Cox")
+    features = load_feature_contract(MODELS_DIR, "cox")
+    X = survival_feature_frame(df, features)
+    risk = np.asarray(model.predict_partial_hazard(X)).reshape(-1)
+    y_train = Surv.from_dataframe(event="E", time="T", data=train)
+    y_test = Surv.from_dataframe(event="E", time="T", data=df)
+    supported = [h for h in (6, 12, 18) if h < min(train["T"].max(), df["T"].max())]
+    if not supported:
+        raise ValueError("No supported horizons for cumulative/dynamic AUC plot.")
+    aucs, mean_auc = cumulative_dynamic_auc(y_train, y_test, risk, np.asarray(supported))
+    fig, ax = plt.subplots(figsize=(9, 5))
+    ax.plot(supported, aucs, marker="o", label=f"Mean AUC = {mean_auc:.3f}")
+    ax.set_ylim(0.0, 1.0)
+    ax.set_xlabel("Horizon (months)")
+    ax.set_ylabel("Cumulative/dynamic AUC (IPCW)")
+    ax.set_title("Cox time-dependent discrimination (censoring-aware)")
+    ax.legend()
+    ax.grid(True, alpha=0.3)
     plt.tight_layout()
     plt.savefig(PLOTS_DIR / "cox_time_dependent_roc.png", dpi=150, bbox_inches="tight")
     plt.close()
-    logger.info(f"Saved: {PLOTS_DIR / 'cox_time_dependent_roc.png'}")
+    logger.info("Saved censoring-aware dynamic AUC plot.")
 
 def plot_clv_residuals():
     """CLV residuals vs fitted to check model assumptions."""
@@ -343,7 +321,7 @@ def plot_clv_partial_dependence():
             kind="both", subsample=800, random_state=RANDOM_STATE, 
             grid_resolution=20, ax=ax  # Higher resolution for cleaner curves
         )
-        ax.set_title("CLV Partial Dependence: Top Non-Leakage Features", 
+        ax.set_title("Six-month charge proxy: top non-leakage features", 
                      fontsize=14, fontweight='bold')
         ax.set_xlabel("Feature Value", fontsize=12)
         ax.set_ylabel("Partial Dependence (CLV $)", fontsize=12)
