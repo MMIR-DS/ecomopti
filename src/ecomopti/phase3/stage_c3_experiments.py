@@ -245,6 +245,21 @@ def diagnose_dr_nuisance(
     inverse_weights = np.where(a == 1, 1.0 / e_clipped, 1.0 / (1.0 - e_clipped))
     quantiles = [0, 0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99, 1]
     q = lambda values: {str(v): float(np.quantile(values, v)) for v in quantiles}
+    propensity_by_arm = {}
+    weights_by_arm = {}
+    for arm in (0, 1):
+        arm_mask = a == arm
+        arm_e = ehat[arm_mask]
+        arm_w = inverse_weights[arm_mask]
+        propensity_by_arm[str(arm)] = {
+            "n": int(arm_mask.sum()),
+            "min": float(arm_e.min()), "max": float(arm_e.max()),
+            "quantiles": q(arm_e),
+        }
+        weights_by_arm[str(arm)] = {
+            "n": int(arm_mask.sum()),
+            "max": float(arm_w.max()), "quantiles": q(arm_w),
+        }
     diagnostics = {
         "n": int(len(y)),
         "raw_estimated_propensity": {
@@ -253,6 +268,8 @@ def diagnose_dr_nuisance(
             "pct_below_05": float(np.mean(ehat < .05) * 100),
             "pct_above_95": float(np.mean(ehat > .95) * 100),
             "brier_vs_true_propensity": float(np.mean((ehat - true_e) ** 2)),
+            "by_treatment_arm": propensity_by_arm,
+            "true_propensity_quantiles": q(true_e),
         },
         "clipped_estimated_propensity": {
             "min": float(e_clipped.min()), "max": float(e_clipped.max()),
@@ -260,6 +277,7 @@ def diagnose_dr_nuisance(
         },
         "inverse_probability_weights": {
             "max": float(inverse_weights.max()), "quantiles": q(inverse_weights),
+            "by_treatment_arm": weights_by_arm,
         },
         "treated_residual_correction": {
             "mean": float(residual_treated.mean()), "std": float(residual_treated.std()),
