@@ -36,7 +36,7 @@ def evaluate_split(split):
     model = joblib.load(MODELS_DIR / "rsf_model.pkl")
     y_train = Surv.from_dataframe(event="E", time="T", data=train)
     y_test = Surv.from_dataframe(event="E", time="T", data=df)
-    metric_df, _ = truncate_test_to_censoring_support(train, df)
+    metric_df, censoring_limit = truncate_test_to_censoring_support(train, df)
     y_test_ipcw = Surv.from_dataframe(event="E", time="T", data=metric_df)
     risk = np.asarray(model.predict(X), dtype=float).reshape(-1)
     if len(risk) != len(df) or not np.isfinite(risk).all():
@@ -64,9 +64,14 @@ def evaluate_split(split):
         "c_index": c_index,
         "integrated_brier_score_ipcw": ibs,
         "ibs_time_grid_months": [float(value) for value in times],
+        "censoring_support_limit_months": float(censoring_limit),
         "cumulative_dynamic_auc": {str(horizon): float(aucs[0])},
         "mean_cumulative_dynamic_auc": mean_auc,
-        "evaluation_note": "IPCW metrics use the training split's censoring distribution.",
+        "evaluation_note": (
+            "IPCW metrics use the training split's censoring distribution; test "
+            "follow-up beyond the last positive G(t) support is administratively "
+            "censored at the recorded support limit."
+        ),
     }
     logger.info("%s: C-index=%.4f | IPCW IBS=%.4f", split.upper(), c_index, ibs)
     return result

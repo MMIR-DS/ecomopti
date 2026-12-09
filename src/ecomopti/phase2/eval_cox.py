@@ -52,7 +52,12 @@ def evaluate_split(split):
             str(h): float(value) for h, value in zip(horizons, aucs)
         },
         "mean_cumulative_dynamic_auc": mean_auc,
-        "evaluation_note": "IPCW metrics use the training split's censoring distribution.",
+        "censoring_support_limit_months": float(censoring_limit),
+        "evaluation_note": (
+            "IPCW metrics use the training split's censoring distribution; test "
+            "follow-up beyond the last positive G(t) support is administratively "
+            "censored at the recorded support limit."
+        ),
     }
     (MODELS_DIR / f"{split}_metrics.json").write_text(json.dumps(result, indent=2))
     logger.info("%s: C-index=%.4f | IPCW Brier=%.4f | mean dynamic AUC=%.4f",

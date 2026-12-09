@@ -27,6 +27,7 @@ The build trains Cox PH and RSF, persists their feature contracts, computes the 
 - Cox Brier score uses inverse-probability-of-censoring weighting (IPCW), with the censoring distribution estimated from the training split.
 - Cox time-dependent discrimination uses cumulative/dynamic AUC with IPCW.
 - RSF integrated Brier score uses a time grid constrained to overlapping train/test follow-up support.
+- If the training censoring survival estimate reaches zero, test follow-up beyond its last positive support time is administratively censored at that limit for IPCW evaluation. The limit is recorded in the metrics JSON; no censoring weights are extrapolated beyond it.
 - Unsupported horizons, invalid probabilities, schema mismatches, and failed predictions raise errors rather than being converted to zero scores.
 - Cox bootstrap reports attempted, successful, and failed replicates and rejects intervals below the predeclared 80% success fraction.
 - No ordinary binary ROC or calibration curve is reported for right-censored outcomes; a valid IPCW calibration estimator is a separate future task.
