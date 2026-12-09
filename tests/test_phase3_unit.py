@@ -40,6 +40,23 @@ def test_dgp_truth_is_deterministic_split_invariant_and_algebraically_consistent
     assert not np.array_equal(risk_only, oracle)
 
 
+def test_mixed_response_scenario_has_beneficial_null_and_harmful_subgroups():
+    frame = _frame(2000)
+    dgp = build_dgp_components(frame, response_scenario="mixed")
+    security = frame["OnlineSecurity_No"].to_numpy(bool)
+    monthly = frame["Contract_Month-to-month"].to_numpy(bool)
+    beneficial = (~security) & (~monthly)
+    harmful = security & monthly
+    neutral = ~(beneficial | harmful)
+    assert beneficial.any() and neutral.any() and harmful.any()
+    assert (dgp["tau_cate_churn"][beneficial] < 0).all()
+    assert (dgp["tau_cate_churn"][neutral] == 0).all()
+    assert (dgp["tau_cate_churn"][harmful] > 0).all()
+    assert (dgp["p1_churn"] >= 0).all() and (dgp["p1_churn"] <= 1).all()
+    with pytest.raises(ValueError, match="Unknown response scenario"):
+        build_dgp_components(frame, response_scenario="unknown")
+
+
 def test_assignment_is_bernoulli_not_fixed_quota_and_reproducible_by_seed():
     frame = _frame(5000)
     first = generate_split(frame, "train", 42)
