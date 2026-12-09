@@ -34,7 +34,7 @@ After Phase 1 has generated the train, val and test splits:
 
 ## Evaluation
 
-Validation and test reports include CATE RMSE/PEHE, rank correlation, equal-count calibration bins, expected churn rate under a model-selected top-20% policy, no-treatment/random/oracle policy values, and regret against the oracle. Random-policy uncertainty is summarized over 200 independent random allocations. Unit tests repeat the DGP under multiple independent seeds.
+Validation and test reports include CATE RMSE/PEHE, rank correlation, equal-count calibration bins, expected churn rate under a model-selected top-20% policy, no-treatment, random, risk-only and oracle policy values, and regret against the oracle. The random allocation is the no-ranking/constant-effect baseline. Random-policy uncertainty is summarized over 200 independent random allocations. Unit tests repeat the DGP under multiple independent seeds.
 
 The policy-value unit is expected churn probability under known potential risks, not revenue, CLV, contribution margin, ROI or real campaign impact.
 

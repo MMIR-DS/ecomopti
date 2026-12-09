@@ -18,9 +18,10 @@ def evaluate_cate_and_policy(tau_hat, p0, p1, target_fraction=TARGET_FRACTION, r
         raise ValueError("Invalid policy fraction or random repetition count.")
     tau = p1 - p0
     n, k = len(tau), max(1, int(np.ceil(len(tau) * target_fraction)))
-    model_sel, oracle_sel = np.zeros(n, bool), np.zeros(n, bool)
+    model_sel, oracle_sel, risk_sel = np.zeros(n, bool), np.zeros(n, bool), np.zeros(n, bool)
     model_sel[np.argsort(tau_hat)[:k]] = True
     oracle_sel[np.argsort(tau)[:k]] = True
+    risk_sel[np.argsort(-p0)[:k]] = True
     rng = np.random.default_rng(random_state)
     random_values = []
     for _ in range(random_repeats):
@@ -31,6 +32,7 @@ def evaluate_cate_and_policy(tau_hat, p0, p1, target_fraction=TARGET_FRACTION, r
     if not np.isfinite(rho):
         rho = 0.0
     model_value, oracle_value = _value(p0, tau, model_sel), _value(p0, tau, oracle_sel)
+    risk_value = _value(p0, tau, risk_sel)
     residual = tau_hat - tau
     order = np.argsort(tau_hat)
     bins = np.array_split(order, min(10, n))
@@ -45,9 +47,11 @@ def evaluate_cate_and_policy(tau_hat, p0, p1, target_fraction=TARGET_FRACTION, r
         "model_expected_churn_rate": model_value,
         "no_treatment_expected_churn_rate": float(p0.mean()),
         "oracle_expected_churn_rate": oracle_value,
+        "risk_only_expected_churn_rate": risk_value,
         "random_expected_churn_rate_mean": float(random_values.mean()),
         "random_expected_churn_rate_std": float(random_values.std(ddof=1)) if random_repeats > 1 else 0.0,
         "policy_regret_vs_oracle": float(max(0.0, model_value - oracle_value)),
+        "risk_only_policy_regret_vs_oracle": float(max(0.0, risk_value - oracle_value)),
         "model_churn_reduction_vs_no_treatment": float(p0.mean() - model_value),
         "oracle_churn_reduction_vs_no_treatment": float(p0.mean() - oracle_value),
         "calibration_bins": calibration,
