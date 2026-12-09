@@ -13,7 +13,9 @@ def _sigmoid(x):
     x = np.asarray(x, dtype=float)
     return 1.0 / (1.0 + np.exp(-np.clip(x, -30, 30)))
 
-def build_dgp_components(frame):
+def build_dgp_components(frame, response_scenario="beneficial"):
+    if response_scenario not in ("beneficial", "mixed"):
+        raise ValueError("Unknown response scenario: {}".format(response_scenario))
     required = {"tenure", "MonthlyCharges"}
     missing = sorted(required - set(frame.columns))
     if missing:
@@ -58,6 +60,13 @@ def build_dgp_components(frame):
         + 0.04 * (1.0 - competition),
         0.05, 0.55,
     )
+    if response_scenario == "mixed":
+        # Deliberately heterogeneous stress scenario: a known beneficial
+        # subgroup, a null subgroup, and a harmful subgroup. These masks use
+        # only pre-treatment covariates and are visible to the CATE learner.
+        beneficial = (security == 0) & (monthly == 0)
+        harmful = (security == 1) & (monthly == 1)
+        reduction = np.where(beneficial, 0.30, np.where(harmful, -0.20, 0.0))
     p1 = p0 * (1 - reduction)
     return {
         "context": pd.DataFrame({"usage_intensity": usage, "price_elasticity": elasticity,
@@ -67,12 +76,12 @@ def build_dgp_components(frame):
         "tau_cate_churn": p1 - p0, "absolute_churn_reduction": p0 - p1,
     }
 
-def generate_split(frame, split, seed):
+def generate_split(frame, split, seed, response_scenario="beneficial"):
     if split not in SPLITS:
         raise ValueError("Unknown split: {}".format(split))
     if "customerID" not in frame or frame["customerID"].duplicated().any():
         raise ValueError("customerID must exist and be unique within each split.")
-    dgp = build_dgp_components(frame)
+    dgp = build_dgp_components(frame, response_scenario=response_scenario)
     rng = np.random.default_rng(int(seed))
     A = rng.binomial(1, dgp["true_propensity"]).astype(int)
     risk = np.where(A == 1, dgp["p1_churn"], dgp["p0_churn"])
