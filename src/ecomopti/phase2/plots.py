@@ -24,7 +24,7 @@ from .utils import safe_load_model
 # from .train_clv_model import get_cached_survival
 
 sns.set_style("whitegrid")
-PLOTS_DIR.mkdir(exist_ok=True)
+PLOTS_DIR.mkdir(parents=True, exist_ok=True)
 logger = logging.getLogger("phase2.plots")
 
 # ========================================
