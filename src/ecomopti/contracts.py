@@ -66,13 +66,24 @@ def validate_customer_ids(
     expected_ids: Optional[Sequence[object]] = None,
 ) -> tuple[str, ...]:
     """Validate non-empty unique IDs and optional exact row alignment."""
-    ids = tuple(str(value).strip() for value in customer_ids)
-    if any(not value for value in ids):
-        raise ValueError("customer IDs must not be empty")
+    def normalize(values: Sequence[object]) -> tuple[str, ...]:
+        normalized = []
+        for value in values:
+            if value is None or (
+                isinstance(value, (float, np.floating)) and np.isnan(value)
+            ):
+                raise ValueError("customer IDs must not be null or NaN")
+            identifier = str(value).strip()
+            if not identifier or identifier.casefold() in {"none", "nan", "<na>", "nat"}:
+                raise ValueError("customer IDs must not be empty or missing")
+            normalized.append(identifier)
+        return tuple(normalized)
+
+    ids = normalize(customer_ids)
     if len(set(ids)) != len(ids):
         raise ValueError("customer IDs must be unique")
     if expected_ids is not None:
-        expected = tuple(str(value).strip() for value in expected_ids)
+        expected = normalize(expected_ids)
         if ids != expected:
             raise ValueError("customer ID alignment mismatch")
     return ids
