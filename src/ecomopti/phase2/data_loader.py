@@ -12,8 +12,6 @@ logger = logging.getLogger("phase2.data_loader")
 
 
 def load_processed(split):
-    if split not in {"train", "val", "test"}:
-        raise ValueError(f"Unknown split: {split}")
     if split not in _PROCESSED_CACHE:
         path = SPLITS_DIR / f"{split}.csv"
         if not path.exists():
