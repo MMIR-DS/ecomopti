@@ -123,7 +123,7 @@ def plot_clv_pred_vs_actual():
 
 def plot_clv_distribution():
     """Histogram of the derived proxy target and its prediction."""
-    # Load predictions which already contains both actual and predicted CLV
+    # Load predictions for the derived proxy target and model output
     pred_df = pd.read_csv(ARTIFACTS_DIR / "clv_test_predictions.csv")
     
     plt.figure(figsize=(12, 6))
@@ -140,17 +140,14 @@ def plot_clv_distribution():
     logger.info(f"Saved: {PLOTS_DIR / 'clv_distribution.png'}")
 
 def plot_risk_clv_scatter():
-    """
-    Enhanced Risk vs CLV with 4-quadrant segmentation.
-    Adds median lines, quadrant labels, and saves segment assignments.
-    """
+    """Descriptive Cox risk vs derived charge proxy; not a targeting recommendation."""
     df = load_processed("test")
     
     # Load models
     cox = safe_load_model(MODELS_DIR / "cox_model.pkl", "Cox")
     
     # Compute risk and CLV (ensure consistency)
-    X = df.drop(columns=["E", "T", "customerID"])
+    X = survival_feature_frame(df, load_feature_contract(MODELS_DIR, "cox"))
     df["risk"] = cox.predict_partial_hazard(X).squeeze()
     df["survival_prob"] = get_cached_survival("test", HORIZON_MONTHS)
     df["clv"] = df["survival_prob"] * df["MonthlyCharges"] * HORIZON_MONTHS
@@ -249,7 +246,7 @@ def plot_time_dependent_roc():
     logger.info("Saved censoring-aware dynamic AUC plot.")
 
 def plot_clv_residuals():
-    """CLV residuals vs fitted to check model assumptions."""
+    """Residuals against the Cox-derived charge proxy, not observed CLV."""
     df = load_processed("test")
     model = safe_load_model(MODELS_DIR / "clv_model.pkl", "CLV")
     pre = safe_load_model(ARTIFACTS_DIR / "preprocessor_clv.pkl", "CLV Preprocessor")
@@ -267,15 +264,15 @@ def plot_clv_residuals():
     # Residuals vs Fitted
     ax1.scatter(fitted, residuals, alpha=0.3, s=10)
     ax1.axhline(y=0, color='r', linestyle='--', alpha=0.5)
-    ax1.set_xlabel("Fitted CLV ($)")
-    ax1.set_ylabel("Residuals ($)")
-    ax1.set_title("Residuals vs Fitted")
+    ax1.set_xlabel("Fitted six-month charge proxy")
+    ax1.set_ylabel("Proxy residuals")
+    ax1.set_title("Proxy residuals vs fitted")
     
     # Residual Distribution
     ax2.hist(residuals, bins=50, alpha=0.7, color='steelblue', density=True)
-    ax2.set_xlabel("Residuals ($)")
+    ax2.set_xlabel("Proxy residuals")
     ax2.set_ylabel("Density")
-    ax2.set_title("Residual Distribution")
+    ax2.set_title("Proxy residual distribution")
     
     plt.tight_layout()
     plt.savefig(PLOTS_DIR / "clv_residuals.png", dpi=150, bbox_inches="tight")
