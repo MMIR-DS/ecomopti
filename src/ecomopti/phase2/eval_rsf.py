@@ -8,7 +8,7 @@ from sksurv.util import Surv
 from .config import MODELS_DIR, HORIZON_MONTHS
 from .data_loader import load_processed
 from .feature_contract import load_feature_contract, survival_feature_frame
-from .metrics import compute_dynamic_auc, validate_evaluation_horizon
+from .metrics import compute_dynamic_auc, validate_evaluation_horizon, truncate_test_to_censoring_support
 
 logger = logging.getLogger("phase2.eval_rsf")
 
@@ -35,7 +35,8 @@ def evaluate_split(split):
     X = survival_feature_frame(df, features)
     model = joblib.load(MODELS_DIR / "rsf_model.pkl")
     y_train = Surv.from_dataframe(event="E", time="T", data=train)
-    y_test = Surv.from_dataframe(event="E", time="T", data=df)
+    metric_df, _ = truncate_test_to_censoring_support(train, df)
+    y_test = Surv.from_dataframe(event="E", time="T", data=metric_df)
     risk = np.asarray(model.predict(X), dtype=float).reshape(-1)
     if len(risk) != len(df) or not np.isfinite(risk).all():
         raise ValueError("RSF returned invalid or misaligned risk predictions.")
@@ -43,7 +44,7 @@ def evaluate_split(split):
     c_index = float(concordance_index_censored(
         y_test[event_field], y_test[time_field], risk
     )[0])
-    times = _supported_time_grid(train, df)
+    times = _supported_time_grid(train, metric_df)
     survival_functions = model.predict_survival_function(X)
     survival_estimates = np.vstack([fn(times) for fn in survival_functions])
     if survival_estimates.shape != (len(df), len(times)):

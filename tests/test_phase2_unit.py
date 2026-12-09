@@ -8,6 +8,7 @@ from ecomopti.phase2.feature_contract import (
 )
 from ecomopti.phase2.metrics import (
     compute_brier_at_horizon, compute_dynamic_auc, validate_evaluation_horizon,
+    truncate_test_to_censoring_support,
 )
 
 
@@ -68,3 +69,12 @@ def test_ipcw_brier_rejects_misaligned_or_invalid_predictions():
         compute_brier_at_horizon(train, test, np.ones(3), 6.0)
     with pytest.raises(ValueError, match="probabilities"):
         compute_brier_at_horizon(train, test, np.full(len(test), 1.2), 6.0)
+
+
+def test_zero_censoring_survival_truncates_test_followup_without_extrapolation():
+    train = pd.DataFrame({"E": [1, 1, 1, 0], "T": [1.0, 2.0, 3.0, 4.0]})
+    test = pd.DataFrame({"E": [1, 1, 0], "T": [1.5, 2.5, 8.0]})
+    truncated, limit = truncate_test_to_censoring_support(train, test)
+    assert limit == pytest.approx(3.0)
+    assert truncated["T"].tolist() == [1.5, 2.5, 3.0]
+    assert truncated["E"].tolist() == [1, 1, 0]

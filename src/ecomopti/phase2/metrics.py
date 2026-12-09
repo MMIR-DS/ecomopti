@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 from lifelines.utils import concordance_index
 from sksurv.metrics import brier_score, cumulative_dynamic_auc
+from sksurv.nonparametric import CensoringDistributionEstimator
 from sksurv.util import Surv
 
 from .feature_contract import survival_feature_frame
@@ -27,21 +28,43 @@ def _survival_arrays(frame):
     return Surv.from_dataframe(event="E", time="T", data=frame)
 
 
+def censoring_support_limit(train_df):
+    """Latest training time with positive estimated censoring survival G(t)."""
+    estimator = CensoringDistributionEstimator().fit(_survival_arrays(train_df))
+    times = np.asarray(estimator.unique_time_, dtype=float)
+    probabilities = np.asarray(estimator.prob_, dtype=float)
+    positive = times[probabilities > 0]
+    if not len(positive):
+        raise ValueError("Training censoring distribution has no positive support.")
+    return float(positive[-1])
+
+
+def truncate_test_to_censoring_support(train_df, test_df):
+    """Administratively censor test rows beyond the positive training G(t) support."""
+    limit = censoring_support_limit(train_df)
+    truncated = test_df.copy()
+    beyond = truncated["T"].to_numpy(dtype=float) > limit
+    if beyond.any():
+        truncated.loc[beyond, "T"] = limit
+        truncated.loc[beyond, "E"] = 0
+    return truncated, limit
+
+
 def validate_evaluation_horizon(train_df, test_df, horizon):
-    """Reject unsupported horizons instead of extrapolating censoring weights."""
+    """Reject horizons outside overlapping follow-up and positive IPCW support."""
     if not np.isfinite(horizon) or horizon <= 0:
         raise ValueError("Evaluation horizon must be a positive finite number.")
-    lower_support = max(float(train_df["T"].min()), float(test_df["T"].min()))
-    upper_support = min(float(train_df["T"].max()), float(test_df["T"].max()))
+    truncated_test, censor_limit = truncate_test_to_censoring_support(train_df, test_df)
+    lower_support = max(
+        float(train_df["T"].min()), float(truncated_test["T"].min())
+    )
+    upper_support = min(
+        float(train_df["T"].max()), float(truncated_test["T"].max()), censor_limit
+    )
     if horizon <= lower_support or horizon >= upper_support:
         raise ValueError(
-            f"Horizon {horizon} is outside overlapping follow-up support "
+            f"Horizon {horizon} is outside overlapping positive censoring support "
             f"({lower_support}, {upper_support})."
-        )
-    if float(test_df["T"].max()) > float(train_df["T"].max()):
-        raise ValueError(
-            "Test follow-up exceeds the training censoring-distribution support; "
-            "IPCW evaluation cannot extrapolate beyond training follow-up."
         )
     return float(horizon)
 
@@ -50,7 +73,8 @@ def compute_brier_at_horizon(train_df, test_df, survival_probabilities, horizon)
     """Compute IPCW Brier score using training-derived censoring distribution."""
     horizon = validate_evaluation_horizon(train_df, test_df, horizon)
     y_train = _survival_arrays(train_df)
-    y_test = _survival_arrays(test_df)
+    truncated_test, _ = truncate_test_to_censoring_support(train_df, test_df)
+    y_test = _survival_arrays(truncated_test)
     estimates = np.asarray(survival_probabilities, dtype=float).reshape(-1, 1)
     if len(estimates) != len(test_df):
         raise ValueError("Survival predictions are not aligned with test rows.")
@@ -64,14 +88,15 @@ def compute_brier_at_horizon(train_df, test_df, survival_probabilities, horizon)
 
 
 def compute_dynamic_auc(train_df, test_df, risk_scores, horizons):
-    """Compute cumulative/dynamic AUC with IPCW and explicit time support."""
+    """Compute cumulative/dynamic AUC with IPCW and training-supported follow-up."""
     horizons = np.asarray(horizons, dtype=float)
     if horizons.ndim != 1 or not len(horizons) or not np.isfinite(horizons).all():
         raise ValueError("At least one finite evaluation horizon is required.")
     for horizon in horizons:
         validate_evaluation_horizon(train_df, test_df, float(horizon))
     y_train = _survival_arrays(train_df)
-    y_test = _survival_arrays(test_df)
+    truncated_test, _ = truncate_test_to_censoring_support(train_df, test_df)
+    y_test = _survival_arrays(truncated_test)
     risk = np.asarray(risk_scores, dtype=float).reshape(-1)
     if len(risk) != len(test_df) or not np.isfinite(risk).all():
         raise ValueError("Risk scores must be finite and aligned with test rows.")
