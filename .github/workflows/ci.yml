@@ -2,8 +2,8 @@ name: EcomOpti CI
 
 on:
   push:
-    branches:
-      - "**"
+    branches-ignore:
+      - "research/**"
   pull_request:
     branches:
       - main
