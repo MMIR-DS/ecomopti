@@ -206,7 +206,8 @@ class DGPManifest:
             raise ValueError("DGP feature_names must be non-empty and unique")
         if set(self.feature_names).intersection(ORACLE_OR_OUTCOME_COLUMNS):
             raise ValueError(
-                "DGP features must not include IDs, treatment, outcomes, or oracle fields"
+                "DGP features must not include IDs, treatment, "
+                "outcomes, or oracle fields"
             )
         if self.split_policy != "shared_dgp_parameters":
             raise ValueError(
