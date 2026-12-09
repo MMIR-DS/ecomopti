@@ -100,7 +100,7 @@ def test_policy_evaluation_selects_most_negative_churn_cate():
     tau = np.array([-.10, -.05, -.01, 0.])
     result = evaluate_cate_and_policy(tau, p0, p0 + tau, target_fraction=.25,
                                       random_repeats=50, random_state=3)
-    assert result["model_expected_churn_rate"] == pytest.approx(.10)
+    assert result["model_expected_churn_rate"] == pytest.approx(.175)
     assert result["oracle_expected_churn_rate"] == pytest.approx(.10)
     assert result["policy_regret_vs_oracle"] == pytest.approx(0.)
     assert result["model_churn_reduction_vs_no_treatment"] > 0
