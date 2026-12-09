@@ -26,6 +26,7 @@ from ecomopti.phase2.config import (
     PHASE1_ARTIFACTS_DIR,
     SPLITS_DIR,
     HORIZON_MONTHS,
+    BOOTSTRAP_N,
     validate_phase1,
 )
 from ecomopti.phase2.data_loader import load_processed, get_cached_survival, _PROCESSED_CACHE
