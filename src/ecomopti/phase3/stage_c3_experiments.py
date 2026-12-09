@@ -447,7 +447,7 @@ def main() -> None:
     # Select capacity using validation results only; then refit and evaluate
     # exactly that capacity on the locked test split.
     mean_validation_delta = {
-        str(cap): float(np.mean(values)) for cap, values in capacity_validation.items()
+        int(cap): float(np.mean(values)) for cap, values in capacity_validation.items()
     }
     selected_capacity = min(CAPACITIES, key=lambda cap: mean_validation_delta[cap])
     for seed in SEEDS:
