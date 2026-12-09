@@ -314,26 +314,39 @@ def plot_clv_partial_dependence():
         # Fallback: Use first 2 valid features
         available_features = list(range(min(2, len(feature_names))))
     
-    # Generate PDP
+    # Generate one axis per selected feature to avoid axes/feature-count mismatch.
+    selected_features = available_features[:3]
     try:
-        fig, ax = plt.subplots(figsize=(12, 7))
-        display = PartialDependenceDisplay.from_estimator(
-            model, X, features=available_features[:3],  # Limit to top 3
-            feature_names=feature_names,
-            kind="both", subsample=800, random_state=RANDOM_STATE, 
-            grid_resolution=20, ax=ax  # Higher resolution for cleaner curves
+        fig, axes = plt.subplots(
+            1, len(selected_features),
+            figsize=(6 * len(selected_features), 6),
+            squeeze=False,
         )
-        ax.set_title("Six-month charge proxy: top non-leakage features", 
-                     fontsize=14, fontweight='bold')
-        ax.set_xlabel("Feature Value", fontsize=12)
-        ax.set_ylabel("Partial Dependence (CLV $)", fontsize=12)
-        plt.tight_layout()
-        plt.savefig(PLOTS_DIR / "clv_partial_dependence.png", dpi=150, bbox_inches="tight")
-        plt.close()
-        
-        logger.info(f"✅ PDP saved: {PLOTS_DIR / 'clv_partial_dependence.png'}")
-        logger.info(f"  Features plotted: {[feature_names[i] for i in available_features[:3]]}")
-        
+        PartialDependenceDisplay.from_estimator(
+            model,
+            X,
+            features=selected_features,
+            feature_names=feature_names,
+            kind="both",
+            subsample=800,
+            random_state=RANDOM_STATE,
+            grid_resolution=20,
+            ax=axes.ravel(),
+        )
+        fig.suptitle("Six-month charge proxy: top non-leakage features")
+        for axis in axes.ravel():
+            axis.set_xlabel("Feature value")
+            axis.set_ylabel("Partial dependence (proxy units)")
+        fig.tight_layout()
+        plt.savefig(
+            PLOTS_DIR / "clv_partial_dependence.png",
+            dpi=150,
+            bbox_inches="tight",
+        )
+        plt.close(fig)
+        logger.info("Saved proxy partial-dependence plot for %s",
+                    [feature_names[i] for i in selected_features])
+
     except Exception as e:
         logger.error(f"PDP generation failed: {e}")
         raise  # Fail fast in CI/CD
