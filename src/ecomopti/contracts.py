@@ -42,7 +42,10 @@ class FeatureContract:
     def __post_init__(self) -> None:
         if not self.feature_names:
             raise ValueError("feature_names must not be empty")
-        if any(not isinstance(name, str) or not name.strip() for name in self.feature_names):
+        if any(
+            not isinstance(name, str) or not name.strip()
+            for name in self.feature_names
+        ):
             raise ValueError("feature names must be non-empty strings")
         if len(set(self.feature_names)) != len(self.feature_names):
             raise ValueError("feature_names must be unique")
@@ -74,7 +77,9 @@ def validate_customer_ids(
             ):
                 raise ValueError("customer IDs must not be null or NaN")
             identifier = str(value).strip()
-            if not identifier or identifier.casefold() in {"none", "nan", "<na>", "nat"}:
+            if not identifier or identifier.casefold() in {
+                "none", "nan", "<na>", "nat"
+            }:
                 raise ValueError("customer IDs must not be empty or missing")
             normalized.append(identifier)
         return tuple(normalized)
@@ -194,14 +199,23 @@ class DGPManifest:
     def __post_init__(self) -> None:
         if self.seed < 0:
             raise ValueError("DGP seed must be non-negative")
-        if not self.feature_names or len(set(self.feature_names)) != len(self.feature_names):
+        if (
+            not self.feature_names
+            or len(set(self.feature_names)) != len(self.feature_names)
+        ):
             raise ValueError("DGP feature_names must be non-empty and unique")
         if set(self.feature_names).intersection(ORACLE_OR_OUTCOME_COLUMNS):
-            raise ValueError("DGP features must not include IDs, treatment, outcomes, or oracle fields")
+            raise ValueError(
+                "DGP features must not include IDs, treatment, outcomes, or oracle fields"
+            )
         if self.split_policy != "shared_dgp_parameters":
-            raise ValueError("split_policy must be shared_dgp_parameters for all data splits")
+            raise ValueError(
+                "split_policy must be shared_dgp_parameters for all data splits"
+            )
         if self.value_unit != "synthetic_value_unit":
-            raise ValueError("economic values must use the explicit synthetic_value_unit")
+            raise ValueError(
+                "economic values must use the explicit synthetic_value_unit"
+            )
         if not math.isfinite(self.treatment_cost) or self.treatment_cost < 0:
             raise ValueError("treatment_cost must be finite and non-negative")
         for mapping_name in (
@@ -213,7 +227,9 @@ class DGPManifest:
             mapping = getattr(self, mapping_name)
             if any(not isinstance(key, str) or not math.isfinite(float(value))
                    for key, value in mapping.items()):
-                raise ValueError(f"{mapping_name} must contain finite numeric parameters")
+                raise ValueError(
+                    f"{mapping_name} must contain finite numeric parameters"
+                )
 
     def to_dict(self) -> dict[str, object]:
         """Return a JSON-compatible manifest with stable field ordering."""
