@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
 import math
-from typing import Mapping, Sequence
+from typing import Mapping, Optional, Sequence, Union
 
 import numpy as np
 
@@ -63,7 +63,7 @@ class FeatureContract:
 
 def validate_customer_ids(
     customer_ids: Sequence[object],
-    expected_ids: Sequence[object] | None = None,
+    expected_ids: Optional[Sequence[object]] = None,
 ) -> tuple[str, ...]:
     """Validate non-empty unique IDs and optional exact row alignment."""
     ids = tuple(str(value).strip() for value in customer_ids)
@@ -79,7 +79,7 @@ def validate_customer_ids(
 
 
 def validate_propensity(
-    propensity: Sequence[float] | np.ndarray,
+    propensity: Union[Sequence[float], np.ndarray],
     lower: float = 0.05,
     upper: float = 0.95,
 ) -> np.ndarray:
@@ -126,8 +126,8 @@ class ChurnEstimands:
 
 
 def derive_churn_estimands(
-    baseline_churn_probability: Sequence[float] | np.ndarray,
-    relative_churn_reduction: Sequence[float] | np.ndarray,
+    baseline_churn_probability: Union[Sequence[float], np.ndarray],
+    relative_churn_reduction: Union[Sequence[float], np.ndarray],
 ) -> ChurnEstimands:
     """Derive p1, churn CATE, and absolute/relative reduction consistently.
 
