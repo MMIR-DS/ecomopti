@@ -123,5 +123,5 @@ def test_dgp_manifest_rejects_split_specific_parameterization():
 
 @pytest.mark.parametrize("missing_id", [None, float("nan"), "", "  ", "NaN", "<NA>"])
 def test_customer_ids_reject_null_and_missing_values(missing_id):
-    with pytest.raises(ValueError, match="missing|empty"):
+    with pytest.raises(ValueError, match="null|missing|empty"):
         validate_customer_ids(["C1", missing_id])
