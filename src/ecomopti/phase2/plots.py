@@ -9,7 +9,7 @@ import pandas as pd
 import seaborn as sns
 from pathlib import Path
 from lifelines import KaplanMeierFitter
-from .metrics import compute_dynamic_auc
+from .metrics import compute_dynamic_auc, censoring_support_limit
 from sklearn.inspection import PartialDependenceDisplay
 import warnings
 from sklearn.exceptions import DataConversionWarning
@@ -226,7 +226,11 @@ def plot_time_dependent_roc():
     features = load_feature_contract(MODELS_DIR, "cox")
     X = survival_feature_frame(df, features)
     risk = np.asarray(model.predict_partial_hazard(X)).reshape(-1)
-    supported = [h for h in (6, 12, 18) if h < min(train["T"].max(), df["T"].max())]
+    censoring_limit = censoring_support_limit(train)
+    supported = [
+        h for h in (6, 12, 18)
+        if h < min(train["T"].max(), df["T"].max(), censoring_limit)
+    ]
     if not supported:
         raise ValueError("No supported horizons for cumulative/dynamic AUC plot.")
     aucs, mean_auc = compute_dynamic_auc(train, df, risk, supported)

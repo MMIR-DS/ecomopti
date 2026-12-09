@@ -5,7 +5,7 @@ import joblib
 import numpy as np
 from lifelines.utils import concordance_index
 from .config import MODELS_DIR, HORIZON_MONTHS, BOOTSTRAP_N, RANDOM_STATE
-from .metrics import compute_brier_at_horizon, compute_dynamic_auc, bootstrap_c_index
+from .metrics import compute_brier_at_horizon, compute_dynamic_auc, bootstrap_c_index, censoring_support_limit
 from .data_loader import load_processed
 from .feature_contract import load_feature_contract, survival_feature_frame
 
@@ -30,7 +30,11 @@ def evaluate_split(split):
     survival = model.predict_survival_function(X, times=[HORIZON_MONTHS])
     survival_prob = np.asarray(survival.loc[HORIZON_MONTHS], dtype=float)
     brier = compute_brier_at_horizon(train, df, survival_prob, HORIZON_MONTHS)
-    horizons = [h for h in (6, 12, 18) if h < min(train["T"].max(), df["T"].max())]
+    censoring_limit = censoring_support_limit(train)
+    horizons = [
+        h for h in (6, 12, 18)
+        if h < min(train["T"].max(), df["T"].max(), censoring_limit)
+    ]
     if not horizons:
         raise ValueError("No supported horizons available for cumulative/dynamic AUC.")
     aucs, mean_auc = compute_dynamic_auc(train, df, risk, horizons)
