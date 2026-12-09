@@ -21,7 +21,7 @@ After Phase 1 has generated the train, val and test splits:
 - tau_cate_churn = p1_churn - p0_churn = E[Y(1)-Y(0)|X]. Beneficial treatment is negative.
 - absolute_churn_reduction = p0_churn - p1_churn. Beneficial treatment is positive.
 - Propensity is bounded by the predeclared [0.20, 0.80] design interval. No fixed-quota ranking is used.
-- DGP context and potential risks are deterministic functions of pre-treatment covariates and invariant across splits. Only assignment and observed outcomes use split-specific, recorded random seeds.
+- DGP context and potential risks are deterministic functions of pre-treatment covariates and invariant across splits. Baseline churn risk and treatment-response heterogeneity use distinct feature families so a risk-only policy is a meaningful baseline. Only assignment and observed outcomes use split-specific, recorded random seeds.
 - DGP truth, propensity, identifiers, treatment, outcomes, E and T are excluded from the ordered feature contract.
 - Random CLV quantiles, individual treatment-effect noise and revenue-weighted uplift are removed from the primary causal benchmark.
 
@@ -34,7 +34,7 @@ After Phase 1 has generated the train, val and test splits:
 
 ## Evaluation
 
-Validation and test reports include CATE RMSE/PEHE, rank correlation, equal-count calibration bins, expected churn rate under a model-selected top-20% policy, no-treatment, random, risk-only and oracle policy values, and regret against the oracle. The random allocation is the no-ranking/constant-effect baseline. Random-policy uncertainty is summarized over 200 independent random allocations. Unit tests repeat the DGP under multiple independent seeds.
+Validation and test reports include CATE RMSE/PEHE, rank correlation, equal-count calibration bins, expected churn rate under a model-selected top-20% policy, no-treatment, random, risk-only and oracle policy values, and regret against the oracle. Report normalized PEHE and compare the learned policy directly with the risk-only policy. The random allocation is the no-ranking/constant-effect baseline. Random-policy uncertainty is summarized over 200 independent random allocations. Unit tests repeat the DGP under multiple independent seeds.
 
 The policy-value unit is expected churn probability under known potential risks, not revenue, CLV, contribution margin, ROI or real campaign impact.
 

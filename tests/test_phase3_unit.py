@@ -33,6 +33,11 @@ def test_dgp_truth_is_deterministic_split_invariant_and_algebraically_consistent
     assert one["true_propensity"].min() >= .20
     assert one["true_propensity"].max() <= .80
     assert (one["p1_churn"] <= one["p0_churn"]).all()
+    # Baseline-risk ranking must not trivially reproduce the treatment-effect oracle.
+    k = int(np.ceil(len(frame) * .20))
+    risk_only = np.argsort(-one["p0_churn"])[:k]
+    oracle = np.argsort(one["tau_cate_churn"])[:k]
+    assert not np.array_equal(risk_only, oracle)
 
 
 def test_assignment_is_bernoulli_not_fixed_quota_and_reproducible_by_seed():

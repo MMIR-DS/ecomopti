@@ -32,9 +32,32 @@ def build_dgp_components(frame):
               - 0.25 * elasticity + 0.20 * np.log1p(tenure)
               + 0.40 * usage * (1 - monthly) - 0.30 * elasticity * competition)
     propensity = 0.20 + 0.60 * _sigmoid(logits)
-    p0 = np.clip(0.05 + 0.02 * new + 0.03 * monthly + 0.01 * (1 - usage) + 0.02 * elasticity, 0.01, 0.30)
-    reduction = np.clip(0.035 + 0.065 * new + 0.045 * monthly + 0.035 * (1 - usage)
-                        + 0.012 * np.minimum(elasticity, 1.5) - 0.018 * (usage > 0.80), 0.02, 0.22)
+    def binary_feature(name):
+        return pd.to_numeric(frame.get(name, pd.Series(0, index=frame.index)),
+                             errors="coerce").fillna(0).to_numpy(float)
+
+    # Baseline risk and treatment response deliberately use different
+    # pre-treatment feature families. This prevents a risk-only ranker from
+    # being the oracle policy by construction.
+    senior = binary_feature("SeniorCitizen")
+    partner = binary_feature("Partner_Yes")
+    dependents = binary_feature("Dependents_Yes")
+    support_gap = binary_feature("TechSupport_No")
+    fiber = binary_feature("InternetService_Fiber optic")
+    paperless = binary_feature("PaperlessBilling_Yes")
+
+    p0 = np.clip(
+        0.08 + 0.07 * new + 0.08 * monthly + 0.04 * senior
+        + 0.035 * (charges > 80).astype(float)
+        + 0.015 * (charges < 35).astype(float) - 0.025 * partner,
+        0.04, 0.40,
+    )
+    reduction = np.clip(
+        0.06 + 0.16 * security + 0.14 * support_gap + 0.10 * fiber
+        + 0.08 * paperless + 0.05 * usage - 0.06 * dependents
+        + 0.04 * (1.0 - competition),
+        0.05, 0.55,
+    )
     p1 = p0 * (1 - reduction)
     return {
         "context": pd.DataFrame({"usage_intensity": usage, "price_elasticity": elasticity,
