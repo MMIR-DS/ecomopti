@@ -125,3 +125,11 @@ def test_dgp_manifest_rejects_split_specific_parameterization():
 def test_customer_ids_reject_null_and_missing_values(missing_id):
     with pytest.raises(ValueError, match="null|missing|empty"):
         validate_customer_ids(["C1", missing_id])
+
+
+def test_feature_contract_and_dgp_reject_survival_outcomes():
+    for outcome_column in ("E", "T"):
+        with pytest.raises(ValueError, match="forbidden"):
+            FeatureContract(("tenure", outcome_column))
+        with pytest.raises(ValueError, match="oracle"):
+            _manifest(feature_names=("tenure", outcome_column))
