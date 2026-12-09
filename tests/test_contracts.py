@@ -79,6 +79,9 @@ def test_bernoulli_assignment_is_reproducible_and_not_a_fixed_quota():
     # Independent Bernoulli draws fluctuate around the expected count; they
     # are not forced to an exact top-k treatment quota.
     expected = propensity.sum()
+    # With this fixed seed, the Bernoulli draw must not collapse to the exact
+    # rounded expected quota (which a top-k assignment would enforce).
+    assert first.sum() != round(expected)
     assert abs(first.sum() - expected) < 6 * np.sqrt(np.sum(propensity * (1 - propensity)))
 
 
