@@ -36,7 +36,7 @@ def plot_cox_km_deciles(split="val"):
     """Kaplan-Meier curves by predicted risk decile."""
     df = load_processed(split)
     cox = safe_load_model(MODELS_DIR / "cox_model.pkl", "Cox")
-    X = df.drop(columns=["E", "T", "customerID"])
+    X = survival_feature_frame(df, load_feature_contract(MODELS_DIR, "cox"))
     
     pred_risk = cox.predict_partial_hazard(X).squeeze()
     df["risk_decile"] = pd.qcut(pred_risk.rank(method="first"), q=10, labels=False, duplicates="drop")
