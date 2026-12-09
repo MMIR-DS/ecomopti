@@ -3,6 +3,7 @@ numpy
 scikit-learn
 lifelines>=0.28
 matplotlib
+seaborn
 joblib
 pyyaml
 pandera
