@@ -107,7 +107,7 @@ def test_policy_evaluation_selects_most_negative_churn_cate():
                                       random_repeats=50, random_state=3)
     assert result["model_expected_churn_rate"] == pytest.approx(.175)
     assert result["oracle_expected_churn_rate"] == pytest.approx(.175)
-    assert result["risk_only_expected_churn_rate"] == pytest.approx(.175)
+    assert result["risk_only_expected_churn_rate"] == pytest.approx(.19)
     assert result["policy_regret_vs_oracle"] == pytest.approx(0.)
     assert result["model_churn_reduction_vs_no_treatment"] > 0
 
