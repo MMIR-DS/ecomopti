@@ -129,3 +129,17 @@ def test_phase4_loader_fails_closed_for_causal_dgp_v2(tmp_path, monkeypatch):
     monkeypatch.setattr(phase4_loader, "PHASE3_ARTIFACTS_DIR", tmp_path)
     with pytest.raises(phase4_loader.DataLoadingError, match="Stage D"):
         phase4_loader.load_phase3_uplift_with_base_churn("test", "dr_learner")
+
+def test_policy_metrics_are_invariant_to_row_order_when_scores_have_cutoff_ties():
+    p0 = np.array([.30, .30, .10, .10, .20, .20])
+    tau = np.array([-.08, -.08, -.01, -.01, -.04, -.04])
+    pred = np.array([-.07, -.07, -.02, -.02, -.03, -.03])
+    baseline = evaluate_cate_and_policy(pred, p0, p0 + tau, target_fraction=.5,
+                                        random_repeats=40, random_state=21)
+    perm = np.array([5, 2, 0, 4, 1, 3])
+    shuffled = evaluate_cate_and_policy(pred[perm], p0[perm], (p0 + tau)[perm],
+                                        target_fraction=.5, random_repeats=40, random_state=21)
+    for key in ("model_expected_churn_rate", "risk_only_expected_churn_rate",
+                "oracle_expected_churn_rate", "model_policy_regret_vs_risk_only"):
+        assert baseline[key] == pytest.approx(shuffled[key])
+    assert baseline["policy_tie_method"].startswith("fractional inclusion")

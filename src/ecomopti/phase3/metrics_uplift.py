@@ -1,12 +1,30 @@
-"""CATE recovery and policy evaluation using known potential-outcome risks."""
+"""CATE recovery and tie-aware policy evaluation using known potential-outcome risks."""
 import numpy as np
 from scipy.stats import spearmanr
 from ecomopti.phase3.config import TARGET_FRACTION
 
-def _value(p0, tau, selected):
-    return float(np.mean(p0 + selected.astype(float) * tau))
 
-def evaluate_cate_and_policy(tau_hat, p0, p1, target_fraction=TARGET_FRACTION, random_repeats=200, random_state=42):
+def _fractional_policy_weights(scores, k, descending=False):
+    """Return expected inclusion weights, sharing a cutoff tie uniformly."""
+    scores = np.asarray(scores, dtype=float).reshape(-1)
+    if not np.isfinite(scores).all():
+        raise ValueError("Policy scores must be finite.")
+    ordered = -scores if descending else scores
+    cutoff = np.partition(ordered, k - 1)[k - 1]
+    strictly_better = ordered < cutoff
+    tied = ordered == cutoff
+    remaining = k - int(strictly_better.sum())
+    weights = strictly_better.astype(float)
+    weights[tied] = remaining / int(tied.sum())
+    return weights
+
+
+def _value(p0, tau, weights):
+    return float(np.mean(p0 + weights * tau))
+
+
+def evaluate_cate_and_policy(tau_hat, p0, p1, target_fraction=TARGET_FRACTION,
+                             random_repeats=200, random_state=42):
     tau_hat, p0, p1 = [np.asarray(x, dtype=float).reshape(-1) for x in (tau_hat, p0, p1)]
     if len(tau_hat) == 0 or not (len(tau_hat) == len(p0) == len(p1)):
         raise ValueError("Prediction and potential-risk arrays must be non-empty and aligned.")
@@ -18,23 +36,22 @@ def evaluate_cate_and_policy(tau_hat, p0, p1, target_fraction=TARGET_FRACTION, r
         raise ValueError("Invalid policy fraction or random repetition count.")
     tau = p1 - p0
     n, k = len(tau), max(1, int(np.ceil(len(tau) * target_fraction)))
-    model_sel, oracle_sel, risk_sel = np.zeros(n, bool), np.zeros(n, bool), np.zeros(n, bool)
-    model_sel[np.argsort(tau_hat)[:k]] = True
-    oracle_sel[np.argsort(tau)[:k]] = True
-    risk_sel[np.argsort(-p0)[:k]] = True
+    model_w = _fractional_policy_weights(tau_hat, k)
+    oracle_w = _fractional_policy_weights(tau, k)
+    risk_w = _fractional_policy_weights(p0, k, descending=True)
     rng = np.random.default_rng(random_state)
     random_values = []
     for _ in range(random_repeats):
-        selected = np.zeros(n, bool)
-        selected[rng.choice(n, k, replace=False)] = True
+        selected = np.zeros(n, dtype=float)
+        selected[rng.choice(n, k, replace=False)] = 1.0
         random_values.append(_value(p0, tau, selected))
     rho = spearmanr(tau_hat, tau)[0]
     if not np.isfinite(rho):
         rho = 0.0
-    model_value, oracle_value = _value(p0, tau, model_sel), _value(p0, tau, oracle_sel)
-    risk_value = _value(p0, tau, risk_sel)
+    model_value, oracle_value = _value(p0, tau, model_w), _value(p0, tau, oracle_w)
+    risk_value = _value(p0, tau, risk_w)
     residual = tau_hat - tau
-    order = np.argsort(tau_hat)
+    order = np.argsort(tau_hat, kind="mergesort")
     bins = np.array_split(order, min(10, n))
     calibration = [{"n": int(len(ix)), "mean_predicted_tau": float(tau_hat[ix].mean()),
                     "mean_true_tau": float(tau[ix].mean())} for ix in bins if len(ix)]
@@ -51,6 +68,7 @@ def evaluate_cate_and_policy(tau_hat, p0, p1, target_fraction=TARGET_FRACTION, r
         "predicted_cate_std": float(tau_hat.std()),
         "pehe_normalized_by_true_std": float(np.sqrt(np.mean(residual ** 2)) / (tau.std() + 1e-12)),
         "policy_fraction": float(k / n),
+        "policy_tie_method": "fractional inclusion shared uniformly at cutoff",
         "model_expected_churn_rate": model_value,
         "no_treatment_expected_churn_rate": float(p0.mean()),
         "oracle_expected_churn_rate": oracle_value,
