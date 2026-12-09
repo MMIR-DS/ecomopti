@@ -35,8 +35,9 @@ def evaluate_split(split):
     X = survival_feature_frame(df, features)
     model = joblib.load(MODELS_DIR / "rsf_model.pkl")
     y_train = Surv.from_dataframe(event="E", time="T", data=train)
+    y_test = Surv.from_dataframe(event="E", time="T", data=df)
     metric_df, _ = truncate_test_to_censoring_support(train, df)
-    y_test = Surv.from_dataframe(event="E", time="T", data=metric_df)
+    y_test_ipcw = Surv.from_dataframe(event="E", time="T", data=metric_df)
     risk = np.asarray(model.predict(X), dtype=float).reshape(-1)
     if len(risk) != len(df) or not np.isfinite(risk).all():
         raise ValueError("RSF returned invalid or misaligned risk predictions.")
@@ -53,7 +54,7 @@ def evaluate_split(split):
         (survival_estimates < 0) | (survival_estimates > 1)
     ).any():
         raise ValueError("RSF survival predictions must be finite probabilities in [0, 1].")
-    ibs = float(integrated_brier_score(y_train, y_test, survival_estimates, times))
+    ibs = float(integrated_brier_score(y_train, y_test_ipcw, survival_estimates, times))
     horizon = min(float(HORIZON_MONTHS), float(np.nextafter(times[-1], times[0])))
     validate_evaluation_horizon(train, df, horizon)
     aucs, mean_auc = compute_dynamic_auc(train, df, risk, [horizon])
