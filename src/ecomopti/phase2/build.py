@@ -20,7 +20,7 @@ import pandas as pd
 
 # Import all Phase 2 modules
 from . import train_cox, train_rsf, train_clv_model, eval_cox, eval_rsf, eval_clv, plots
-from .config import MODELS_DIR, ARTIFACTS_DIR, PLOTS_DIR, ensure_dirs, validate_phase1, PHASE1_ARTIFACTS_DIR
+from .config import MODELS_DIR, ARTIFACTS_DIR, PLOTS_DIR, ensure_dirs, validate_phase1, PHASE1_ARTIFACTS_DIR, HORIZON_MONTHS
 from .data_loader import get_cached_survival  # Import for cache warm-up
 
 # Setup logging
@@ -121,7 +121,7 @@ def main():
     # Warm up survival cache for CLV
     logger.info("\n⚡ Warming up survival probability cache...")
     for split in ["train", "val", "test"]:
-        _ = get_cached_survival(split, 6)  # Pre-compute for speed
+        _ = get_cached_survival(split, HORIZON_MONTHS)  # Pre-compute for speed
     
     logger.info("\n💰 STEP 3: Training CLV...")
     try:
