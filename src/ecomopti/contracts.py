@@ -188,7 +188,7 @@ class DGPManifest:
         if set(self.feature_names).intersection(ORACLE_OR_OUTCOME_COLUMNS):
             raise ValueError("DGP features must not include IDs, treatment, outcomes, or oracle fields")
         if self.split_policy != "shared_dgp_parameters":
-            raise ValueError("all data splits must share one fixed DGP parameterization")
+            raise ValueError("split_policy must be shared_dgp_parameters for all data splits")
         if self.value_unit != "synthetic_value_unit":
             raise ValueError("economic values must use the explicit synthetic_value_unit")
         if not math.isfinite(self.treatment_cost) or self.treatment_cost < 0:
