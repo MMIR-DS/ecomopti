@@ -58,7 +58,7 @@ def test_ipcw_metrics_return_finite_scores():
 def test_ipcw_metrics_reject_unsupported_horizon():
     train = _survival_frame()
     test = _survival_frame(80, offset=0.5)
-    with pytest.raises(ValueError, match="follow-up support"):
+    with pytest.raises(ValueError, match="censoring support"):
         validate_evaluation_horizon(train, test, 100.0)
 
 
