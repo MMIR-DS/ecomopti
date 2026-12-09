@@ -111,7 +111,7 @@ def validate_propensity(
 
 
 def sample_binary_treatment(
-    propensity: Sequence[float] | np.ndarray,
+    propensity: Union[Sequence[float], np.ndarray],
     seed: int,
 ) -> np.ndarray:
     """Draw A ~ Bernoulli(e(X)) using an explicit reproducible seed."""
