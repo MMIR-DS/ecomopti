@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from ecomopti.phase3.benchmark_oc import (
-    EFFECT_LEVELS, FAMILIES, _apply_effects, _family_effects,
+    EFFECT_LEVELS, FAMILIES, _apply_effects, _evaluate_context, _family_effects,
     _resample_population, _select_positive, _selected_effect_shares,
 )
 from ecomopti.phase3.dgp_v2 import generate_v2_splits
@@ -131,3 +131,19 @@ def test_selected_effect_shares_are_zero_for_no_action():
         "nonbenefit_share": 0.0,
         "zero_effect_share": 0.0,
     }
+
+
+
+def test_context_evaluation_reports_point_and_lcb_selection_diagnostics(base):
+    effects, _ = _family_effects(base, "null_effect", 0.0, 44)
+    generated = _apply_effects(base, effects, 55, 66)
+    result = _evaluate_context(generated, 0.5, 77)
+    assert result["selected_model"] in {"hgb_s", "interaction_logistic", "no_action"}
+    assert result["selected_model_lcb"] in {"hgb_s", "interaction_logistic", "no_action"}
+    assert "validation_best_candidate_lcb_per_1000" in result
+    assert "test_policy_value_lcb_per_1000" in result
+    assert "test_selected_adverse_share" in result
+    assert "test_selected_nonbenefit_share" in result
+    if result["selected_model"] == "no_action":
+        assert result["validation_dr_value_per_1000"] == 0.0
+        assert result["test_policy_value_per_1000"] == 0.0
