@@ -3,8 +3,6 @@
 All value outputs are synthetic value units, not observed currency, revenue,
 margin, profit, CLV, or ROI.
 """
-from typing import Any
-
 import numpy as np
 import pandas as pd
 
@@ -27,6 +25,62 @@ HORIZON_MONTHS = 6
 
 class EconomicContractError(ValueError):
     """Raised when inputs do not satisfy the approved economic contract."""
+
+
+def merge_economic_inputs(
+    base_customers: pd.DataFrame,
+    prediction_artifact: pd.DataFrame,
+) -> pd.DataFrame:
+    """Join customer context and p0/p1 predictions by exact customer ID.
+
+    Both inputs must contain unique IDs and exactly the same ID set. Prediction
+    row order is irrelevant; positional alignment is never used.
+    """
+    if not isinstance(base_customers, pd.DataFrame) or not isinstance(prediction_artifact, pd.DataFrame):
+        raise EconomicContractError("both inputs must be pandas DataFrames")
+    if base_customers.empty or prediction_artifact.empty:
+        raise EconomicContractError("both inputs must contain at least one row")
+    if CUSTOMER_ID not in base_customers.columns or MONTHLY_CHARGES not in base_customers.columns:
+        raise EconomicContractError("base customer data must contain customerID and MonthlyCharges")
+
+    prediction_columns = [CUSTOMER_ID, BASE_CHURN, TREATED_CHURN, TREATMENT_COST]
+    missing = [column for column in prediction_columns if column not in prediction_artifact.columns]
+    if missing:
+        raise EconomicContractError("prediction artifact missing required columns: {}".format(missing))
+
+    try:
+        base_ids = validate_customer_ids(base_customers[CUSTOMER_ID].tolist())
+        prediction_ids = validate_customer_ids(prediction_artifact[CUSTOMER_ID].tolist())
+    except (TypeError, ValueError) as exc:
+        raise EconomicContractError("invalid customer IDs: {}".format(exc))
+
+    missing_ids = sorted(set(base_ids) - set(prediction_ids))
+    extra_ids = sorted(set(prediction_ids) - set(base_ids))
+    if missing_ids or extra_ids:
+        raise EconomicContractError(
+            "customer ID coverage mismatch: {} missing predictions, {} unexpected predictions".format(
+                len(missing_ids), len(extra_ids)
+            )
+        )
+
+    base = base_customers[[CUSTOMER_ID, MONTHLY_CHARGES]].copy()
+    predictions = prediction_artifact[prediction_columns].copy()
+    base[CUSTOMER_ID] = list(base_ids)
+    predictions[CUSTOMER_ID] = list(prediction_ids)
+    try:
+        merged = base.merge(
+            predictions,
+            on=CUSTOMER_ID,
+            how="left",
+            validate="one_to_one",
+            sort=False,
+            indicator=True,
+        )
+    except (ValueError, pd.errors.MergeError) as exc:
+        raise EconomicContractError("customer-level economic join failed: {}".format(exc))
+    if not merged["_merge"].eq("both").all():
+        raise EconomicContractError("customer-level economic join is incomplete")
+    return merged.drop(columns=["_merge"])
 
 
 def compute_synthetic_economics(
