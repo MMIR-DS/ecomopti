@@ -77,3 +77,25 @@ CI stores capacity_selection.csv, confirmation_results.csv, summary.json, and en
 ### Interpretation boundary
 
 The seed intervals quantify treatment/outcome randomization variability conditional on the same fixed Phase 1 covariate rows. They do not quantify uncertainty over independently sampled customer populations or alternative DGPs. All outcomes remain synthetic expected churn probabilities, not real campaign outcomes or economic value.
+
+
+## Stage C3 — split-stratified customer bootstrap with model refitting
+
+The earlier 500-replicate bootstrap in the ablation runner holds the fitted model fixed and resamples only test customers. It estimates test-customer composition uncertainty conditional on that fitted model; it does not capture training-sample variation. The separate runner `python -m ecomopti.phase3.stage_c3_customer_bootstrap` addresses that distinct question.
+
+### Design
+
+- Generate one fixed semi-synthetic realization for train, validation, and test using the documented DGP seeds.
+- In each of 500 replicates, independently resample customers with replacement within each original partition, preserving each partition's sample size.
+- Refit the S-Learner on the bootstrap training sample in every replicate.
+- Keep capacity fixed at 7 leaves; do not retune or reselect it.
+- Evaluate model-minus-risk-only expected churn at the existing 20% budget on independently resampled validation and test customers.
+- Report two-sided 95% percentile intervals, mean/median, standard deviation, and the fraction of replicates favoring the model for each split.
+
+### Interpretation and gate
+
+This estimates sensitivity to finite customer-sample composition and training-sample variation, conditional on one fixed synthetic treatment-assignment/outcome realization. It does not include fresh assignment/outcome randomization uncertainty, alternative DGP uncertainty, or a genuinely new-source customer population.
+
+The bootstrap robustness diagnostic passes only if the upper percentile interval is below zero on both validation and test. It does not replace the independent 30-seed Student-t gate, does not change the Stage C2 NO-GO verdict, and cannot authorize Phase 4.
+
+CI retains `bootstrap_results.csv`, `summary.json`, and `environment.txt` under `artifacts/phase3/stage_c3_customer_bootstrap/`.
