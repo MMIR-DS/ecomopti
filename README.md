@@ -24,7 +24,7 @@ EcomOpti is an end-to-end machine learning platform that predicts customer churn
 - **Phase 1**: Data preprocessing with leakage prevention & stratified splitting
 - **Phase 2**: Survival analysis (Cox/RSF) + CLV modeling
 - **Phase 3**: Experimental causal-uplift research; the evaluated S-Learner/LCB decision policy is currently NO-GO for decision-grade use
-- **Phase 4**: Budget-constrained knapsack optimization (Greedy + ILP)
+- **Phase 4**: Six-month synthetic economic simulation with ID-keyed inputs, risk-only baseline, greedy approximation, and exact ILP oracle diagnostic. It is not a campaign recommender.
 - **Phase 5**: FastAPI microservice for pipeline orchestration
 - **Phase 6**: Interactive Dash dashboard with click-to-filter, scenario analysis & CRM exports
 
@@ -63,7 +63,7 @@ graph LR
     G --> H[CRM Campaign];
 ```
 
-**Data Flow**: Raw CSV → Cleaned → Survival Probabilities → Treatment Effects → Optimal Selection → API → Dashboard → Export
+**Current safe flow**: Raw CSV → Phase 1 → Phase 2 proxy → explicit known-synthetic-truth input → Phase 4 synthetic simulation. Phase 3 remains NO-GO for policy use; API/dashboard/CRM integration is not yet remediated.
 
 ---
 
@@ -119,12 +119,8 @@ python run_dashboard.py
 ```
 **Expected**: Dashboard at `http://localhost:8050`
 
-### **Step 3: Run Optimization**
-1. Open browser to `http://localhost:8050`
-2. Select `test` split, `ensemble` model
-3. Set budget `$2,500`
-4. Click **"Run Optimization"**
-5. View Financial Impact & Download CSV
+### **Step 3: Phase 4 synthetic simulation**
+The old dashboard-driven campaign optimization flow is not supported. Phase 4 requires a versioned, customer-ID-keyed known-synthetic-truth CSV; it does not consume legacy Phase 3 uplift arrays or export CRM targets. See [Phase 4 input contract](docs/phase4_input_contract.md).
 
 ---
 
@@ -148,11 +144,15 @@ python -m src.ecomopti.phase3.build --model ensemble
 ```
 **Output**: `models/phase3/ensemble_pred_*.npy` (experimental predictions only; not a validated treatment policy). See [Phase 3 Research Status](#-phase-3-research-status--no-go-for-the-current-policy).
 
-### **Phase 4: Optimization**
+### **Phase 4: Synthetic economic simulation**
 ```bash
-python -m src.ecomopti.phase4.build --split test --model ensemble --budget 2500
+PYTHONPATH=src python -m ecomopti.phase4.build \\
+  --split val \\
+  --predictions-artifact path/to/known_synthetic_truth_val.csv \\
+  --margin-rate 0.25 \\
+  --budget 2500
 ```
-**Output**: `data/phase4/crm_export_test_ensemble_2500.csv`
+**Output**: risk-only and greedy selections, an exact ILP oracle upper-bound diagnostic, repeated random baseline summary, and a JSON report under `data/phase4/` and `reports/phase4/`. Every result is marked `decision_grade: false` and uses synthetic value units. See [the complete input contract](docs/phase4_input_contract.md).
 
 ### **Phase 5: API Service**
 ```bash
@@ -213,13 +213,8 @@ export ECOMOPTI_API_URL="http://localhost:8000"  # For dashboard
 export PYTHONPATH="${PWD}/src"                    # For module imports
 ```
 
-### **Phase 4 Business Rules** (`src/ecomopti/phase4/config.py`)
-```python
-TREATMENT_COST_NEW = 15.0      # New customers
-TREATMENT_COST_MID = 10.0      # 1-3 years tenure
-TREATMENT_COST_LONG = 8.0      # 3+ years tenure
-TARGET_FRACTION = 0.20         # Top 20% for campaigns
-```
+### **Phase 4 economic assumptions**
+There are no implicit margin, treatment-cost, segment-minimum, or target-fraction defaults. Supply the synthetic margin rate, treatment costs, and budget explicitly in the input contract. The current Phase 3 policy remains NO-GO, so Phase 4 results are engineering simulations only.
 
 ---
 
@@ -237,11 +232,8 @@ curl http://localhost:8000/health
 python run_api.py
 ```
 
-### **Issue**: Phase 4 enriched data not found (fallback warning)
-**Solution**: Run Phase 4 optimizer first:
-```bash
-python -m src.ecomopti.phase4.build --split test --model ensemble --budget 2500
-```
+### **Issue**: Phase 4 rejects an input artifact
+**Solution**: Confirm that the CSV follows `docs/phase4_input_contract.md`, declares `known_synthetic_truth`, uses the selected split and six-month estimand, and has exact unique customer-ID coverage against the Phase 1 split. Legacy `.npy` uplift arrays are intentionally rejected.
 
 ### **Issue**: Import errors on Windows
 **Solution**: Use absolute imports or set PYTHONPATH:
