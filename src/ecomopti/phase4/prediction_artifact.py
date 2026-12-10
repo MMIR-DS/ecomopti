@@ -147,7 +147,7 @@ def create_prediction_artifact(
         "probability_boundary_epsilon": epsilon,
         "features_used": list(feature_names),
         "forbidden_features_excluded": sorted(FORBIDDEN_COLUMNS),
-        "selection_split": "validation",
+        "selection_split": "not_applicable" if model_kind == "control_logistic_risk" else "validation",
         "selection_outcome": selection_outcome,
         "locked_test_used_for_selection": False,
         "simulator_truth_in_prediction_file": False,
@@ -208,13 +208,23 @@ def validate_prediction_artifact(
         raise EconomicOptimizationError("prediction artifact horizon or effect semantics mismatch")
     if manifest.get("value_unit") != VALUE_UNIT:
         raise EconomicOptimizationError("prediction artifact value unit mismatch")
-    if manifest.get("selection_split") != "validation" or manifest.get("locked_test_used_for_selection") is not False:
-        raise EconomicOptimizationError("model selection must use validation only; test must remain locked")
+    expected_selection_split = "not_applicable" if manifest.get("model_kind") == "control_logistic_risk" else "validation"
+    if manifest.get("selection_split") != expected_selection_split or manifest.get("locked_test_used_for_selection") is not False:
+        raise EconomicOptimizationError("uplift model selection must use validation only; test must remain locked")
     if manifest.get("simulator_truth_in_prediction_file") is not False or manifest.get("true_effect_used_for_prediction") is not False:
         raise EconomicOptimizationError("simulator truth must remain outside prediction artifacts")
     features = manifest.get("features_used")
-    if not isinstance(features, list) or not features or set(features).intersection(FORBIDDEN_COLUMNS):
-        raise EconomicOptimizationError("manifest feature list is invalid or contains leakage fields")
+    if (not isinstance(features, list) or not features
+            or set(features).intersection(FORBIDDEN_COLUMNS)
+            or not set(features).issubset(source_frame.columns)
+            or not set(features).issubset(training_frame.columns)):
+        raise EconomicOptimizationError("manifest feature list is invalid, unavailable, or contains leakage fields")
+    margin = manifest.get("scenario_margin_rate")
+    scenario_cost = manifest.get("scenario_treatment_cost")
+    if margin is None or not np.isfinite(float(margin)) or not 0 <= float(margin) <= 1:
+        raise EconomicOptimizationError("manifest scenario margin rate is invalid")
+    if scenario_cost is None or not np.isfinite(float(scenario_cost)) or float(scenario_cost) < 0:
+        raise EconomicOptimizationError("manifest scenario treatment cost is invalid")
 
     pred_ids = _validate_customer_ids(predictions, "prediction artifact")
     source_ids = _validate_customer_ids(source_frame, "source split")
@@ -236,8 +246,22 @@ def validate_prediction_artifact(
         raise EconomicOptimizationError("predicted potential-outcome probabilities must be strictly between 0 and 1")
     if (predictions[CONTRIBUTION_AT_RISK].to_numpy(dtype=float) < 0).any():
         raise EconomicOptimizationError("contribution_at_risk cannot be negative")
-    if (predictions[TREATMENT_COST].to_numpy(dtype=float) < 0).any():
-        raise EconomicOptimizationError("treatment_cost cannot be negative")
+    costs = predictions[TREATMENT_COST].to_numpy(dtype=float)
+    if (costs < 0).any() or not np.allclose(costs, float(scenario_cost), rtol=0.0, atol=1e-12):
+        raise EconomicOptimizationError("prediction treatment costs do not match the manifest scenario")
+    expected_value = source_frame["MonthlyCharges"].to_numpy(dtype=float) * 6.0 * float(margin)
+    if not np.allclose(
+        predictions[CONTRIBUTION_AT_RISK].to_numpy(dtype=float),
+        expected_value[np.argsort(np.argsort(source_frame[CUSTOMER_ID].astype(str).to_numpy()))]
+        if False else expected_value,
+        rtol=1e-9, atol=1e-8,
+    ):
+        # Compare after aligning to the source row order, not the artifact row order.
+        ordered_ids = source_frame[CUSTOMER_ID].astype(str).tolist()
+        values_by_id = dict(zip(predictions[CUSTOMER_ID].astype(str), predictions[CONTRIBUTION_AT_RISK]))
+        aligned_value = np.asarray([values_by_id[cid] for cid in ordered_ids], dtype=float)
+        if not np.allclose(aligned_value, expected_value, rtol=1e-9, atol=1e-8):
+            raise EconomicOptimizationError("contribution_at_risk does not match source MonthlyCharges and manifest margin")
 
     ordered = source_frame[[CUSTOMER_ID]].copy()
     ordered[CUSTOMER_ID] = ordered[CUSTOMER_ID].astype(str)
