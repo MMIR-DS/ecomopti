@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: stage-c-v4-confirmation-\${{ github.ref }}
+  group: stage-c-v4-confirmation-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -64,7 +64,6 @@ jobs:
       - name: Run frozen 50 x 10 Stage C v4 confirmation
         env:
           PYTHONPATH: src
-          GITHUB_SHA: \${{ github.sha }}
         run: |
           python -m ecomopti.phase3.benchmark_v4 \
             --outer-draws 50 \
@@ -79,7 +78,7 @@ jobs:
       - name: Upload commit-tied confirmation evidence
         uses: actions/upload-artifact@v4
         with:
-          name: stage-c-v4-confirmation-\${{ github.sha }}
+          name: stage-c-v4-confirmation-${{ github.sha }}
           path: artifacts/phase3/v4/confirmation/
           if-no-files-found: error
           retention-days: 90
