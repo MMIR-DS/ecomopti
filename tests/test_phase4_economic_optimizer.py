@@ -152,3 +152,38 @@ def test_budget_and_capacity_arguments_are_validated():
         greedy_optimizer(candidates, budget=-1)
     with pytest.raises(EconomicOptimizationError, match="max_customers"):
         greedy_optimizer(candidates, budget=10, max_customers=-1)
+
+
+def test_policy_benchmark_compares_risk_random_and_oracle_without_uplift_connection():
+    from ecomopti.phase4.economic_optimizer import compare_policy_benchmarks
+
+    candidates = build_economic_candidates(_customers(), margin_rate=0.3)
+    first = compare_policy_benchmarks(
+        candidates, budget=9.0, max_customers=2, random_draws=1000, seed=91
+    )
+    second = compare_policy_benchmarks(
+        candidates, budget=9.0, max_customers=2, random_draws=1000, seed=91
+    )
+    assert first["protocol"]["uplift_policy_status"] == (
+        "disconnected_pending_validated_prediction_artifact"
+    )
+    assert first["oracle"]["optimality_proven"] is True
+    assert first["oracle"]["is_proven_upper_bound"] is True
+    assert first["oracle"]["true_synthetic_net_value"] >= (
+        first["risk_priority"]["true_synthetic_net_value"]
+    )
+    assert first["oracle"]["true_synthetic_net_value"] >= (
+        first["random_feasible"]["max_true_synthetic_net_value"]
+    )
+    assert first["random_feasible"] == second["random_feasible"]
+    assert first["random_feasible"]["distribution_interval_95_percentile"][0] <= (
+        first["random_feasible"]["distribution_interval_95_percentile"][1]
+    )
+
+
+def test_policy_benchmark_rejects_fewer_than_one_thousand_random_draws():
+    from ecomopti.phase4.economic_optimizer import compare_policy_benchmarks
+
+    candidates = build_economic_candidates(_customers(), margin_rate=0.3)
+    with pytest.raises(EconomicOptimizationError, match="at least 1000"):
+        compare_policy_benchmarks(candidates, budget=9.0, random_draws=999)
