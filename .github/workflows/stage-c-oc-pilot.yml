@@ -104,8 +104,8 @@ jobs:
           PYTHONPATH: src
         run: |
           python -m ecomopti.phase3.benchmark_oc \
-            --population-draws 2 \
-            --seed 20261210 \
+            --population-draws 30 \
+            --seed 20261211 \
             --capacity-fraction 0.20 \
             --output artifacts/phase3/oc_pilot
       - name: Upload commit-tied exploratory evidence
