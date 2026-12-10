@@ -45,3 +45,35 @@ python -m ecomopti.phase1.pipeline
 PYTHONPATH=src python -m ecomopti.phase3.stage_c3_experiments
 PYTHONPATH=src python -m pytest -q tests/test_stage_c3.py
 ```
+
+## Stage C3 — independent capacity confirmation
+
+The initial 10-seed capacity result was exploratory. The confirmatory workflow separates capacity selection from its inferential evaluation to avoid reusing validation outcomes after choosing the winning capacity.
+
+### Design
+
+- **Capacity-selection seeds:** 30 randomization seeds, 4000–4029. Compare the predeclared 7-, 15-, and 31-leaf S-Learners at the 20% targeting budget on validation only. Use the lowest mean validation model-minus-risk-only expected churn; ties select the smaller capacity.
+- **Confirmation seeds:** a disjoint 30-seed set, 5000–5029. Freeze the selected capacity before generating/evaluating confirmation results. Refit using each confirmation seed's training sample and evaluate both validation and locked test at 20%.
+- **Uncertainty:** paired model-minus-risk-only differences are summarized across 30 independent randomization seeds with two-sided 95% Student-t intervals.
+- **Primary gate:** the upper 95% confidence bound must be below zero on both confirmation validation and confirmation test. The threshold and sign convention are unchanged.
+- **Secondary checks:** CATE rank-correlation lower confidence bounds must be positive and PEHE finite on both splits. These do not replace the primary policy-value gate.
+- **No automatic promotion:** even if the numerical rule passes, the result is synthetic and requires separate scientific review; Phase 4 remains blocked.
+
+### Why two seed sets?
+
+If capacity is selected and its validation result is evaluated on the same randomization seeds, the validation interval is optimistic because the selected model is the winner among several candidates. The independent confirmation seeds prevent that direct reuse. Test outcomes are not accessed during capacity selection.
+
+### Reproduction
+
+```bash
+PYTHONPATH=src python -m ecomopti.phase3.stage_c3_confirmation
+PYTHONPATH=src python -m pytest -q tests/test_stage_c3_confirmation.py
+```
+
+### Evidence
+
+CI stores capacity_selection.csv, confirmation_results.csv, summary.json, and environment.txt under artifacts/phase3/stage_c3_confirmation/. The summary records both seed sets, the selected capacity, 30-seed validation/test intervals, source-data hash, commit SHA, and explicit gate status.
+
+### Interpretation boundary
+
+The seed intervals quantify treatment/outcome randomization variability conditional on the same fixed Phase 1 covariate rows. They do not quantify uncertainty over independently sampled customer populations or alternative DGPs. All outcomes remain synthetic expected churn probabilities, not real campaign outcomes or economic value.
