@@ -29,7 +29,7 @@ The Phase 1 split must contain `customerID` and `MonthlyCharges`. Missing, dupli
 - Gross expected retained contribution (= Delta p 	imes M).
 - Expected net value (= gross - treatment_cost).
 
-The margin rate is an explicit CLI input and must be between zero and one. It is a synthetic assumption. Costs are subtracted exactly once. Signed effects are preserved.
+The margin rate is an explicit CLI input and must be between zero and one. It is a synthetic assumption. Costs are subtracted exactly once. Signed effects are preserved. The output report records the declared source commit and SHA-256 of the exact input CSV.
 
 ## Run
 
