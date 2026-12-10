@@ -18,9 +18,9 @@
 
 ## 🎯 Project Overview
 
-EcomOpti is an end-to-end machine learning platform that predicts customer churn, estimates Customer Lifetime Value (CLV), and optimizes retention campaign budgets using causal inference. It provides a Power BI-style interactive dashboard for business users to run "what-if" scenarios without writing code.
+EcomOpti is a research and prototype platform for churn analysis, survival-based CLV proxy estimation, causal-uplift experimentation, and synthetic retention-economics simulation. The current Phase 3 policy is NO-GO, Phase 4 is restricted to known-synthetic-truth engineering simulations, and the API/dashboard are not yet a validated campaign decision-support system.
 
-**Key Capabilities:**
+**Current capabilities and limits:**
 - **Phase 1**: Data preprocessing with leakage prevention & stratified splitting
 - **Phase 2**: Survival analysis (Cox/RSF) + CLV modeling
 - **Phase 3**: Experimental causal-uplift research; the evaluated S-Learner/LCB decision policy is currently NO-GO for decision-grade use
