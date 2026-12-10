@@ -69,7 +69,7 @@ def test_simulation_uses_phase4_contract_and_returns_aggregate_only(
     artifact = configure_artifact(tmp_path, monkeypatch)
 
     def fake_run(command, **kwargs):
-        assert command[1:4] == ["-m", "ecomopti.phase4.build"]
+        assert command[1:3] == ["-m", "ecomopti.phase4.build"]
         assert "--predictions-artifact" in command
         assert str(artifact) in command
         assert "ecomopti.phase3" not in " ".join(command)
