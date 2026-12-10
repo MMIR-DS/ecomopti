@@ -510,6 +510,8 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
             mean_validation_dr_value_per_1000=("validation_dr_value_per_1000", "mean"),
             mean_validation_best_candidate_dr_per_1000=("validation_best_candidate_dr_per_1000", "mean"),
             mean_validation_best_candidate_lcb_per_1000=("validation_best_candidate_lcb_per_1000", "mean"),
+            mean_validation_test_optimism_gap_per_1000=("validation_test_optimism_gap_per_1000", "mean"),
+            sd_validation_test_optimism_gap_per_1000=("validation_test_optimism_gap_per_1000", "std"),
         ).reset_index()
         n = summary["n_contexts"].clip(lower=1)
         summary["mcse_intervention_rate"] = np.sqrt(
@@ -529,6 +531,7 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
             ("mean_adverse_share", "sd_adverse_share"),
             ("mean_nonbenefit_share", "sd_nonbenefit_share"),
             ("mean_zero_effect_share", "sd_zero_effect_share"),
+            ("mean_validation_test_optimism_gap_per_1000", "sd_validation_test_optimism_gap_per_1000"),
         ):
             summary[f"mcse_{mean_col}"] = summary[sd_col] / np.sqrt(n)
         summary.to_csv(out / "pilot_summary.csv", index=False)
@@ -544,6 +547,7 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
         "independent_unit": "resampled Phase 1 population context; all rows/models/training fractions nested",
         "population_scope": "bootstrap resampling of the observed Telco Phase 1 splits; not external-population representativeness",
         "selection": "two S-Learner candidates selected by validation DR value; no-action allowed; locked test only for selected policy",
+        "selection_sensitivity": "exploratory 95% lower-bound rule on validation DR candidate value; not multiplicity-adjusted and not a formal gate",
         "comparators": ["no_action", "deployable_control_trained_risk_priority", "expected_random_fixed_capacity", "simulator_truth_oracle"],
         "not_estimated": [
             "formal type-I error and power with adequate independent context count",
