@@ -127,7 +127,7 @@ jobs:
             artifacts/phase3/v2/benchmark/summary.json
             artifacts/phase3/v2/benchmark/predictions/*.csv
           if-no-files-found: error
-          retention-days: 30\n
+          retention-days: 30
   stage-c-oc-pilot:
     name: Stage C Telco-only exploratory operating-characteristic pilot
     if: github.ref == 'refs/heads/research/stage-c-oc-pilot'
@@ -163,8 +163,8 @@ jobs:
         env:
           PYTHONPATH: src
         run: |
-          python -m ecomopti.phase3.benchmark_oc \\
-            --population-draws 2 --seed 20261210 --capacity-fraction 0.20 \\
+          python -m ecomopti.phase3.benchmark_oc \
+            --population-draws 2 --seed 20261210 --capacity-fraction 0.20 \
             --output artifacts/phase3/oc_pilot
       - name: Capture runtime environment
         run: |
