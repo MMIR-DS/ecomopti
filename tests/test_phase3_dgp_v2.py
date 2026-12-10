@@ -63,7 +63,7 @@ def test_truth_sign_units_and_probability_bounds(tmp_path):
         np.testing.assert_allclose(
             frame["true_delta_p"], frame["true_p0"] - frame["true_p1"]
         )
-        assert frame["true_p0"].between(0, 1, inclusive="neither").all()
+        assert frame["true_p0"].between(0.05, 0.35, inclusive="neither").all()
         assert frame["true_p1"].between(0, 1, inclusive="both").all()
         assert frame["true_propensity"].between(0.10, 0.60, inclusive="neither").all()
 
@@ -72,6 +72,7 @@ def test_train_only_baseline_calibration_hits_requested_mean(tmp_path):
     result = _generate(tmp_path, baseline=0.18)
     assert result["splits"]["train"]["true_p0"].mean() == pytest.approx(0.18, abs=1e-6)
     assert result["manifest"]["baseline_risk"]["calibration_method"] == "out_of_fold_train_logit_intercept"
+    assert result["manifest"]["baseline_risk"]["probability_bounds"] == [0.05, 0.35]
 
 
 @pytest.mark.parametrize("baseline", [0.12, 0.18, 0.24])

@@ -6,7 +6,7 @@ This implementation is isolated from the historical Phase 3 artifacts. It does n
 
 - Source covariates and customer IDs come from the Phase 1 train/validation/test splits.
 - Historical churn label `E` is used only in the training partition to fit a logistic risk-ranking model. Training risk scores are out-of-fold; validation/test scores come from the train-fitted model.
-- The synthetic six-month baseline churn probability is calibrated to a train mean of 18% by default. The 12% and 24% sensitivity cases are explicit parameters.
+- The synthetic six-month baseline churn probability is calibrated to a train mean of 18% by default, using a bounded monotone map with support (5%, 35%). The 12% and 24% sensitivity cases are explicit parameters. The bounds ensure the predeclared ±3.5 percentage-point absolute treatment effect can produce valid potential-outcome probabilities without clipping.
 - Treatment is sampled independently as Bernoulli with a covariate-dependent propensity bounded by construction to (0.10, 0.60), targeting a 35% train assignment rate.
 - The conditional absolute effect is deterministic given pre-treatment covariates: `true_delta_p = p0 - p1 = 0.035 * tanh(response_score - threshold)`. Both beneficial and harmful regions are retained.
 - Observed six-month churn `Y` is sampled from Bernoulli(`p1`) for treated customers and Bernoulli(`p0`) otherwise.

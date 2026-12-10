@@ -16,7 +16,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold
 
 
-DGP_VERSION = "2.0"
+DGP_VERSION = "2.1"
 SPLIT_SEEDS = {"train": 11, "val": 23, "test": 37}
 FORBIDDEN_FEATURES = {
     "customerID", "E", "T", "A", "Y", "true_propensity",
@@ -35,13 +35,19 @@ def _logit(p: np.ndarray) -> np.ndarray:
     return np.log(p / (1.0 - p))
 
 
-def _calibrate_logit_offset(scores: np.ndarray, target: float) -> float:
-    if not 0.0 < target < 1.0:
-        raise ValueError("calibration target must be in (0, 1)")
+def _calibrate_bounded_logit_offset(
+    scores: np.ndarray, target: float, lower: float = 0.05, upper: float = 0.35
+) -> float:
+    """Calibrate a monotone bounded probability map to the train target mean."""
+    if not lower < target < upper:
+        raise ValueError("calibration target must lie strictly inside probability bounds")
     lo, hi = -30.0, 30.0
     for _ in range(100):
         mid = (lo + hi) / 2.0
-        if float(_sigmoid(scores + mid).mean()) < target:
+        mean_probability = float(
+            lower + (upper - lower) * _sigmoid(scores + mid)
+        )
+        if mean_probability < target:
             lo = mid
         else:
             hi = mid
@@ -72,7 +78,7 @@ def _fit_risk_model(train: pd.DataFrame, feature_names: tuple[str, ...],
         model = LogisticRegression(max_iter=1500, solver="lbfgs")
         model.fit(X[fit_idx], y[fit_idx])
         oof[hold_idx] = model.predict_proba(X[hold_idx])[:, 1]
-    offset = _calibrate_logit_offset(_logit(oof), baseline_target)
+    offset = _calibrate_bounded_logit_offset(_logit(oof), baseline_target, 0.05, 0.35)
     full_model = LogisticRegression(max_iter=1500, solver="lbfgs")
     full_model.fit(X, y)
     return full_model, offset, oof
@@ -181,9 +187,9 @@ def generate_v2_splits(
         frame = splits[split_name].copy().reset_index(drop=True)
         X = _numeric_features(frame, feature_names)
         if split_name == "train":
-            p0 = _sigmoid(_logit(train_oof_risk) + risk_offset)
+            p0 = 0.05 + 0.30 * _sigmoid(_logit(train_oof_risk) + risk_offset)
         else:
-            p0 = _sigmoid(_logit(risk_model.predict_proba(X)[:, 1]) + risk_offset)
+            p0 = 0.05 + 0.30 * _sigmoid(_logit(risk_model.predict_proba(X)[:, 1]) + risk_offset)
 
         charges = frame["MonthlyCharges"].to_numpy(dtype=float)
         tenure = frame["tenure"].to_numpy(dtype=float)
@@ -248,6 +254,7 @@ def generate_v2_splits(
             "model": "train_only_logistic_regression",
             "calibration_method": "out_of_fold_train_logit_intercept",
             "target_mean": float(baseline_target),
+            "probability_bounds": [0.05, 0.35],
             "achieved_train_mean": float(result["train"]["true_p0"].mean()),
             "calibration_offset": float(risk_offset),
         },
