@@ -17,14 +17,14 @@
 - Training fractions: 50%, 75%, 100% of each resampled training split. The null-effect family is run only at the zero-effect cell; nonzero effect anchors are used by the non-null response families. Validation and test sizes remain fixed.
 - Outer Telco population draws: 2 for the initial pilot; this is intentionally too small for formal power, coverage, or type-I error claims.
 - Capacity: maximum 20%, with no-action allowed.
-- Candidate S-Learners: HistGradientBoosting and regularized interaction logistic. Select using validation DR value only; test is locked.
+- Candidate S-Learners: HistGradientBoosting and regularized interaction logistic. Select using validation DR value only; test is locked. A secondary, exploratory sensitivity also requires the best candidate's unadjusted 95% validation DR lower bound to be positive before intervening; it is not a pre-approved gate or multiplicity-adjusted procedure.
 - Comparators: no action; deployable risk-priority model fit on training controls; expected value of a fixed-capacity random policy; simulator-truth oracle for regret diagnostics.
 
 ## Metrics
 
-Context-level outputs include absolute churn-effect bias/RMSE, test policy net value per 1,000, paired advantage over deployable risk priority, random and oracle values, absolute regret, selected count/fraction, harm share among selected customers, validation DR selection value, and whether intervention is selected. Group summaries report means, standard deviations, and Monte Carlo standard errors across the outer population contexts.
+Context-level outputs include absolute churn-effect bias/RMSE, test policy net value per 1,000, paired advantage over deployable risk priority, random and oracle values, absolute regret, selected count/fraction, strict adverse-effect share, zero-effect share, and total non-benefit share among selected customers, validation DR selection value, and whether intervention is selected. Group summaries report means, standard deviations, and Monte Carlo standard errors across the outer population contexts. Validation candidate values, the selected-policy validation value (zero when no-action is chosen), and validation-to-test optimism are reported separately.
 
-The risk-independent family is residualized against baseline risk on the training split, so it targets zero linear association with p0 rather than asserting full statistical independence. The pilot uses the v2 covariate-dependent assignment mechanism only; randomized assignment remains a confirmatory sensitivity dimension. The initial two-context pilot does **not** estimate formal confidence-interval coverage, decision-equivalence, or decision-grade power. It records every failed context in a failure log; failures are not silently dropped.
+The risk-independent family is residualized against baseline risk on the training split, so it targets zero linear association with p0 rather than asserting full statistical independence. The pilot uses the v2 covariate-dependent assignment mechanism only; randomized assignment remains a confirmatory sensitivity dimension. The initial two-context pilot does **not** estimate formal confidence-interval coverage, decision-equivalence, or decision-grade power. The LCB sensitivity is descriptive only; the candidate search is not multiplicity-adjusted and the 2-context count cannot calibrate its false-positive rate. It records every failed context in a failure log; failures are not silently dropped.
 
 ## Economic sensitivity
 
