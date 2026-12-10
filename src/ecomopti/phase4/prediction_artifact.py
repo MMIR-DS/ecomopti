@@ -249,19 +249,21 @@ def validate_prediction_artifact(
     costs = predictions[TREATMENT_COST].to_numpy(dtype=float)
     if (costs < 0).any() or not np.allclose(costs, float(scenario_cost), rtol=0.0, atol=1e-12):
         raise EconomicOptimizationError("prediction treatment costs do not match the manifest scenario")
+    if "MonthlyCharges" not in source_frame:
+        raise EconomicOptimizationError("source split is missing MonthlyCharges")
     expected_value = source_frame["MonthlyCharges"].to_numpy(dtype=float) * 6.0 * float(margin)
-    if not np.allclose(
+    values_by_id = dict(zip(
+        predictions[CUSTOMER_ID].astype(str),
         predictions[CONTRIBUTION_AT_RISK].to_numpy(dtype=float),
-        expected_value[np.argsort(np.argsort(source_frame[CUSTOMER_ID].astype(str).to_numpy()))]
-        if False else expected_value,
-        rtol=1e-9, atol=1e-8,
-    ):
-        # Compare after aligning to the source row order, not the artifact row order.
-        ordered_ids = source_frame[CUSTOMER_ID].astype(str).tolist()
-        values_by_id = dict(zip(predictions[CUSTOMER_ID].astype(str), predictions[CONTRIBUTION_AT_RISK]))
-        aligned_value = np.asarray([values_by_id[cid] for cid in ordered_ids], dtype=float)
-        if not np.allclose(aligned_value, expected_value, rtol=1e-9, atol=1e-8):
-            raise EconomicOptimizationError("contribution_at_risk does not match source MonthlyCharges and manifest margin")
+    ))
+    aligned_value = np.asarray(
+        [values_by_id[cid] for cid in source_frame[CUSTOMER_ID].astype(str)],
+        dtype=float,
+    )
+    if not np.allclose(aligned_value, expected_value, rtol=1e-9, atol=1e-8):
+        raise EconomicOptimizationError(
+            "contribution_at_risk does not match source MonthlyCharges and manifest margin"
+        )
 
     ordered = source_frame[[CUSTOMER_ID]].copy()
     ordered[CUSTOMER_ID] = ordered[CUSTOMER_ID].astype(str)
