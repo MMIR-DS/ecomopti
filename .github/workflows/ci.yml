@@ -47,7 +47,7 @@ jobs:
       - name: Run artifact-independent unit tests
         env:
           PYTHONPATH: src
-        run: python -m pytest -q tests/test_phase2_unit.py tests/test_contracts.py tests/test_phase3_dgp_v2.py
+        run: python -m pytest -q tests/test_phase2_unit.py tests/test_contracts.py tests/test_phase3_dgp_v2.py tests/test_phase3_oc.py
 
   phase2-integration:
     name: Phase 1 to Phase 2 artifact integration
@@ -127,4 +127,54 @@ jobs:
             artifacts/phase3/v2/benchmark/summary.json
             artifacts/phase3/v2/benchmark/predictions/*.csv
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 30\n
+  stage-c-oc-pilot:
+    name: Stage C Telco-only exploratory operating-characteristic pilot
+    if: github.ref == 'refs/heads/research/stage-c-oc-pilot'
+    needs: [phase2-integration]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      OPENBLAS_CORETYPE: "Haswell"
+      MKL_NUM_THREADS: "1"
+      BLIS_NUM_THREADS: "1"
+      VECLIB_MAXIMUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-stage-c-v4.lock
+      - name: Install locked dependencies
+        run: |
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install -r requirements-stage-c-v4.lock
+      - name: Generate Phase 1 splits
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+      - name: Run exploratory OC pilot
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m ecomopti.phase3.benchmark_oc \\
+            --population-draws 2 --seed 20261210 --capacity-fraction 0.20 \\
+            --output artifacts/phase3/oc_pilot
+      - name: Capture runtime environment
+        run: |
+          mkdir -p artifacts/phase3/oc_pilot
+          python -m pip freeze --all > artifacts/phase3/oc_pilot/pip-freeze.txt
+          python -c "import json, platform, sys, numpy, pandas, scipy, sklearn; print(json.dumps({'python':sys.version,'platform':platform.platform(),'numpy':numpy.__version__,'pandas':pandas.__version__,'scipy':scipy.__version__,'sklearn':sklearn.__version__}, indent=2))" > artifacts/phase3/oc_pilot/runtime_environment.json
+      - name: Upload commit-tied exploratory evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage-c-oc-pilot-${{ github.sha }}
+          path: artifacts/phase3/oc_pilot/
+          if-no-files-found: error
+          retention-days: 90
