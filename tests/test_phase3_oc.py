@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from ecomopti.phase3.benchmark_oc import (
     EFFECT_LEVELS, FAMILIES, _apply_effects, _family_effects,
-    _resample_population, _select_positive,
+    _resample_population, _select_positive, _selected_effect_shares,
 )
 from ecomopti.phase3.dgp_v2 import generate_v2_splits
 
@@ -108,3 +108,26 @@ def test_effect_grid_contains_null_practical_candidates_and_adverse_case():
     assert 0.0 in EFFECT_LEVELS
     assert any(x < 0 for x in EFFECT_LEVELS)
     assert any(x > 0 for x in EFFECT_LEVELS)
+
+
+
+def test_selected_effect_shares_distinguish_adverse_from_zero_effect():
+    shares = _selected_effect_shares(
+        np.array([-0.01, 0.0, 0.02, 0.0]),
+        np.array([True, True, True, True]),
+    )
+    assert shares["adverse_share"] == pytest.approx(0.25)
+    assert shares["nonbenefit_share"] == pytest.approx(0.75)
+    assert shares["zero_effect_share"] == pytest.approx(0.50)
+
+
+def test_selected_effect_shares_are_zero_for_no_action():
+    shares = _selected_effect_shares(
+        np.array([-0.01, 0.0, 0.02]),
+        np.array([False, False, False]),
+    )
+    assert shares == {
+        "adverse_share": 0.0,
+        "nonbenefit_share": 0.0,
+        "zero_effect_share": 0.0,
+    }
