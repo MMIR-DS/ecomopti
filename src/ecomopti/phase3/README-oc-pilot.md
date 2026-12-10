@@ -13,7 +13,7 @@
 ## Design grid
 
 - DGP families: null_effect; constant; risk-correlated; risk-independent; sparse nonlinear; mixed beneficial/adverse; test-only held-out mechanism reversal; v2-shaped reference; v4-shaped reference.
-- Signed train-mean absolute churn-reduction target levels: −0.50, 0, +0.25, +0.50, +0.75, +1.00 percentage points. These are exploratory grid anchors only, not approved practical MDEs.
+- Signed training-split mean effect targets (p0−p1): −0.50, 0, +0.25, +0.50, +0.75, +1.00 percentage points. These are exploratory grid anchors only, not approved practical MDEs.
 - Training fractions: 50%, 75%, 100% of each resampled training split. The null-effect family is run only at the zero-effect cell; nonzero effect anchors are used by the non-null response families. Validation and test sizes remain fixed.
 - Outer Telco population draws: 2 for the initial pilot; this is intentionally too small for formal power, coverage, or type-I error claims.
 - Capacity: maximum 20%, with no-action allowed.
