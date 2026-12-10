@@ -1,275 +1,268 @@
-"""
-Phase 5: FastAPI Microservice for EcomOpti ML Pipeline
-Exposes Phases 1-4 via REST endpoints
-"""
+"""Phase 5: local-only API for the Phase 4 synthetic simulation.
 
-from fastapi import FastAPI, BackgroundTasks, HTTPException
-from pydantic import BaseModel, Field
-from pathlib import Path
-from typing import Optional, Dict, Any
-import subprocess
+Phase 3 remains scientifically NO-GO. This API deliberately does not run
+Phases 1-3, accept model/uplift inputs, or expose customer-level CRM exports.
+It is an in-memory, single-process local demonstration, not a multi-user service.
+"""
+from __future__ import annotations
+
+import ipaddress
 import json
+import os
+import subprocess
+import sys
+import threading
+import uuid
+from pathlib import Path
+from typing import Any, Dict, Optional
 
-# Initialize FastAPI
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_ARTIFACT = "artifacts/phase4/known_synthetic_truth_val.csv"
+REPORT_RELATIVE_PATH = Path("reports/phase4/economic_optimization_val.json")
+JOB_TIMEOUT_SECONDS = 900
+MAX_ACTIVE_JOBS = 1
+MAX_RETAINED_JOBS = 100
+MAX_LOG_CHARS = 4000
+
 app = FastAPI(
-    title="EcomOpti ML Pipeline API",
-    version="1.0.0",
-    description="REST API for Phases 1-4: Data Processing → CLV → Uplift → Budget Optimization"
+    title="EcomOpti Local Simulation API",
+    version="2.0.0",
+    description=(
+        "Local-only interface for the explicitly synthetic Phase 4 economic "
+        "simulation. Phase 3 policy use and CRM exports are disabled."
+    ),
 )
 
-# ============================================================================
-# REQUEST MODELS (Pydantic)
-# ============================================================================
-class PipelineRequest(BaseModel):
-    """Execute full pipeline (Phases 1-4) asynchronously"""
-    split: str = Field(..., description="Which split to run", pattern="^(train|val|test)$")
-    model: str = Field("ensemble", description="Phase 3 model", pattern="^(dr_learner|s_learner|ensemble)$")
-    budget: float = Field(7500.0, description="Marketing budget", gt=0)
-    run_sweep: bool = Field(False, description="Run budget sweep")
-    run_scenarios: bool = Field(False, description="Run scenario analysis")
+_jobs: Dict[str, Dict[str, Any]] = {}
+_jobs_lock = threading.Lock()
+_active_jobs = 0
 
-class OptimizeRequest(BaseModel):
-    """Run Phase 4 optimization only (synchronous, 5-30 seconds)"""
-    split: str = Field(..., pattern="^(train|val|test)$")
-    model: str = Field("ensemble", pattern="^(dr_learner|s_learner|ensemble)$")
-    budget: float = Field(7500.0, gt=0)
 
-class HealthResponse(BaseModel):
-    """Health check response"""
-    status: str
-    phase1_ready: bool
-    phase2_ready: bool
-    phase3_ready: bool
-    phase4_ready: bool
+class SimulationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
 
-# ============================================================================
-# BACKGROUND TASK EXECUTOR
-# ============================================================================
-def execute_pipeline(request: PipelineRequest, log_file: Path):
-    """
-    Execute Phases 1-4 sequentially via subprocess with robust error handling.
-    
-    Design Decisions:
-    1. Subprocess calls isolate each phase's environment (prevents memory leaks)
-    2. Logging to file enables async status monitoring via /pipeline/status
-    3. Sequential execution enforces Phase 2 → 3 → 4 dependency chain
-    4. Return code checking ensures failures are caught and logged
-    
-    Args:
-        request: PipelineRequest with split, model, budget parameters
-        log_file: Path to write detailed execution logs
-    
-    Raises:
-        Exception: If any phase fails (non-zero return code)
-    
-    Time Estimates:
-        - Phase 1: 2-3 minutes (data processing)
-        - Phase 2: 5-8 minutes (CLV modeling)
-        - Phase 3: 5-7 minutes (uplift modeling)
-        - Phase 4: 10-30 seconds (optimization)
-        Total: ~12-18 minutes per run
-    """
+    split: str = Field(default="val", pattern="^val$")
+    budget: float = Field(gt=0, le=1_000_000, allow_inf_nan=False)
+    margin_rate: float = Field(ge=0, le=1, allow_inf_nan=False)
+    max_customers: Optional[StrictInt] = Field(default=None, ge=0, le=100_000)
+
+
+def _client_is_loopback(request: Request) -> bool:
+    client = request.client
+    if client is None:
+        return False
     try:
-        with open(log_file, "w", encoding="utf-8") as f:
-            # Phase 1
-            f.write("="*60 + "\n")
-            f.write("PHASE 1: Data Pipeline\n")
-            f.write("="*60 + "\n")
-            cmd = ["python", "-m", "ecomopti.phase1.build"]
-            result = subprocess.run(cmd, capture_output=True, text=True, cwd=Path.cwd())
-            f.write(result.stdout)
-            if result.stderr:
-                f.write(f"\nERRORS:\n{result.stderr}\n")
-            if result.returncode != 0:
-                raise Exception("Phase 1 failed")
-            
-            # Phase 2
-            f.write("\n" + "="*60 + "\n")
-            f.write(f"PHASE 2: CLV Modeling ({request.split})\n")
-            f.write("="*60 + "\n")
-            cmd = ["python", "-m", "ecomopti.phase2.build", "--split", request.split]
-            result = subprocess.run(cmd, capture_output=True, text=True, cwd=Path.cwd())
-            f.write(result.stdout)
-            if result.stderr:
-                f.write(f"\nERRORS:\n{result.stderr}\n")
-            
-            # Phase 3
-            f.write("\n" + "="*60 + "\n")
-            f.write(f"PHASE 3: Uplift Modeling ({request.split}, {request.model})\n")
-            f.write("="*60 + "\n")
-            cmd = [
-                "python", "-m", "ecomopti.phase3.build",
-                "--split", request.split,
-                "--model", request.model
-            ]
-            result = subprocess.run(cmd, capture_output=True, text=True, cwd=Path.cwd())
-            f.write(result.stdout)
-            if result.stderr:
-                f.write(f"\nERRORS:\n{result.stderr}\n")
-            
-            # Phase 4
-            f.write("\n" + "="*60 + "\n")
-            f.write(f"PHASE 4: Budget Optimization (${request.budget})\n")
-            f.write("="*60 + "\n")
-            cmd = [
-                "python", "-m", "ecomopti.phase4.build",
-                "--split", request.split,
-                "--model", request.model,
-                "--budget", str(request.budget)
-            ]
-            if request.run_sweep:
-                cmd.append("--sweep")
-            if request.run_scenarios:
-                cmd.append("--scenarios")
-            
-            result = subprocess.run(cmd, capture_output=True, text=True, cwd=Path.cwd())
-            f.write(result.stdout)
-            if result.stderr:
-                f.write(f"\nERRORS:\n{result.stderr}\n")
-            
-            f.write("\n" + "🎉" + "✅ PIPELINE COMPLETE\n")
-            
-    except Exception as e:
-        with open(log_file, "a", encoding="utf-8") as f:
-            f.write(f"\n❌ PIPELINE FAILED: {str(e)}\n")
+        return ipaddress.ip_address(client.host).is_loopback
+    except ValueError:
+        return False
 
-# ============================================================================
-# API ENDPOINTS
-# ============================================================================
-@app.post("/pipeline/run", status_code=202)
-def run_pipeline(request: PipelineRequest, background_tasks: BackgroundTasks):
-    """
-    Execute Phases 1-4 end-to-end asynchronously.
-    Returns job ID immediately. Check status endpoint for results.
-    
-    **Async Design:**
-    - Returns 202 Accepted immediately (non-blocking)
-    - BackgroundTasks handles execution in separate thread
-    - Job ID format: {split}_{model}_{budget}
-    
-    **Monitoring:**
-    Use GET /pipeline/status/{job_id} to poll for completion.
-    Logs streamed to logs/pipeline_{job_id}.log
-    
-    **Error Handling:**
-    - 202: Job started successfully
-    - 500: Phase execution failure (check logs)
-    
-    **Example:**
-    ```bash
-    curl -X POST http://localhost:8000/pipeline/run \
-      -H "Content-Type: application/json" \
-      -d '{"split": "train", "model": "ensemble", "budget": 5000}'
-    ```
-    """
-    job_id = f"{request.split}_{request.model}_{request.budget}"
-    log_file = Path(f"logs/pipeline_{job_id}.log")
-    log_file.parent.mkdir(exist_ok=True)
-    
-    # Start background task
-    background_tasks.add_task(execute_pipeline, request, log_file)
-    
-    return {
-        "status": "running",
-        "job_id": job_id,
-        "message": "Pipeline started. Monitor via /pipeline/status endpoint.",
-        "check_status": f"/pipeline/status/{job_id}",
-        "log_file": str(log_file)
-    }
 
-@app.get("/pipeline/status/{job_id}")
-def get_pipeline_status(job_id: str):
-    """
-    Check pipeline status: running, completed, or failed
-    """
-    log_file = Path(f"logs/pipeline_{job_id}.log")
-    
-    if not log_file.exists():
-        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
-    
-    content = log_file.read_text(encoding="utf-8")
-    
-    if "✅ PIPELINE COMPLETE" in content:
-        return {"status": "completed", "log": content[-1000:]}
-    elif "❌ PIPELINE FAILED" in content:
-        return {"status": "failed", "log": content[-1000:]}
-    else:
-        return {"status": "running", "log": content[-500:]}
-
-@app.post("/phase4/optimize", status_code=200)
-def optimize_budget(request: OptimizeRequest):
-    """
-    Run Phase 4 optimization only (synchronous, 5-30 seconds).
-    Does NOT re-run Phases 1-3 (assumes they exist).
-    """
-    try:
-        # Import here to avoid circular imports
-        from ecomopti.phase4.build import run_optimization_workflow
-        
-        result = run_optimization_workflow(
-            split=request.split,
-            model_hint=request.model,
-            budget=request.budget,
-            run_sweep=False,
-            run_scenarios=False,
-            run_comparison=False
+@app.middleware("http")
+async def local_only_boundary(request: Request, call_next):
+    # Do not trust X-Forwarded-For. Bind the launcher to loopback as well.
+    if not _client_is_loopback(request):
+        return __import__("fastapi").responses.JSONResponse(
+            status_code=403,
+            content={"detail": "This demonstration API accepts loopback clients only."},
         )
-        
-        return {
-            "status": "complete",
-            "split": request.split,
-            "model": request.model,
-            "budget": request.budget,
-            "metrics": {
-                "customers_selected": result["optimization_results"]["ilp"]["metrics"]["total_customers"],
-                "net_profit": result["business_impact"]["net_profit"],
-                "roi": result["business_impact"]["roi_ratio"],
-                "total_cost": result["optimization_results"]["ilp"]["metrics"]["total_cost"],
-                "incremental_clv_impact": result["optimization_results"]["ilp"]["metrics"]["incremental_clv_impact"],
-                "net_value": result["business_impact"]["net_profit"] 
-            },
-            "files": {
-                "crm_export": f"data/phase4/crm_export_{request.split}.csv",
-                "report": f"reports/phase4/report_{request.split}.json",
-                "summary": f"reports/phase4/summary_{request.split}.md"
-            }
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Optimization failed: {str(e)}")
+    return await call_next(request)
 
-@app.get("/health")
-def health_check():
-    """
-    Verify all pipeline dependencies exist
-    """
-    base_dir = Path(".")
-    checks = {
-        "phase1_ready": (base_dir / "data/splits/train.csv").exists(),
-        "phase2_ready": (base_dir / "artifacts/phase2/clv_val_predictions.csv").exists(),
-        "phase3_ready": (base_dir / "models/phase3/ensemble_pred_val.npy").exists(),
-        "phase4_ready": (base_dir / "src/ecomopti/phase4/build.py").exists(),
-    }
-    
-    all_ready = all(checks.values())
-    
-    return {
-        "status": "healthy" if all_ready else "degraded",
-        "timestamp": "2025-12-18T16:00:00",
-        **checks
-    }
+
+def _configured_artifact(split: str) -> Path:
+    configured = os.getenv("ECOMOPTI_PHASE4_ARTIFACT_VAL", DEFAULT_ARTIFACT)
+    candidate = Path(configured)
+    if not candidate.is_absolute():
+        candidate = PROJECT_ROOT / candidate
+    try:
+        resolved = candidate.resolve(strict=True)
+        root = PROJECT_ROOT.resolve(strict=True)
+        resolved.relative_to(root)
+    except (OSError, ValueError):
+        raise HTTPException(
+            status_code=503,
+            detail="A valid Phase 4 synthetic-truth artifact is not configured inside the project directory.",
+        )
+    if not resolved.is_file():
+        raise HTTPException(status_code=503, detail="Configured Phase 4 artifact is not a file.")
+    return resolved
+
+
+def _prune_jobs() -> None:
+    terminal = [
+        (job_id, job.get("updated_order", 0))
+        for job_id, job in _jobs.items()
+        if job.get("status") in {"completed", "failed"}
+    ]
+    terminal.sort(key=lambda item: item[1])
+    while len(_jobs) >= MAX_RETAINED_JOBS and terminal:
+        old_id, _ = terminal.pop(0)
+        _jobs.pop(old_id, None)
+
+
+def _run_simulation(job_id: str, request_data: Dict[str, Any], artifact: Path) -> None:
+    global _active_jobs
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            _active_jobs = max(0, _active_jobs - 1)
+            return
+        job["status"] = "running"
+
+    command = [
+        sys.executable,
+        "-m",
+        "ecomopti.phase4.build",
+        "--split", "val",
+        "--predictions-artifact", str(artifact),
+        "--margin-rate", str(request_data["margin_rate"]),
+        "--budget", str(request_data["budget"]),
+    ]
+    if request_data.get("max_customers") is not None:
+        command.extend(["--max-customers", str(request_data["max_customers"])])
+
+    env = os.environ.copy()
+    source_path = str(PROJECT_ROOT / "src")
+    env["PYTHONPATH"] = source_path + (
+        os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
+    )
+
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=str(PROJECT_ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=JOB_TIMEOUT_SECONDS,
+            check=False,
+        )
+        output = ((completed.stdout or "") + "\n" + (completed.stderr or ""))[-MAX_LOG_CHARS:]
+        if completed.returncode != 0:
+            raise RuntimeError(
+                "Phase 4 process failed with exit code {}. {}".format(
+                    completed.returncode, output[-1000:]
+                )
+            )
+
+        report_path = PROJECT_ROOT / REPORT_RELATIVE_PATH
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        if (
+            report.get("status") != "ENGINEERING_SIMULATION_COMPLETE"
+            or report.get("decision_grade") is not False
+            or report.get("phase3_policy_status") != "NO_GO"
+            or report.get("split") != "val"
+        ):
+            raise RuntimeError("Phase 4 report failed the required scientific-boundary checks.")
+
+        public_result = {
+            "status": report["status"],
+            "split": report["split"],
+            "decision_grade": False,
+            "phase3_policy_status": "NO_GO",
+            "candidate_count": report["candidate_count"],
+            "risk_only_baseline": report["risk_only_baseline"],
+            "greedy_approximation": report["greedy_approximation"],
+            "oracle_upper_bound": report["oracle_upper_bound"],
+            "random_baseline": report["random_baseline"],
+            "value_unit": "synthetic_value_unit",
+        }
+        with _jobs_lock:
+            _jobs[job_id].update(
+                status="completed",
+                result=public_result,
+                log_tail=output,
+            )
+    except subprocess.TimeoutExpired:
+        with _jobs_lock:
+            _jobs[job_id].update(
+                status="failed",
+                error="Simulation exceeded the 15-minute execution limit.",
+            )
+    except Exception as exc:
+        with _jobs_lock:
+            if job_id in _jobs:
+                _jobs[job_id].update(
+                    status="failed",
+                    error=str(exc)[:1000],
+                )
+    finally:
+        with _jobs_lock:
+            _active_jobs = max(0, _active_jobs - 1)
+
 
 @app.get("/")
 def root():
-    """API Root"""
     return {
-        "name": "EcomOpti ML Pipeline API",
-        "version": "1.0.0",
-        "description": "Unified REST API for Phases 1-4",
-        "endpoints": {
-            "health": "/health",
-            "run_pipeline": "/pipeline/run (POST)",
-            "check_status": "/pipeline/status/{job_id} (GET)",
-            "optimize": "/phase4/optimize (POST)",
-            "docs": "/docs"
-        }
+        "name": "EcomOpti Local Simulation API",
+        "phase3_policy_status": "NO_GO",
+        "decision_grade": False,
+        "available": ["/health/live", "/health/ready", "/phase4/simulations", "/jobs/{job_id}"],
+        "disabled": ["/pipeline/run", "/phase4/optimize", "CRM exports"],
     }
+
+
+@app.get("/health/live")
+def liveness():
+    return {"status": "alive"}
+
+
+@app.get("/health/ready")
+def readiness():
+    artifact = None
+    try:
+        artifact = _configured_artifact("val")
+    except HTTPException:
+        pass
+    return {
+        "status": "ready" if artifact is not None else "not_ready",
+        "phase4_artifact_configured": artifact is not None,
+        "phase3_policy_status": "NO_GO",
+        "decision_grade": False,
+    }
+
+
+@app.post("/phase4/simulations", status_code=202)
+def start_simulation(request: SimulationRequest, background_tasks: BackgroundTasks):
+    global _active_jobs
+    artifact = _configured_artifact(request.split)
+    with _jobs_lock:
+        if _active_jobs >= MAX_ACTIVE_JOBS:
+            raise HTTPException(status_code=429, detail="The local demo is already running a simulation.")
+        _prune_jobs()
+        job_id = uuid.uuid4().hex
+        _jobs[job_id] = {
+            "job_id": job_id,
+            "status": "queued",
+            "split": "val",
+            "decision_grade": False,
+            "phase3_policy_status": "NO_GO",
+        }
+        _active_jobs += 1
+
+    background_tasks.add_task(
+        _run_simulation,
+        job_id,
+        request.model_dump(),
+        artifact,
+    )
+    return {
+        "job_id": job_id,
+        "status": "queued",
+        "status_url": "/jobs/{}".format(job_id),
+        "decision_grade": False,
+        "phase3_policy_status": "NO_GO",
+    }
+
+
+@app.get("/jobs/{job_id}")
+def get_job(job_id: str):
+    if len(job_id) != 32 or any(char not in "0123456789abcdef" for char in job_id):
+        raise HTTPException(status_code=404, detail="Job not found.")
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        return dict(job)
