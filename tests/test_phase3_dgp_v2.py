@@ -107,3 +107,23 @@ def test_invalid_customer_ids_and_split_feature_drift_fail_closed(tmp_path):
     splits["test"]["leaked_truth"] = 1.0
     with pytest.raises(ValueError, match="schema differs"):
         generate_v2_splits(splits, tmp_path)
+
+
+def test_two_seed_end_to_end_benchmark_smoke(tmp_path):
+    from ecomopti.phase3.benchmark_v2 import run_benchmark
+
+    summary = run_benchmark(
+        _splits(),
+        tmp_path / "benchmark",
+        seeds=2,
+        bootstrap_replicates=0,
+        random_draws=10,
+    )
+    metrics = pd.read_csv(tmp_path / "benchmark" / "seed_metrics.csv")
+    assert len(metrics) == 8  # 2 seeds x 2 splits x 2 estimators
+    assert set(metrics["model"]) == {"s_learner", "dr_learner"}
+    assert set(metrics["split"]) == {"val", "test"}
+    assert np.isfinite(metrics["cate_rmse"]).all()
+    assert np.isfinite(metrics["policy_delta_vs_risk"]).all()
+    assert summary["decision"]["seeds"] == 2
+    assert summary["decision"]["customer_bootstrap_gate"] == "NO-GO / NOT RUN"
