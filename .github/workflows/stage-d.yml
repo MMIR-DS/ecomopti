@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: stage-d-economic-${{ matrix.python-version }}-${{ github.ref }}
+  group: stage-d-economic-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
