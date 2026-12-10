@@ -93,6 +93,21 @@ python -m ecomopti.phase3.benchmark_v4 \
 
 The dedicated GitHub Actions workflow runs the existing v2/v3 tests plus v4 tests, then the complete 50 × 10 experiment, and uploads commit-tied evidence.
 
+## Execution environment and reproducibility
+
+The dedicated confirmation workflow installs the exact versions in
+`requirements-stage-c-v4.lock`, pins pip, and constrains native BLAS/OpenMP
+thread pools to one thread. The benchmark also applies a runtime thread limit
+through `threadpoolctl`.
+
+Each evidence bundle includes `pip-freeze.txt` and
+`runtime_environment.json`; the manifest records numerical-library versions,
+platform, native thread-pool details, and thread-related environment variables.
+These controls reduce execution-level variation but do not, by themselves,
+prove bitwise reproducibility across different runner images or CPU
+architectures. A duplicate run on the same locked environment must be compared
+at the per-repetition level before exact reproducibility is claimed.
+
 ## Evidence outputs
 
 - manifest_v4.json: frozen parameters, seeds, source-split hashes, environment, and commit SHA.
