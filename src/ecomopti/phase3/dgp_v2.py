@@ -45,7 +45,7 @@ def _calibrate_bounded_logit_offset(
     for _ in range(100):
         mid = (lo + hi) / 2.0
         mean_probability = float(
-            lower + (upper - lower) * _sigmoid(scores + mid)
+            (lower + (upper - lower) * _sigmoid(scores + mid)).mean()
         )
         if mean_probability < target:
             lo = mid
@@ -175,10 +175,10 @@ def generate_v2_splits(
             raise ValueError(f"{split_name}: Phase 1 feature order/schema differs from train")
         _numeric_features(frame, feature_names)
 
+    params = _fit_dgp_parameters(train, feature_names, assignment_rate, harmful_fraction)
     risk_model, risk_offset, train_oof_risk = _fit_risk_model(
         train, feature_names, baseline_target, 20261210
     )
-    params = _fit_dgp_parameters(train, feature_names, assignment_rate, harmful_fraction)
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     result = {}
