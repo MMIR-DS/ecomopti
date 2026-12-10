@@ -89,3 +89,60 @@ def test_input_frame_is_not_mutated():
     original = data.copy(deep=True)
     compute_synthetic_economics(data, margin_rate=0.25)
     pd.testing.assert_frame_equal(data, original)
+
+
+
+def test_prediction_rows_are_joined_by_customer_id_not_position():
+    from ecomopti.phase4.economics import merge_economic_inputs
+
+    base = pd.DataFrame(
+        {"customerID": ["C1", "C2"], MONTHLY_CHARGES: [100.0, 50.0]}
+    )
+    predictions = pd.DataFrame(
+        {
+            "customerID": ["C2", "C1"],
+            BASE_CHURN: [0.2, 0.3],
+            TREATED_CHURN: [0.1, 0.25],
+            TREATMENT_COST: [4.0, 3.0],
+        }
+    )
+    merged = merge_economic_inputs(base, predictions)
+    values = merged.set_index("customerID")
+    assert values.loc["C1", BASE_CHURN] == pytest.approx(0.3)
+    assert values.loc["C2", BASE_CHURN] == pytest.approx(0.2)
+
+
+def test_prediction_id_coverage_must_be_exact():
+    from ecomopti.phase4.economics import merge_economic_inputs
+
+    base = pd.DataFrame(
+        {"customerID": ["C1", "C2"], MONTHLY_CHARGES: [100.0, 50.0]}
+    )
+    predictions = pd.DataFrame(
+        {
+            "customerID": ["C1", "C3"],
+            BASE_CHURN: [0.3, 0.2],
+            TREATED_CHURN: [0.2, 0.1],
+            TREATMENT_COST: [3.0, 4.0],
+        }
+    )
+    with pytest.raises(EconomicContractError, match="coverage mismatch"):
+        merge_economic_inputs(base, predictions)
+
+
+def test_prediction_ids_must_be_unique():
+    from ecomopti.phase4.economics import merge_economic_inputs
+
+    base = pd.DataFrame(
+        {"customerID": ["C1", "C2"], MONTHLY_CHARGES: [100.0, 50.0]}
+    )
+    predictions = pd.DataFrame(
+        {
+            "customerID": ["C1", "C1"],
+            BASE_CHURN: [0.3, 0.2],
+            TREATED_CHURN: [0.2, 0.1],
+            TREATMENT_COST: [3.0, 4.0],
+        }
+    )
+    with pytest.raises(EconomicContractError, match="invalid customer IDs"):
+        merge_economic_inputs(base, predictions)
