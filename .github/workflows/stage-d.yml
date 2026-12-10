@@ -1,0 +1,50 @@
+name: Stage D economic optimizer verification
+
+on:
+  push:
+    branches:
+      - feature/stage-d-economic-optimizer
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stage-d-economic-\${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Stage D unit tests (Python \${{ matrix.python-version }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.11"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: \${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            src/ecomopti/phase4/requirements.txt
+      - name: Install project and Phase 4 dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r src/ecomopti/phase4/requirements.txt
+          python -m pip install pytest
+      - name: Compile source and tests
+        env:
+          PYTHONPATH: src
+        run: python -m compileall -q src tests
+      - name: Run Stage D economic optimizer tests
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q tests/test_phase4_economic_optimizer.py
