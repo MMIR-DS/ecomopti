@@ -10,12 +10,17 @@ import hashlib
 import json
 import os
 import platform
+from functools import wraps
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
+import scipy
 import sklearn
+import threadpoolctl
 from scipy.stats import t
+from threadpoolctl import threadpool_info, threadpool_limits
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import LogisticRegression
 
@@ -31,6 +36,15 @@ SCENARIOS = {
     "higher_margin_sensitivity": {"margin": 0.50, "cost": 0.50},
 }
 MODEL_KINDS = ("hgb_s", "interaction_logistic")
+
+
+def _single_native_thread(function):
+    """Run numerical work with native BLAS/OpenMP pools constrained to one thread."""
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        with threadpool_limits(limits=1):
+            return function(*args, **kwargs)
+    return wrapped
 EXCLUDED_FEATURES = {
     "customerID", "E", "T", "Churn", "A", "Y",
     "true_propensity", "true_p0", "true_p1", "true_delta_p",
@@ -197,6 +211,7 @@ def _matrix(frame: pd.DataFrame, scenario: str, metric: str, outer_draws: int, i
     return selected.to_numpy(dtype=float)
 
 
+@_single_native_thread
 def run_confirmation(
     phase1_splits: dict[str, pd.DataFrame],
     output_dir: Path | str,
@@ -487,7 +502,28 @@ def run_confirmation(
         "scenario_economics": SCENARIOS,
         "github_sha": os.environ.get("GITHUB_SHA"),
         "python_version": platform.python_version(),
-        "scikit_learn_version": sklearn.__version__,
+        "runtime_environment": {
+            "platform": platform.platform(),
+            "numpy": np.__version__,
+            "pandas": pd.__version__,
+            "scipy": scipy.__version__,
+            "scikit_learn": sklearn.__version__,
+            "joblib": joblib.__version__,
+            "threadpoolctl": threadpoolctl.__version__,
+            "native_threadpools": threadpool_info(),
+            "thread_environment": {
+                key: os.environ.get(key)
+                for key in (
+                    "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
+                    "BLIS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS",
+                )
+            },
+        },
+        "determinism_controls": {
+            "native_thread_limit": 1,
+            "random_generators": "NumPy default_rng with explicit SeedSequence streams",
+            "reproducibility_claim": "same locked environment and runner class; duplicate-run equality must be verified from artifacts",
+        },
     }
     (out / "summary.json").write_text(json.dumps({
         "manifest": manifest, "decision": decision, "scenarios": scenario_summaries,
