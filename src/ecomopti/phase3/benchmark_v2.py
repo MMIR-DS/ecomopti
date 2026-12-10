@@ -19,6 +19,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold
 
 from ecomopti.phase3.dgp_v2 import generate_v2_splits
+from ecomopti.contracts import validate_customer_ids
 
 
 def _model(seed: int) -> HistGradientBoostingRegressor:
@@ -175,7 +176,6 @@ def run_benchmark(
             seed=seed, baseline_target=baseline_target,
         )["splits"]
         train, val, test = generated["train"], generated["val"], generated["test"]
-        features = list(generated["train"].attrs.get("feature_names", []))
         # Feature lineage is the generated manifest, not dataframe column guessing.
         manifest = json.loads((output_dir / f"seed_{seed}" / "manifest.json").read_text())
         features = manifest["feature_names"]
@@ -185,14 +185,36 @@ def run_benchmark(
         dr_diagnostics.append({"seed": seed, **dr_diag})
 
         for split_name, frame in (("val", val), ("test", test)):
-            s_benefit = -_predict_s(s_model, frame, features)
-            dr_benefit = -dr_model.predict(frame[features].to_numpy(dtype=float))
+            customer_ids = validate_customer_ids(
+                frame["customerID"].astype(str).tolist()
+            )
+            s_tau_hat = _predict_s(s_model, frame, features)
+            dr_tau_hat = dr_model.predict(frame[features].to_numpy(dtype=float))
+            s_benefit = -s_tau_hat
+            dr_benefit = -dr_tau_hat
             risk_benefit = frame["true_p0"].to_numpy(dtype=float)
             oracle_benefit = frame["true_delta_p"].to_numpy(dtype=float)
             s_value = _one_split(frame, s_benefit, fraction)
             dr_value = _one_split(frame, dr_benefit, fraction)
             risk_value = _one_split(frame, risk_benefit, fraction)
             oracle_value = _one_split(frame, oracle_benefit, fraction)
+            prediction_dir = output_dir / "predictions"
+            prediction_dir.mkdir(parents=True, exist_ok=True)
+            prediction_table = pd.DataFrame({
+                "customerID": list(customer_ids),
+                "s_learner_tau_hat_y1_minus_y0": s_tau_hat,
+                "s_learner_predicted_delta_p": s_benefit,
+                "dr_learner_tau_hat_y1_minus_y0": dr_tau_hat,
+                "dr_learner_predicted_delta_p": dr_benefit,
+                "true_p0": frame["true_p0"].to_numpy(dtype=float),
+                "true_p1": frame["true_p1"].to_numpy(dtype=float),
+                "true_delta_p": frame["true_delta_p"].to_numpy(dtype=float),
+                "true_effect_y1_minus_y0": frame["true_effect_y1_minus_y0"].to_numpy(dtype=float),
+                "true_propensity": frame["true_propensity"].to_numpy(dtype=float),
+            })
+            prediction_table.to_csv(
+                prediction_dir / f"seed_{seed}_{split_name}.csv", index=False
+            )
             random_values = _random_value_distribution(
                 frame, fraction, random_draws, seed + (0 if split_name == "val" else 50000)
             )

@@ -78,19 +78,10 @@ def _fit_risk_model(train: pd.DataFrame, feature_names: tuple[str, ...],
     return full_model, offset, oof
 
 
-def _standardized_column(frame: pd.DataFrame, column: str,
-                         fallback: np.ndarray, mean: float, scale: float) -> np.ndarray:
-    if column in frame:
-        values = frame[column].to_numpy(dtype=float)
-    else:
-        values = fallback
-    return (values - mean) / scale
-
-
 def _fit_dgp_parameters(train: pd.DataFrame, feature_names: tuple[str, ...],
                         assignment_rate: float, harmful_fraction: float):
-    if not 0.0 < assignment_rate < 1.0:
-        raise ValueError("assignment_rate must be in (0, 1)")
+    if not 0.10 < assignment_rate < 0.60:
+        raise ValueError("assignment_rate must be strictly between 0.10 and 0.60")
     if not 0.0 < harmful_fraction < 1.0:
         raise ValueError("harmful_fraction must be in (0, 1)")
     charges = train["MonthlyCharges"].to_numpy(dtype=float)
@@ -101,16 +92,6 @@ def _fit_dgp_parameters(train: pd.DataFrame, feature_names: tuple[str, ...],
     z_tenure = (tenure - tenure_mean) / tenure_scale
     monthly = train.get("Contract_Month-to-month", pd.Series(np.zeros(len(train)))).to_numpy(dtype=float)
     assignment_score = -0.30 * z_tenure + 0.25 * z_charge + 0.20 * monthly
-    assignment_intercept = _calibrate_logit_offset(
-        np.log((np.clip((assignment_score - assignment_score.min()) /
-                        max(float(np.ptp(assignment_score)), 1e-9), 1e-6, 1-1e-6)) /
-               (1.0 - np.clip((assignment_score - assignment_score.min()) /
-                        max(float(np.ptp(assignment_score)), 1e-9), 1e-6, 1-1e-6))),
-        (assignment_rate - 0.10) / 0.50
-    )
-    # Assignment probability is bounded by construction in (0.10, 0.60).
-    assignment_base = 0.10 + 0.50 * _sigmoid(assignment_score + assignment_intercept)
-    # Recalibrate the bounded link itself to the requested train treatment rate.
     lo, hi = -30.0, 30.0
     for _ in range(100):
         mid = (lo + hi) / 2.0
@@ -120,9 +101,7 @@ def _fit_dgp_parameters(train: pd.DataFrame, feature_names: tuple[str, ...],
         else:
             hi = mid
     assignment_intercept = (lo + hi) / 2.0
-
     response_score = 0.55 * z_tenure - 0.35 * z_charge + 0.20 * monthly
-    # A fraction harmful_fraction is below the threshold; the remainder benefits.
     threshold = float(np.quantile(response_score, harmful_fraction))
     return {
         "charge_mean": charge_mean, "charge_scale": charge_scale,
@@ -159,6 +138,8 @@ def generate_v2_splits(
     required = {"train", "val", "test"}
     if set(splits) != required:
         raise ValueError("splits must contain exactly train, val, and test")
+    if seed < 0:
+        raise ValueError("seed must be non-negative")
     if not 0.0 < baseline_target < 1.0:
         raise ValueError("baseline_target must be in (0, 1)")
     if not 0.0 < contribution_margin_rate <= 1.0:
@@ -252,14 +233,17 @@ def generate_v2_splits(
         data.to_csv(out / f"{split_name}_uplift.csv", index=False)
         result[split_name] = data
 
-    dataset_hash = hashlib.sha256(
-        "".join(str(splits[k]["customerID"].astype(str).tolist()) for k in ("train", "val", "test")).encode()
-    ).hexdigest()
+    id_digest = hashlib.sha256()
+    source_digest = hashlib.sha256()
+    for split_key in ("train", "val", "test"):
+        id_digest.update(splits[split_key]["customerID"].astype(str).to_csv(index=False).encode("utf-8"))
+        source_digest.update(splits[split_key].to_csv(index=False).encode("utf-8"))
     manifest = {
         "dgp_version": DGP_VERSION,
         "seed": int(seed),
         "feature_names": list(feature_names),
-        "dataset_customer_id_hash": dataset_hash,
+        "source_split_data_hash": source_digest.hexdigest(),
+        "customer_id_hash": id_digest.hexdigest(),
         "baseline_risk": {
             "model": "train_only_logistic_regression",
             "calibration_method": "out_of_fold_train_logit_intercept",
