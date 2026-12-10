@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -64,7 +65,7 @@ def _client_is_loopback(request: Request) -> bool:
 async def local_only_boundary(request: Request, call_next):
     # Do not trust X-Forwarded-For. Bind the launcher to loopback as well.
     if not _client_is_loopback(request):
-        return __import__("fastapi").responses.JSONResponse(
+        return JSONResponse(
             status_code=403,
             content={"detail": "This demonstration API accepts loopback clients only."},
         )
