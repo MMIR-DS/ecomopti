@@ -34,6 +34,7 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             src/ecomopti/phase4/requirements.txt
+            requirements-stage-d.lock
       - name: Install project and Phase 4 dependencies
         run: |
           python -m pip install --upgrade pip
@@ -47,4 +48,4 @@ jobs:
       - name: Run Stage D economic optimizer tests
         env:
           PYTHONPATH: src
-        run: python -m pytest -q tests/test_phase4_economic_optimizer.py
+        run: python -m pytest -q tests/test_phase4_*.py
