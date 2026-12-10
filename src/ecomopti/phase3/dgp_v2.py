@@ -189,7 +189,7 @@ def generate_v2_splits(
         _numeric_features(frame, feature_names)
 
     risk_model, risk_offset, train_oof_risk = _fit_risk_model(
-        train, feature_names, baseline_target, seed
+        train, feature_names, baseline_target, 20261210
     )
     params = _fit_dgp_parameters(train, feature_names, assignment_rate, harmful_fraction)
     out = Path(output_dir)
@@ -296,3 +296,27 @@ def generate_v2_splits(
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return {"splits": result, "manifest": manifest}
+
+
+def main():
+    """Generate one reproducible v2 dataset for each Phase 1 split."""
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seed", type=int, default=20261210)
+    parser.add_argument("--baseline-target", type=float, default=0.18)
+    parser.add_argument("--output", type=Path, default=Path("artifacts/phase3/v2/processed"))
+    args = parser.parse_args()
+    splits = {
+        name: pd.read_csv(Path("data/splits") / f"{name}.csv")
+        for name in ("train", "val", "test")
+    }
+    generated = generate_v2_splits(
+        splits, args.output, seed=args.seed, baseline_target=args.baseline_target
+    )
+    print(json.dumps(generated["manifest"], indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -215,15 +215,25 @@ def run_benchmark(
                     "policy_delta_vs_risk": policy_value - risk_value,
                 }
                 seed_rows.append(row)
-        if bootstrap_replicates:
-            bootstrap["val"].extend(_bootstrap_s_policy(
-                train, val, features, fraction, bootstrap_replicates, seed + 100000
-            ))
-            bootstrap["test"].extend(_bootstrap_s_policy(
-                train, test, features, fraction, bootstrap_replicates, seed + 200000
-            ))
-
     seed_df = pd.DataFrame(seed_rows)
+    if bootstrap_replicates:
+        # One predeclared fixed-DGP customer bootstrap per split; 500 replicates
+        # means 500 total per split, not 500 multiplied by the randomization seeds.
+        bootstrap_seed = 10000
+        fixed = generate_v2_splits(
+            phase1_splits, output_dir / f"bootstrap_seed_{bootstrap_seed}",
+            seed=bootstrap_seed, baseline_target=baseline_target,
+        )["splits"]
+        fixed_train = fixed["train"]
+        fixed_features = json.loads((output_dir / f"bootstrap_seed_{bootstrap_seed}" / "manifest.json").read_text())["feature_names"]
+        bootstrap["val"] = _bootstrap_s_policy(
+            fixed_train, fixed["val"], fixed_features, fraction,
+            bootstrap_replicates, bootstrap_seed + 100000
+        )
+        bootstrap["test"] = _bootstrap_s_policy(
+            fixed_train, fixed["test"], fixed_features, fraction,
+            bootstrap_replicates, bootstrap_seed + 200000
+        )
     seed_df.to_csv(output_dir / "seed_metrics.csv", index=False)
     pd.DataFrame(dr_diagnostics).to_csv(output_dir / "dr_nuisance_diagnostics.csv", index=False)
     summary = {}
