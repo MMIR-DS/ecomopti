@@ -538,7 +538,7 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
     else:
         summary = pd.DataFrame()
     manifest = {
-        "protocol": "stage_c_oc_pilot_v0.1_exploratory",
+        "protocol": "stage_c_oc_pilot_v0.2_exploratory",
         "seed": seed, "population_draws": population_draws,
         "families": list(FAMILIES), "effect_levels_probability": list(EFFECT_LEVELS),
         "effect_levels_percentage_points": [x * 100 for x in EFFECT_LEVELS],
