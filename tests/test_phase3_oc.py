@@ -103,7 +103,8 @@ def test_positive_policy_respects_capacity_and_never_selects_nonpositive():
     assert not _select_positive(np.array([-1.0, 0.0]), 0.5).any()
 
 
-def test_effect_grid_contains_null_practical_candidates_and_adverse_case():\n    assert "null_effect" in FAMILIES
+def test_effect_grid_contains_null_practical_candidates_and_adverse_case():
+    assert "null_effect" in FAMILIES
     assert 0.0 in EFFECT_LEVELS
     assert any(x < 0 for x in EFFECT_LEVELS)
     assert any(x > 0 for x in EFFECT_LEVELS)
