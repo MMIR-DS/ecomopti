@@ -143,9 +143,15 @@ def _family_effects(base: dict[str, pd.DataFrame], family: str, target_mean: flo
             delta = np.zeros(n, dtype=float) if abs(target_mean) < 1e-12 or abs(reference_mean) < 1e-8 else shape * (target_mean / reference_mean)
         elif family == "reference_v4":
             params_v4 = v4_params
-            raw = _response_score(frame, params_v4.charge_mean, params_v4.charge_scale,
-                                  params_v4.tenure_mean, params_v4.tenure_scale)
-            shape = params_v4.amplitude * np.tanh(raw - params_v4.threshold)
+            charges_split = frame["MonthlyCharges"].to_numpy(dtype=float)
+            tenure_split = frame["tenure"].to_numpy(dtype=float)
+            monthly_split = frame.get("Contract_Month-to-month", pd.Series(np.zeros(len(frame)))).to_numpy(dtype=float)
+            response_score_v4 = (
+                params_v4.coefficients[0] * (tenure_split - params_v4.tenure_mean) / params_v4.tenure_scale
+                + params_v4.coefficients[1] * (charges_split - params_v4.charge_mean) / params_v4.charge_scale
+                + params_v4.coefficients[2] * monthly_split
+            )
+            shape = params_v4.amplitude * np.tanh(response_score_v4 - params_v4.threshold)
             if split_name == "train":
                 ref_v4_train_mean = float(shape.mean())
             scale = float(ref_v4_train_mean or 0.0)
@@ -228,19 +234,6 @@ def _select_positive(score: np.ndarray, fraction: float):
         order = eligible[np.argsort(-score[eligible], kind="mergesort")]
         selected[order[:cap]] = True
     return selected
-
-
-def _dr_contribution(frame: pd.DataFrame, benefit_pred: np.ndarray):
-    a = frame["A"].to_numpy(dtype=float)
-    y = frame["Y"].to_numpy(dtype=float)
-    e = frame["true_propensity"].to_numpy(dtype=float)
-    mu0 = np.clip(np.asarray([
-        0.0
-    ]), 0.0, 1.0)  # replaced below; keeps this function's inputs explicit
-    del mu0
-    # Reconstruct the DR pseudo-outcome from the model's predicted benefit and
-    # nuisance outcome predictions in the caller; this helper is not used.
-    raise NotImplementedError
 
 
 def _dr_value(frame: pd.DataFrame, mu0: np.ndarray, mu1: np.ndarray, selected: np.ndarray):
@@ -387,6 +380,7 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
                             "training_seed": training_seed,
                             "assignment_mode": "covariate_dependent_bernoulli_v2",
                             "economic_scenario": "synthetic_low_cost_sensitivity_only",
+                            "response_parameters_json": json.dumps(params, sort_keys=True),
                             **result,
                         })
                 except Exception as exc:
@@ -405,16 +399,31 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
             n_contexts=("context_id", "nunique"),
             intervention_rate=("intervention_selected", "mean"),
             mean_policy_value_per_1000=("test_policy_value_per_1000", "mean"),
+            sd_policy_value_per_1000=("test_policy_value_per_1000", "std"),
             mean_advantage_vs_risk_per_1000=("test_advantage_vs_risk_per_1000", "mean"),
+            sd_advantage_vs_risk_per_1000=("test_advantage_vs_risk_per_1000", "std"),
             mean_regret_per_1000=("test_regret_per_1000", "mean"),
+            sd_regret_per_1000=("test_regret_per_1000", "std"),
             mean_cate_bias_pp=("test_cate_bias_pp", "mean"),
+            sd_cate_bias_pp=("test_cate_bias_pp", "std"),
             mean_cate_rmse_pp=("test_cate_rmse_pp", "mean"),
+            sd_cate_rmse_pp=("test_cate_rmse_pp", "std"),
             mean_harm_share=("test_selected_harm_share", "mean"),
+            sd_harm_share=("test_selected_harm_share", "std"),
         ).reset_index()
-        for col in ("intervention_rate", "mean_policy_value_per_1000",
-                    "mean_advantage_vs_risk_per_1000", "mean_regret_per_1000",
-                    "mean_cate_bias_pp", "mean_cate_rmse_pp", "mean_harm_share"):
-            summary[f"mcse_{col}"] = summary[col] / np.sqrt(summary["n_contexts"].clip(lower=1))
+        n = summary["n_contexts"].clip(lower=1)
+        summary["mcse_intervention_rate"] = np.sqrt(
+            summary["intervention_rate"] * (1.0 - summary["intervention_rate"]) / n
+        )
+        for mean_col, sd_col in (
+            ("mean_policy_value_per_1000", "sd_policy_value_per_1000"),
+            ("mean_advantage_vs_risk_per_1000", "sd_advantage_vs_risk_per_1000"),
+            ("mean_regret_per_1000", "sd_regret_per_1000"),
+            ("mean_cate_bias_pp", "sd_cate_bias_pp"),
+            ("mean_cate_rmse_pp", "sd_cate_rmse_pp"),
+            ("mean_harm_share", "sd_harm_share"),
+        ):
+            summary[f"mcse_{mean_col}"] = summary[sd_col] / np.sqrt(n)
         summary.to_csv(out / "pilot_summary.csv", index=False)
     else:
         summary = pd.DataFrame()
