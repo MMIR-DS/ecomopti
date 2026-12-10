@@ -1,4 +1,4 @@
-# Stage C operating-characteristic pilot v0.2
+# Stage C operating-characteristic pilot v0.3
 
 **Status:** Exploratory only. This runner does not produce a confirmatory GO/NO-GO verdict and does not authorize Phase 4.
 
@@ -13,16 +13,16 @@
 ## Design grid
 
 - DGP families: null_effect; constant; risk-correlated; risk-independent; sparse nonlinear; mixed beneficial/adverse; test-only held-out mechanism reversal; v2-shaped reference; v4-shaped reference.
-- Signed training-split mean effect targets (p0−p1): −0.50, 0, +0.25, +0.50, +0.75, +1.00 percentage points. These are exploratory grid anchors only, not approved practical MDEs.
+- Signed training-split mean effect targets (p0−p1): −2.00, −1.00, −0.50, 0, +0.25, +0.50, +0.75, +1.00, +1.50, +2.00 percentage points. These are exploratory grid anchors only, not approved practical MDEs. The sparse-nonlinear family is limited to +1.00 pp and below because its active subgroup is 20%; larger population-average targets would imply infeasible individual treatment effects for low-baseline-risk customers. The other non-null families include the +1.50 and +2.00 pp anchors.
 - Training fractions: 50%, 75%, 100% of each resampled training split. The null-effect family is run only at the zero-effect cell; nonzero effect anchors are used by the non-null response families. Validation and test sizes remain fixed.
-- Outer Telco population draws: 2 for the initial pilot; this is intentionally too small for formal power, coverage, or type-I error claims.
+- Outer Telco population draws: 30 for this expanded pilot. This improves exploratory stability but remains insufficient to certify a 5% type-I error rate or final decision-grade power/coverage.
 - Capacity: maximum 20%, with no-action allowed.
 - Candidate S-Learners: HistGradientBoosting and regularized interaction logistic. Select using validation DR value only; test is locked. A secondary, exploratory sensitivity also requires the best candidate's unadjusted 95% validation DR lower bound to be positive before intervening; it is not a pre-approved gate or multiplicity-adjusted procedure.
 - Comparators: no action; deployable risk-priority model fit on training controls; expected value of a fixed-capacity random policy; simulator-truth oracle for regret diagnostics.
 
 ## Metrics
 
-Context-level outputs include absolute churn-effect bias/RMSE, test policy net value per 1,000, paired advantage over deployable risk priority, random and oracle values, absolute regret, selected count/fraction, strict adverse-effect share, zero-effect share, and total non-benefit share among selected customers, validation DR selection value, and whether intervention is selected. Group summaries report means, standard deviations, and Monte Carlo standard errors across the outer population contexts. Validation candidate values, the selected-policy validation value (zero when no-action is chosen), and validation-to-test optimism are reported separately.
+Context-level outputs include absolute churn-effect bias/RMSE, test policy net value per 1,000, paired advantage over deployable risk priority, random and oracle values, absolute regret, selected count/fraction, mean absolute churn reduction among selected customers, selected gross synthetic benefit and treatment cost per 1,000, strict adverse-effect share, zero-effect share, and total non-benefit share among selected customers, validation DR selection value, and whether intervention is selected. Group summaries report means, standard deviations, and Monte Carlo standard errors across the outer population contexts. Validation candidate values, the selected-policy validation value (zero when no-action is chosen), and validation-to-test optimism are reported separately.
 
 The risk-independent family is residualized against baseline risk on the training split, so it targets zero linear association with p0 rather than asserting full statistical independence. The pilot uses the v2 covariate-dependent assignment mechanism only; randomized assignment remains a confirmatory sensitivity dimension. The initial two-context pilot does **not** estimate formal confidence-interval coverage, decision-equivalence, or decision-grade power. The LCB sensitivity is descriptive only; the candidate search is not multiplicity-adjusted and the 2-context count cannot calibrate its false-positive rate. It records every failed context in a failure log; failures are not silently dropped.
 
@@ -34,10 +34,10 @@ The pilot uses the previously explored low-cost sensitivity only: six-month synt
 
 ```bash
 python -m ecomopti.phase1.pipeline
-python -m ecomopti.phase3.benchmark_oc --population-draws 2 --seed 20261210 --capacity-fraction 0.20 --output artifacts/phase3/oc_pilot
+python -m ecomopti.phase3.benchmark_oc --population-draws 30 --seed 20261211 --capacity-fraction 0.20 --output artifacts/phase3/oc_pilot
 ```
 
-Outputs: `context_metrics.csv`, `pilot_summary.csv`, `failure_log.csv`, `manifest.json`, plus CI environment and dependency manifests.
+Outputs: `context_metrics.csv`, `pilot_summary.csv`, `failure_log.csv`, `manifest.json`, plus CI environment and dependency manifests. Protocol ID: `stage_c_oc_pilot_v0.3_exploratory`.
 
 ## Required next step
 
