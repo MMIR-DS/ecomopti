@@ -1,0 +1,111 @@
+name: Stage C operating-characteristic exploratory pilot
+
+on:
+  push:
+    branches:
+      - research/stage-c-oc-pilot
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stage-c-oc-pilot-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-stage-c-v4.lock
+      - name: Install locked dependencies
+        run: |
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install -r requirements-stage-c-v4.lock
+          python -m pip install pytest
+      - name: Compile
+        env:
+          PYTHONPATH: src
+        run: python -m compileall -q src tests
+      - name: Run Phase 3 DGP and OC tests
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m pytest -q \
+            tests/test_phase3_dgp_v2.py \
+            tests/test_phase3_dgp_v3.py \
+            tests/test_phase3_dgp_v4.py \
+            tests/test_phase3_oc.py
+
+  exploratory-pilot:
+    needs: unit
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      OPENBLAS_CORETYPE: "Haswell"
+      MKL_NUM_THREADS: "1"
+      BLIS_NUM_THREADS: "1"
+      VECLIB_MAXIMUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-stage-c-v4.lock
+      - name: Install locked dependencies
+        run: |
+          python -m pip install --upgrade pip==26.3.1
+          python -m pip install -r requirements-stage-c-v4.lock
+      - name: Generate Telco Phase 1 splits
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+      - name: Capture runtime environment
+        run: |
+          mkdir -p artifacts/phase3/oc_pilot
+          python -m pip freeze --all > artifacts/phase3/oc_pilot/pip-freeze.txt
+          python - <<'PY' > artifacts/phase3/oc_pilot/runtime_environment.json
+          import json, os, platform, sys
+          import numpy, pandas, scipy, sklearn, threadpoolctl
+          from threadpoolctl import threadpool_info
+          print(json.dumps({
+              "python": sys.version,
+              "platform": platform.platform(),
+              "numpy": numpy.__version__,
+              "pandas": pandas.__version__,
+              "scipy": scipy.__version__,
+              "scikit_learn": sklearn.__version__,
+              "threadpoolctl": threadpoolctl.__version__,
+              "threadpools": threadpool_info(),
+              "thread_environment": {k: os.environ.get(k) for k in (
+                  "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "OPENBLAS_CORETYPE",
+                  "MKL_NUM_THREADS", "BLIS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS",
+                  "NUMEXPR_NUM_THREADS"
+              )}
+          }, indent=2))
+          PY
+      - name: Run exploratory Telco-only OC pilot
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m ecomopti.phase3.benchmark_oc \
+            --population-draws 2 \
+            --seed 20261210 \
+            --capacity-fraction 0.20 \
+            --output artifacts/phase3/oc_pilot
+      - name: Upload commit-tied exploratory evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage-c-oc-pilot-${{ github.sha }}
+          path: artifacts/phase3/oc_pilot/
+          if-no-files-found: error
+          retention-days: 90
