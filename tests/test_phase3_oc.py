@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from ecomopti.phase3.benchmark_oc import (
-    EFFECT_LEVELS, FAMILIES, _apply_effects, _evaluate_context, _family_effects,
+    EFFECT_LEVELS, FAMILIES, FAMILY_EFFECT_LEVELS, _apply_effects, _evaluate_context, _family_effects,
     _resample_population, _select_positive, _selected_effect_shares,
 )
 from ecomopti.phase3.dgp_v2 import generate_v2_splits
@@ -108,6 +108,17 @@ def test_effect_grid_contains_null_practical_candidates_and_adverse_case():
     assert 0.0 in EFFECT_LEVELS
     assert any(x < 0 for x in EFFECT_LEVELS)
     assert any(x > 0 for x in EFFECT_LEVELS)
+    assert max(FAMILY_EFFECT_LEVELS["sparse_nonlinear"]) == 0.01
+    assert max(FAMILY_EFFECT_LEVELS["constant"]) == 0.02
+
+
+def test_expanded_family_effect_grid_keeps_all_potential_outcomes_feasible(base):
+    for family, levels in FAMILY_EFFECT_LEVELS.items():
+        for index, effect in enumerate(levels):
+            effects, _ = _family_effects(base, family, effect, 700 + index)
+            generated = _apply_effects(base, effects, 800 + index, 900 + index)
+            for split in ("train", "val", "test"):
+                assert generated[split]["true_p1"].between(0.0, 1.0).all()
 
 
 
@@ -144,6 +155,9 @@ def test_context_evaluation_reports_point_and_lcb_selection_diagnostics(base):
     assert "test_policy_value_lcb_per_1000" in result
     assert "test_selected_adverse_share" in result
     assert "test_selected_nonbenefit_share" in result
+    assert "test_selected_mean_effect_pp" in result
+    assert "test_selected_gross_benefit_per_1000" in result
+    assert "test_selected_cost_per_1000" in result
     if result["selected_model"] == "no_action":
         assert result["validation_dr_value_per_1000"] == 0.0
         assert result["test_policy_value_per_1000"] == 0.0
