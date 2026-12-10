@@ -77,7 +77,10 @@ def load_economic_population(
     base = pd.read_csv(split_path, usecols=[CUSTOMER_ID, MONTHLY_CHARGES])
     try:
         merged = merge_economic_inputs(base, predictions)
-        return compute_synthetic_economics(merged, margin_rate=margin_rate)
+        result = compute_synthetic_economics(merged, margin_rate=margin_rate)
+        result.attrs["source_commit"] = commits[0]
+        result.attrs["input_artifact_type"] = ARTIFACT_TYPE
+        return result
     except EconomicContractError as exc:
         raise Phase4Error(str(exc))
 
