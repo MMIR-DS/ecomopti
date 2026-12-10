@@ -66,8 +66,25 @@ def _policy_value(frame: pd.DataFrame, selected: np.ndarray) -> float:
 
 
 def _risk_priority(frame: pd.DataFrame) -> np.ndarray:
-    # This is a ranking heuristic only; it is not a treatment-effect estimate.
+    # Oracle diagnostic: true_p0 is known DGP truth, not an operational prediction.
+    # This ranks baseline risk times value-at-risk; it is not a treatment-effect estimate.
     return frame["true_p0"].to_numpy(dtype=float) * frame["synthetic_value_at_risk"].to_numpy(dtype=float)
+
+
+def _random_policy_summary(frame: pd.DataFrame, fraction: float, draws: int, seed: int) -> dict:
+    """Estimate a fixed-capacity random-targeting baseline over repeated draws."""
+    if draws < 2:
+        raise ValueError("random policy requires at least two draws")
+    rng = np.random.default_rng(seed)
+    cap = int(np.floor(len(frame) * fraction))
+    net = _net_values(frame)
+    values = []
+    for _ in range(draws):
+        selected = np.zeros(len(frame), dtype=bool)
+        if cap:
+            selected[rng.choice(len(frame), size=cap, replace=False)] = True
+        values.append(float(net[selected].sum()))
+    return _mean_ci(values)
 
 
 def _mean_ci(values: list[float]) -> dict:
@@ -132,7 +149,7 @@ def run_benchmark(
     baseline_target: float = 0.18,
     economic_scenario: str = "reference_infeasible",
 ):
-    if seeds < 2 or bootstrap_replicates < 0 or random_draws < 1:
+    if seeds < 2 or bootstrap_replicates < 0 or random_draws < 2:
         raise ValueError("seeds >= 2, bootstrap_replicates >= 0, and random_draws >= 1 required")
     if economic_scenario not in ECONOMIC_SCENARIOS:
         raise ValueError(f"unknown economic scenario: {economic_scenario}")
@@ -152,6 +169,9 @@ def run_benchmark(
             economic_scenario=economic_scenario, baseline_target=baseline_target,
         )["splits"]
         train, val = generated["train"], generated["val"]
+        random_summary = _random_policy_summary(
+            val, fraction, random_draws, random_seed + 500000
+        )
         features = [c for c in train.columns if c not in {
             "customerID", "A", "Y", "true_propensity", "true_p0", "true_p1",
             "true_delta_p", "true_effect_y1_minus_y0", "synthetic_value_at_risk",
@@ -172,6 +192,8 @@ def run_benchmark(
                 "seed": random_seed, "split": "val", "model": kind,
                 "absolute_net_value": value,
                 "net_value_delta_vs_risk_priority": value - _policy_value(val, risk_selected),
+                "random_policy_value": random_summary["mean"],
+                "net_value_delta_vs_random": value - random_summary["mean"],
                 "oracle_net_value": _policy_value(
                     val, _select(_net_values(val), fraction)
                 ),
@@ -187,6 +209,9 @@ def run_benchmark(
         train, test = generated["train"], generated["test"]
         random_seed = 10000 + index
         model = _fit_model(train, features, random_seed, selected_kind)
+        random_summary = _random_policy_summary(
+            test, fraction, random_draws, random_seed + 600000
+        )
         benefit = _predict_benefit(model, test, features, selected_kind)
         score = benefit * test["synthetic_value_at_risk"].to_numpy() - test["synthetic_treatment_cost"].to_numpy()
         selected = _select(score, fraction)
@@ -198,6 +223,8 @@ def run_benchmark(
             "seed": random_seed, "split": "test", "model": selected_kind,
             "absolute_net_value": value,
             "net_value_delta_vs_risk_priority": value - _policy_value(test, risk_selected),
+            "random_policy_value": random_summary["mean"],
+            "net_value_delta_vs_random": value - random_summary["mean"],
             "oracle_net_value": _policy_value(test, _select(_net_values(test), fraction)),
             "cate_rmse": float(np.sqrt(np.mean((benefit - test["true_delta_p"].to_numpy()) ** 2))),
             **calibration,
@@ -211,6 +238,7 @@ def run_benchmark(
     summary = {
         "dgp_version": "3.0",
         "economic_scenario": economic_scenario,
+        "random_draws_per_seed_and_split": random_draws,
         "selected_model_from_validation_only": selected_kind,
         "candidate_validation_summary": {
             kind: {
@@ -230,6 +258,12 @@ def run_benchmark(
             "net_value_delta_vs_risk_priority": _mean_ci(validation_df.loc[
                 validation_df["model"] == selected_kind, "net_value_delta_vs_risk_priority"
             ].tolist()),
+            "random_policy_value": _mean_ci(validation_df.loc[
+                validation_df["model"] == selected_kind, "random_policy_value"
+            ].tolist()),
+            "net_value_delta_vs_random": _mean_ci(validation_df.loc[
+                validation_df["model"] == selected_kind, "net_value_delta_vs_random"
+            ].tolist()),
             "mean_cate_rmse": float(validation_df.loc[
                 validation_df["model"] == selected_kind, "cate_rmse"
             ].mean()),
@@ -240,6 +274,8 @@ def run_benchmark(
         "test": {
             "absolute_net_value": _mean_ci(test_df["absolute_net_value"].tolist()),
             "net_value_delta_vs_risk_priority": _mean_ci(test_df["net_value_delta_vs_risk_priority"].tolist()),
+            "random_policy_value": _mean_ci(test_df["random_policy_value"].tolist()),
+            "net_value_delta_vs_random": _mean_ci(test_df["net_value_delta_vs_random"].tolist()),
             "mean_cate_rmse": float(test_df["cate_rmse"].mean()),
             "mean_top_decile_calibration_gap": float(test_df["top_decile_calibration_gap"].mean()),
         },
@@ -248,6 +284,8 @@ def run_benchmark(
             "no_action_value": 0.0,
             "capacity_fraction_is_maximum_not_quota": True,
             "risk_only_is_risk_times_value_ranking_not_predicted_treatment_benefit": True,
+            "risk_priority_uses_known_dgp_true_p0_oracle": True,
+            "random_targeting_is_fixed_capacity_diagnostic": True,
             "test_model_selected_using_validation_only": True,
             "dgp_seed_varies_response_parameters": True,
             "covariate_rows_remain_fixed": True,
@@ -288,13 +326,18 @@ def run_benchmark(
         for split in ("val", "test")
     )
     summary["decision"]["seed_level_gate"] = "GO" if seed_gate else "NO-GO"
-    summary["decision"]["bootstrap_gate"] = "GO" if bootstrap_gate else "NO-GO / NOT RUN"
-    summary["decision"]["scientific_decision_use"] = "GO" if seed_gate and bootstrap_gate else "NO-GO"
-    summary["decision"]["decision_reason"] = (
-        "All predeclared absolute and relative gates pass."
-        if seed_gate and bootstrap_gate else
-        "At least one predeclared absolute-value or relative-value lower confidence bound is not positive."
+    summary["decision"]["bootstrap_gate"] = (
+        "NOT RUN" if not bootstrap_replicates else ("GO" if bootstrap_gate else "NO-GO")
     )
+    summary["decision"]["scientific_decision_use"] = "GO" if seed_gate and bootstrap_gate else "NO-GO"
+    if seed_gate and bootstrap_gate:
+        summary["decision"]["decision_reason"] = "All predeclared absolute and relative gates pass."
+    elif not bootstrap_replicates:
+        summary["decision"]["decision_reason"] = "Bootstrap validation was not run; GO is unavailable."
+    else:
+        summary["decision"]["decision_reason"] = (
+            "At least one predeclared absolute-value or relative-value lower confidence bound is not positive."
+        )
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return summary
 
@@ -303,6 +346,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seeds", type=int, default=30)
     parser.add_argument("--bootstrap-replicates", type=int, default=500)
+    parser.add_argument("--random-draws", type=int, default=1000)
     parser.add_argument("--fraction", type=float, default=0.20)
     parser.add_argument("--economic-scenario", choices=sorted(ECONOMIC_SCENARIOS), default="reference_infeasible")
     parser.add_argument("--output", type=Path, default=Path("artifacts/phase3/v3/benchmark"))
@@ -314,6 +358,7 @@ def main():
     result = run_benchmark(
         splits, args.output, seeds=args.seeds,
         bootstrap_replicates=args.bootstrap_replicates,
+        random_draws=args.random_draws,
         fraction=args.fraction, economic_scenario=args.economic_scenario,
     )
     print(json.dumps(result, indent=2))
