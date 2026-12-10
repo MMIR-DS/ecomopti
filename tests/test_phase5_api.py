@@ -1,0 +1,137 @@
+import json
+import subprocess
+
+import pytest
+from fastapi.testclient import TestClient
+
+from ecomopti.phase5 import main as api
+
+
+@pytest.fixture(autouse=True)
+def reset_jobs(monkeypatch):
+    with api._jobs_lock:
+        api._jobs.clear()
+        api._active_jobs = 0
+    monkeypatch.delenv("ECOMOPTI_PHASE4_ARTIFACT_VAL", raising=False)
+    yield
+    with api._jobs_lock:
+        api._jobs.clear()
+        api._active_jobs = 0
+
+
+@pytest.fixture
+def local_client():
+    return TestClient(api.app, client=("127.0.0.1", 12345))
+
+
+def configure_artifact(tmp_path, monkeypatch):
+    artifact = tmp_path / "artifacts" / "phase4" / "truth.csv"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text("synthetic fixture", encoding="utf-8")
+    monkeypatch.setattr(api, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setenv("ECOMOPTI_PHASE4_ARTIFACT_VAL", "artifacts/phase4/truth.csv")
+    return artifact
+
+
+def valid_report():
+    return {
+        "status": "ENGINEERING_SIMULATION_COMPLETE",
+        "split": "val",
+        "decision_grade": False,
+        "phase3_policy_status": "NO_GO",
+        "candidate_count": 12,
+        "risk_only_baseline": {"budget_feasible": True, "selected_count": 3},
+        "greedy_approximation": {"budget_feasible": True, "selected_count": 4},
+        "oracle_upper_bound": {"budget_feasible": True, "optimality_proven": True},
+        "random_baseline": {"mean_expected_net_value": 1.5},
+    }
+
+
+def test_liveness_is_separate_from_readiness(local_client):
+    assert local_client.get("/health/live").json() == {"status": "alive"}
+    ready = local_client.get("/health/ready").json()
+    assert ready["status"] == "not_ready"
+    assert ready["phase3_policy_status"] == "NO_GO"
+    assert ready["decision_grade"] is False
+
+
+def test_readiness_requires_in_repo_artifact(tmp_path, monkeypatch, local_client):
+    configure_artifact(tmp_path, monkeypatch)
+    assert local_client.get("/health/ready").json()["status"] == "ready"
+
+    monkeypatch.setenv("ECOMOPTI_PHASE4_ARTIFACT_VAL", "../../outside.csv")
+    assert local_client.get("/health/ready").json()["status"] == "not_ready"
+
+
+def test_simulation_uses_phase4_contract_and_returns_aggregate_only(
+    tmp_path, monkeypatch, local_client
+):
+    artifact = configure_artifact(tmp_path, monkeypatch)
+
+    def fake_run(command, **kwargs):
+        assert command[1:4] == ["-m", "ecomopti.phase4.build"]
+        assert "--predictions-artifact" in command
+        assert str(artifact) in command
+        assert "ecomopti.phase3" not in " ".join(command)
+        report_path = tmp_path / api.REPORT_RELATIVE_PATH
+        report_path.parent.mkdir(parents=True)
+        report_path.write_text(json.dumps(valid_report()), encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, "simulation ok", "")
+
+    monkeypatch.setattr(api.subprocess, "run", fake_run)
+    response = local_client.post(
+        "/phase4/simulations",
+        json={"split": "val", "budget": 5000, "margin_rate": 0.25, "max_customers": 5},
+    )
+    assert response.status_code == 202
+    body = response.json()
+    assert len(body["job_id"]) == 32
+    assert body["decision_grade"] is False
+    job = local_client.get(body["status_url"]).json()
+    assert job["status"] == "completed"
+    assert job["result"]["phase3_policy_status"] == "NO_GO"
+    assert job["result"]["oracle_upper_bound"]["optimality_proven"] is True
+    assert "crm_export" not in json.dumps(job).lower()
+    assert "customerID" not in json.dumps(job)
+
+
+def test_failed_subprocess_never_reports_success(tmp_path, monkeypatch, local_client):
+    configure_artifact(tmp_path, monkeypatch)
+
+    def fake_run(command, **kwargs):
+        return subprocess.CompletedProcess(command, 2, "", "intentional failure")
+
+    monkeypatch.setattr(api.subprocess, "run", fake_run)
+    response = local_client.post(
+        "/phase4/simulations", json={"budget": 1000, "margin_rate": 0.2}
+    )
+    job = local_client.get(response.json()["status_url"]).json()
+    assert job["status"] == "failed"
+    assert "exit code 2" in job["error"]
+
+
+def test_old_pipeline_and_optimizer_contracts_are_not_exposed(local_client):
+    assert local_client.post("/pipeline/run", json={"split": "val"}).status_code == 404
+    assert local_client.post("/phase4/optimize", json={"split": "val"}).status_code == 404
+
+
+def test_invalid_request_fields_and_values_are_rejected(local_client):
+    assert local_client.post(
+        "/phase4/simulations", json={"budget": 100, "margin_rate": 0.2, "model": "ensemble"}
+    ).status_code == 422
+    assert local_client.post(
+        "/phase4/simulations", json={"budget": -1, "margin_rate": 0.2}
+    ).status_code == 422
+    assert local_client.post(
+        "/phase4/simulations", json={"budget": 100, "margin_rate": 1.2}
+    ).status_code == 422
+
+
+def test_non_loopback_clients_are_rejected():
+    remote_client = TestClient(api.app, client=("192.0.2.10", 12345))
+    assert remote_client.get("/health/live").status_code == 403
+
+
+def test_unknown_and_malformed_job_ids_return_404(local_client):
+    assert local_client.get("/jobs/../../etc/passwd").status_code == 404
+    assert local_client.get("/jobs/" + "a" * 32).status_code == 404
