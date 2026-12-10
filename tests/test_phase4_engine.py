@@ -1,4 +1,6 @@
 """Integration and optimizer tests for the contract-first Phase 4 engine."""
+import hashlib
+
 import pandas as pd
 import pytest
 
@@ -140,6 +142,7 @@ def test_full_phase4_run_writes_selection_and_report(tmp_path, monkeypatch):
     assert report["decision_grade"] is False
     assert report["phase3_policy_status"] == "NO_GO"
     assert report["source_commit"] == "abc123"
+    assert report["prediction_artifact_sha256"] == hashlib.sha256(artifact.read_bytes()).hexdigest()
     assert report["oracle_upper_bound"]["method"] == "oracle_upper_bound"
     assert report["oracle_upper_bound"]["optimality_proven"] is True
     assert (tmp_path / "data" / "selected_val_oracle_upper_bound.csv").is_file()
