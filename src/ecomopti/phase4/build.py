@@ -25,9 +25,13 @@ def run_optimization_workflow(
 ):
     """Run the approved synthetic economic workflow.
 
-    Legacy keyword arguments remain accepted for call compatibility, but are
-    intentionally ignored; a model hint cannot substitute for a p0/p1 artifact.
+    Legacy model, sweep and scenario options are rejected rather than silently
+    ignored; a model hint cannot substitute for a p0/p1 artifact.
     """
+    if model_hint is not None:
+        raise ValueError("model_hint is not accepted while Phase 3 remains NO-GO")
+    if run_sweep or run_scenarios or run_comparison:
+        raise ValueError("legacy sweep/scenario flags are disabled until separately specified")
     if not prediction_artifact:
         raise ValueError(
             "Phase 4 requires --predictions-artifact with explicit ID-keyed "
