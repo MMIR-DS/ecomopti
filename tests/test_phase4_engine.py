@@ -191,3 +191,24 @@ def test_risk_only_baseline_rejects_invalid_baseline_probabilities():
     data["base_churn_probability"] = [0.1, 1.2, 0.3, 0.4]
     with pytest.raises(Phase4Error, match="within"):
         risk_only_baseline(data, budget=10.0)
+
+
+
+def test_phase4_rejects_legacy_model_and_scenario_options():
+    from ecomopti.phase4.build import run_optimization_workflow
+    with pytest.raises(ValueError, match="model_hint"):
+        run_optimization_workflow(
+            split="val", model_hint="ensemble", budget=10, margin_rate=0.25,
+            prediction_artifact="truth.csv"
+        )
+    with pytest.raises(ValueError, match="scenario flags"):
+        run_optimization_workflow(
+            split="val", budget=10, margin_rate=0.25,
+            prediction_artifact="truth.csv", run_scenarios=True
+        )
+
+
+def test_budget_sweep_requires_explicit_budget_values():
+    from ecomopti.phase4.evaluator import run_budget_sweep
+    with pytest.raises(Phase4Error, match="explicit non-empty budget list"):
+        run_budget_sweep(_population())
