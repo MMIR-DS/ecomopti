@@ -368,8 +368,8 @@ def compare_policy_benchmarks(
         raise EconomicOptimizationError(
             "true_absolute_churn_reduction is required for simulator policy evaluation"
         )
-    if isinstance(random_draws, bool) or int(random_draws) != random_draws or random_draws <= 0:
-        raise EconomicOptimizationError("random_draws must be a positive integer")
+    if isinstance(random_draws, bool) or int(random_draws) != random_draws or random_draws < 1000:
+        raise EconomicOptimizationError("random_draws must be an integer of at least 1000 per seed")
     if isinstance(seed, bool) or int(seed) != seed:
         raise EconomicOptimizationError("seed must be an integer")
 
