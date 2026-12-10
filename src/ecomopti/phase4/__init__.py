@@ -6,6 +6,7 @@ from .engine import (
     load_economic_population,
     greedy_optimize,
     ilp_optimize,
+    risk_only_baseline,
     evaluate_random_baseline,
     run_phase4,
 )
@@ -17,6 +18,7 @@ __all__ = [
     "load_economic_population",
     "greedy_optimize",
     "ilp_optimize",
+    "risk_only_baseline",
     "evaluate_random_baseline",
     "run_phase4",
     "DATA_DIR",
