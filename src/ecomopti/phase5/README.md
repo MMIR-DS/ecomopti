@@ -1,230 +1,53 @@
-```markdown
-# Phase 5: ML Pipeline API
+# Phase 5 — Local Simulation API
 
-FastAPI microservice exposing Phases 1-4 ML pipeline via REST API.
+Phase 5 is intentionally a **single-process, loopback-only demonstration API**. It exposes only the Phase 4 six-month synthetic economic simulation. It does not run Phase 1–3, consume uplift model outputs, create campaign recommendations, or expose CRM/customer-level exports.
 
-## Quick Start
+## Install and launch
 
-### Prerequisites
-- Python 3.9+
-- All Phase 1-4 requirements installed
-- Phases 1-3 completed (artifacts exist)
+From the repository root:
 
-### Local Development
 ```bash
-# From project root
+python -m pip install -r requirements.txt
+python -m pip install -r src/ecomopti/phase5/requirements.txt
 python run_api.py
-# Open http://localhost:8000/docs for interactive Swagger UI
 ```
 
-### Production Deployment
-```bash
-# Use gunicorn with multiple workers for production
-gunicorn src.ecomopti.phase5.main:app -w 4 -k uvicorn.workers.UvicornWorker -b 0.0.0.0:8000
+The launcher binds to `127.0.0.1:8000` only. Do not put this demo behind a public or shared network. There is no user authentication; the API independently rejects non-loopback client addresses and does not trust forwarded-IP headers.
 
-# Or uvicorn directly
-uvicorn src.ecomopti.phase5.main:app --host 0.0.0.0 --port 8000 --workers 4
-```
+## Configure the test artifact
 
-## API Endpoints
+Set `ECOMOPTI_PHASE4_ARTIFACT_VAL` to a path **inside the repository root** for a strict Phase 4 artifact. If unset, the API checks:
 
-### 1. Run Full Pipeline (Async)
-**POST** `/pipeline/run`
+`artifacts/phase4/known_synthetic_truth_val.csv`
 
-Execute Phases 1-4 end-to-end asynchronously. Returns job ID for status monitoring.
+The artifact must satisfy the schema and metadata in [the Phase 4 input contract](../../docs/phase4_input_contract.md). A file generated solely for CI is not automatically present in a local checkout. No API request can supply an arbitrary filesystem path.
 
-**Request:**
-```json
-{
-  "split": "train",
-  "model": "ensemble",
-  "budget": 5000.0,
-  "run_sweep": false,
-  "run_scenarios": false
-}
-```
+## Endpoints
 
-**Response (202 Accepted):**
-```json
-{
-  "status": "running",
-  "job_id": "train_ensemble_5000.0",
-  "message": "Pipeline started. Monitor via /pipeline/status endpoint.",
-  "check_status": "/pipeline/status/train_ensemble_5000.0",
-  "log_file": "logs/pipeline_train_ensemble_5000.0.log"
-}
-```
+- `GET /` — service and disabled-feature catalogue.
+- `GET /health/live` — process liveness only.
+- `GET /health/ready` — checks whether the configured Phase 4 artifact exists and resolves inside the repository.
+- `POST /phase4/simulations` — queues one validation-split simulation. Required: positive finite `budget` and explicit `margin_rate` in [0,1]. Optional: nonnegative `max_customers`.
+- `GET /jobs/{job_id}` — retrieves a UUID-keyed in-memory job record.
 
-**Typical Runtime:** 10-15 minutes for full pipeline
-
----
-
-### 2. Check Pipeline Status
-**GET** `/pipeline/status/{job_id}`
-
-Monitor async pipeline execution.
-
-**Response:**
-```json
-{
-  "status": "completed",  // or "running" or "failed"
-  "log": "Last 1000 characters of log..."
-}
-```
-
----
-
-### 3. Run Optimization Only (Sync)
-**POST** `/phase4/optimize`
-
-Run Phase 4 budget optimization synchronously (5-30 seconds). Does NOT re-run Phases 1-3.
-
-**Request:**
-```json
-{
-  "split": "test",
-  "model": "dr_learner",
-  "budget": 2500.0
-}
-```
-
-**Response (200 OK):**
-```json
-{
-  "status": "complete",
-  "split": "test",
-  "model": "dr_learner",
-  "budget": 2500.0,
-  "metrics": {
-    "customers_selected": 485,
-    "net_profit": 3441.89,
-    "roi": 1.38,
-    "total_cost": 2500.0,
-    "incremental_clv_impact": 5941.89,
-    "net_value": 3441.89
-  },
-  "files": {
-    "crm_export": "data/phase4/crm_export_test.csv",
-    "report": "reports/phase4/report_test.json",
-    "summary": "reports/phase4/summary_test.md"
-  }
-}
-```
-
----
-
-### 4. Health Check
-**GET** `/health`
-
-Verify all pipeline dependencies exist.
-
-**Response:**
-```json
-{
-  "status": "healthy",
-  "timestamp": "2025-12-29T21:30:48",
-  "phase1_ready": true,
-  "phase2_ready": true,
-  "phase3_ready": true,
-  "phase4_ready": true
-}
-```
-
----
-
-### 5. API Root
-**GET** `/`
-
-Returns API metadata and endpoint catalog.
-
-## Error Handling
-
-All endpoints return standardized error responses:
+Example:
 
 ```json
 {
-  "detail": "Error message here"
+  "split": "val",
+  "budget": 5000,
+  "margin_rate": 0.25,
+  "max_customers": 250
 }
 ```
 
-**Common HTTP Status Codes:**
-- `202` – Async pipeline started
-- `200` – Synchronous operation successful
-- `500` – Internal server error (pipeline failure)
-- `404` – Job ID not found
-- `422` – Validation error (invalid request format)
+The response reports aggregate engineering-simulation metrics only. Every result carries `decision_grade: false`, `phase3_policy_status: NO_GO`, and `synthetic_value_unit`. No customer-level selection list or CRM export is returned.
 
-## Configuration
+## Lifecycle and limitations
 
-**Environment Variables:**
-```bash
-# Optional: Override default host/port
-export API_HOST=0.0.0.0
-export API_PORT=8000
-
-# Optional: Increase log level for debugging
-export LOG_LEVEL=DEBUG
-```
-
-**Request Limits:**
-- Max async jobs: Unlimited (monitor disk space for logs)
-- Sync optimization timeout: 30 seconds (default)
-- Request body size: 1MB (FastAPI default)
-
-## Development Notes
-
-### Adding New Endpoints
-1. Create Pydantic model for request/response
-2. Add endpoint function with proper decorators
-3. Update `root()` endpoint catalog
-
-### Testing
-```bash
-# Run tests
-pytest tests/test_phase5_api.py
-
-# Manual testing with httpie
-http POST localhost:8000/phase4/optimize split=test model=ensemble budget=1000
-
-# Load testing
-locust -f tests/load_test.py --host http://localhost:8000
-```
-
-### Logging
-- Logs: `logs/pipeline_{job_id}.log`
-- API access logs: console (uvicorn)
-- Error logs: `logs/api_errors.log` (if configured)
-
-## Integration with Phase 6 Dashboard
-
-The Phase 6 Dash dashboard calls this API via:
-```python
-# In app.py
-requests.post("http://localhost:8000/phase4/optimize", json={...})
-```
-
-Ensure the API is running before launching the dashboard:
-```bash
-# Terminal 1
-python run_api.py
-
-# Terminal 2
-python run_dashboard.py
-```
-
----
-
-## Troubleshooting
-
-**Issue:** `ModuleNotFoundError: No module named 'ecomopti'`
-- **Fix:** Run from project root, ensure `PYTHONPATH` includes `src/`
-
-**Issue:** Phase 4 optimization fails with "Artifacts not found"
-- **Fix:** Run Phase 3 first to generate uplift predictions
-
-**Issue:** Health check shows `phase4_ready: false`
-- **Fix:** Verify `./src/ecomopti/phase4/build.py` exists
-
-**Issue:** Async pipeline stuck in "running" state
-- **Fix:** Check `logs/pipeline_{job_id}.log` for errors, ensure Phase 2/3 scripts are executable
-```
+- Opaque random job IDs; no request-derived IDs or filesystem-based status lookup.
+- One active job at a time; bounded in-memory history (100 jobs).
+- Subprocess exit codes are checked; a nonzero exit, invalid report, or 15-minute timeout marks the job failed.
+- Job state is in memory and disappears on process restart. Run exactly one Uvicorn worker. This is not a durable multi-user job system.
+- No authentication, multi-user authorization, distributed locking, durable queue, production deployment, or public-network support.
+- Phase 3 remains scientifically NO-GO. The Phase 4 oracle uses known synthetic truth and is an upper-bound diagnostic, not a deployable policy.
