@@ -1,4 +1,4 @@
-# Stage C operating-characteristic pilot v0.1
+# Stage C operating-characteristic pilot v0.2
 
 **Status:** Exploratory only. This runner does not produce a confirmatory GO/NO-GO verdict and does not authorize Phase 4.
 
