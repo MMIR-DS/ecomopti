@@ -151,3 +151,14 @@ def test_risk_only_baseline_uses_base_risk_and_remains_budget_feasible():
     assert selected["customerID"].tolist() == ["B"]
     assert metrics["budget_feasible"] is True
     assert metrics["method"] == "risk_only"
+
+
+
+def test_random_baseline_respects_optional_customer_capacity():
+    data = _population()
+    result = evaluate_random_baseline(
+        data, budget=100.0, repetitions=20, seed=11, max_customers=1
+    )
+    # Every randomized feasible allocation can contain at most one item;
+    # the average value cannot exceed the maximum single-row net value.
+    assert result["mean_expected_net_value"] <= data[EXPECTED_NET_VALUE].max()
