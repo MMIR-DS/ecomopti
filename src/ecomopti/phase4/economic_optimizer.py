@@ -92,6 +92,10 @@ def build_economic_candidates(
     result[BASELINE_RISK] = pd.to_numeric(result[BASELINE_RISK], errors="raise")
     result[ESTIMATED_REDUCTION] = pd.to_numeric(result[ESTIMATED_REDUCTION], errors="raise")
     result[TREATMENT_COST] = pd.to_numeric(result[TREATMENT_COST], errors="raise")
+    if CONTRIBUTION_AT_RISK in result.columns:
+        result[CONTRIBUTION_AT_RISK] = pd.to_numeric(result[CONTRIBUTION_AT_RISK], errors="raise")
+    if TRUE_REDUCTION in result.columns:
+        result[TRUE_REDUCTION] = pd.to_numeric(result[TRUE_REDUCTION], errors="raise")
     if ((result[BASELINE_RISK] <= 0) | (result[BASELINE_RISK] >= 1)).any():
         raise EconomicOptimizationError("baseline churn probabilities must be strictly between 0 and 1")
     if (result[TREATMENT_COST] < 0).any():
@@ -213,13 +217,16 @@ def _ranked_feasible_selection(
     rows = candidates.copy()
     if positive_net_value_only:
         rows = rows[pd.to_numeric(rows[NET_VALUE]) > 0].copy()
-    rows["_priority"] = pd.to_numeric(rows[priority_column], errors="raise")
     rows["_net_ratio"] = np.divide(
         rows[NET_VALUE].to_numpy(dtype=float),
         rows[TREATMENT_COST].to_numpy(dtype=float),
         out=np.full(len(rows), np.inf, dtype=float),
         where=rows[TREATMENT_COST].to_numpy(dtype=float) > 0,
     )
+    if priority_column == "value_per_cost":
+        rows["_priority"] = rows["_net_ratio"]
+    else:
+        rows["_priority"] = pd.to_numeric(rows[priority_column], errors="raise")
     rows = rows.sort_values(
         ["_priority", "_net_ratio", NET_VALUE, CUSTOMER_ID],
         ascending=[False, False, False, True],
@@ -250,7 +257,7 @@ def greedy_optimizer(
     """Greedy value-per-cost heuristic; never claims global optimality."""
     _validate_problem(candidates, budget, max_customers, NET_VALUE)
     return _ranked_feasible_selection(
-        candidates, float(budget), max_customers, NET_VALUE,
+        candidates, float(budget), max_customers, "value_per_cost",
         positive_net_value_only=True, method="greedy_value_per_cost",
     )
 
