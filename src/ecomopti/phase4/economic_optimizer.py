@@ -234,11 +234,20 @@ def _ranked_feasible_selection(
         rows["_priority"] = rows["_net_ratio"]
     else:
         rows["_priority"] = pd.to_numeric(rows[priority_column], errors="raise")
-    rows = rows.sort_values(
-        ["_priority", "_net_ratio", NET_VALUE, CUSTOMER_ID],
-        ascending=[False, False, False, True],
-        kind="mergesort",
-    )
+    if priority_column == RISK_SCORE:
+        # Risk-only ties are resolved without consulting treatment-response
+        # estimates or any treatment-effect-derived economic value.
+        rows = rows.sort_values(
+            ["_priority", TREATMENT_COST, CUSTOMER_ID],
+            ascending=[False, True, True],
+            kind="mergesort",
+        )
+    else:
+        rows = rows.sort_values(
+            ["_priority", "_net_ratio", NET_VALUE, CUSTOMER_ID],
+            ascending=[False, False, False, True],
+            kind="mergesort",
+        )
     selected_indices = []
     spent = 0.0
     for index, row in rows.iterrows():
