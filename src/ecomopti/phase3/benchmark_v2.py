@@ -87,11 +87,19 @@ def _fit_dr_learner(train: pd.DataFrame, features: list[str], seed: int):
 
 
 def _select(score: np.ndarray, fraction: float) -> np.ndarray:
-    n = len(score)
-    k = max(1, int(np.floor(n * fraction)))
-    order = np.argsort(-np.asarray(score), kind="mergesort")
-    selected = np.zeros(n, dtype=bool)
-    selected[order[:k]] = True
+    """Select up to the capacity cap, but never select negative-net candidates."""
+    values = np.asarray(score, dtype=float)
+    if not 0.0 < fraction <= 1.0:
+        raise ValueError("capacity fraction must be in (0, 1]")
+    selected = np.zeros(len(values), dtype=bool)
+    cap = int(np.floor(len(values) * fraction))
+    if cap == 0:
+        return selected
+    eligible = np.flatnonzero(values > 0.0)
+    if len(eligible) == 0:
+        return selected
+    order = eligible[np.argsort(-values[eligible], kind="mergesort")]
+    selected[order[:min(cap, len(order))]] = True
     return selected
 
 
@@ -123,7 +131,9 @@ def _random_value_distribution(frame, fraction, draws, seed):
         * frame["synthetic_value_at_risk"].to_numpy(dtype=float)
         - frame["synthetic_treatment_cost"].to_numpy(dtype=float)
     )
-    return np.asarray([values[rng.choice(n, size=k, replace=False)].sum()
+    # A random full-capacity allocation may be rejected in favor of no action
+    # when its total expected net value is negative.
+    return np.asarray([max(float(values[rng.choice(n, size=k, replace=False)].sum()), 0.0)
                        for _ in range(draws)], dtype=float)
 
 
@@ -212,12 +222,26 @@ def run_benchmark(
             oracle_value = _one_split(frame, oracle_benefit, fraction)
             prediction_dir = output_dir / "predictions"
             prediction_dir.mkdir(parents=True, exist_ok=True)
+            s_score = _policy_scores(frame, s_benefit)
+            dr_score = _policy_scores(frame, dr_benefit)
+            risk_score = _policy_scores(frame, risk_benefit)
+            oracle_score = _policy_scores(frame, oracle_benefit)
             prediction_table = pd.DataFrame({
                 "customerID": list(customer_ids),
                 "s_learner_tau_hat_y1_minus_y0": s_tau_hat,
                 "s_learner_predicted_delta_p": s_benefit,
+                "s_learner_expected_net_value": s_score,
+                "s_learner_selected": _select(s_score, fraction),
                 "dr_learner_tau_hat_y1_minus_y0": dr_tau_hat,
                 "dr_learner_predicted_delta_p": dr_benefit,
+                "dr_learner_expected_net_value": dr_score,
+                "dr_learner_selected": _select(dr_score, fraction),
+                "risk_only_expected_net_value": risk_score,
+                "risk_only_selected": _select(risk_score, fraction),
+                "oracle_expected_net_value": oracle_score,
+                "oracle_selected": _select(oracle_score, fraction),
+                "synthetic_value_at_risk": frame["synthetic_value_at_risk"].to_numpy(dtype=float),
+                "synthetic_treatment_cost": frame["synthetic_treatment_cost"].to_numpy(dtype=float),
                 "true_p0": frame["true_p0"].to_numpy(dtype=float),
                 "true_p1": frame["true_p1"].to_numpy(dtype=float),
                 "true_delta_p": frame["true_delta_p"].to_numpy(dtype=float),
@@ -308,6 +332,8 @@ def run_benchmark(
         "seeds": int(seeds),
         "bootstrap_replicates_per_split": int(bootstrap_replicates),
         "random_draws_per_seed_split": int(random_draws),
+        "capacity_fraction_is_maximum_not_quota": True,
+        "negative_expected_net_value_candidates_selected": False,
         "capacity_fraction": float(fraction),
         "baseline_target": float(baseline_target),
         "economics_are_synthetic": True,

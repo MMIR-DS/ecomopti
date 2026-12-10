@@ -134,6 +134,9 @@ def test_two_seed_end_to_end_benchmark_smoke(tmp_path):
     assert predictions["customerID"].tolist() == _splits()["val"]["customerID"].tolist()
     assert "s_learner_predicted_delta_p" in predictions
     assert "dr_learner_predicted_delta_p" in predictions
+    assert "s_learner_selected" in predictions
+    assert not (predictions.loc[predictions["s_learner_selected"], "s_learner_expected_net_value"] <= 0).any()
+    assert predictions["s_learner_selected"].sum() <= int(np.floor(len(predictions) * 0.20))
 
 
 def test_validation_and_test_historical_labels_do_not_change_generated_truth(tmp_path):
@@ -153,3 +156,15 @@ def test_validation_and_test_historical_labels_do_not_change_generated_truth(tmp
 def test_assignment_rate_outside_bounded_link_is_rejected(tmp_path):
     with pytest.raises(ValueError, match="assignment_rate"):
         generate_v2_splits(_splits(), tmp_path, assignment_rate=0.65)
+
+
+def test_policy_selector_uses_maximum_capacity_and_no_action_option():
+    from ecomopti.phase3.benchmark_v2 import _select
+
+    all_negative = np.array([-4.0, -2.0, -1.0, -0.5])
+    assert _select(all_negative, 0.5).sum() == 0
+    scores = np.array([-2.0, 0.0, 0.1, 0.5, 2.0, 3.0])
+    selected = _select(scores, 0.5)
+    assert selected.sum() <= 3
+    assert (scores[selected] > 0).all()
+    assert selected.tolist() == [False, False, True, True, True, False]

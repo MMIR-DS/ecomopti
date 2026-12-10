@@ -15,7 +15,7 @@ This implementation is isolated from the historical Phase 3 artifacts. It does n
 
 ## Synthetic economic comparison
 
-`synthetic_value_at_risk = MonthlyCharges * 6 * 0.30`; treatment cost is 5 synthetic value units. These are assumptions, not real currency, observed margin, CLV, ROI, or campaign impact. Policies share the same 20% customer cap and cost assumptions.
+`synthetic_value_at_risk = MonthlyCharges * 6 * 0.30`; treatment cost is 5 synthetic value units. These are assumptions, not real currency, observed margin, CLV, ROI, or campaign impact. Policies share the same 20% maximum customer cap and cost assumptions. The cap is not a quota: policies may select fewer customers or none, and no candidate with negative expected net value may be selected. Random allocations with negative aggregate value are rejected in favor of no action.
 
 ## Validation
 
