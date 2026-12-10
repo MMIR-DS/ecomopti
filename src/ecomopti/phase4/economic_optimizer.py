@@ -179,10 +179,13 @@ def _summarize(
     value_column: str,
 ) -> dict:
     total_cost = float(selected[TREATMENT_COST].sum()) if not selected.empty else 0.0
+    objective_value = (
+        float(selected[value_column].sum()) if not selected.empty else 0.0
+    )
     predicted_net = (
         float(selected[NET_VALUE].sum())
         if not selected.empty and NET_VALUE in selected.columns
-        else (float(selected[value_column].sum()) if not selected.empty else 0.0)
+        else None
     )
     result = {
         "method": method,
@@ -194,12 +197,16 @@ def _summarize(
         "budget": float(budget),
         "budget_slack": float(budget - total_cost),
         "max_customers": max_customers,
+        "objective_column": value_column,
+        "objective_value": objective_value,
         "predicted_incremental_net_value": predicted_net,
         "value_unit": "synthetic_value_units",
         "business_interpretation": "simulation_only_not_actual_profit_or_roi",
     }
     if not selected.empty and TRUE_NET_VALUE in selected.columns:
         result["true_synthetic_net_value"] = float(selected[TRUE_NET_VALUE].sum())
+    elif value_column == TRUE_NET_VALUE:
+        result["true_synthetic_net_value"] = objective_value
     else:
         result["true_synthetic_net_value"] = None
     return result
@@ -214,7 +221,7 @@ def _ranked_feasible_selection(
     positive_net_value_only: bool,
     method: str,
 ) -> Tuple[pd.DataFrame, dict]:
-    rows = candidates.copy()
+    rows = candidates.reset_index(drop=True).copy()
     if positive_net_value_only:
         rows = rows[pd.to_numeric(rows[NET_VALUE]) > 0].copy()
     rows["_net_ratio"] = np.divide(
@@ -339,3 +346,110 @@ def ilp_optimizer(
     metrics["feasible_solution_available"] = bool(feasible)
     metrics["solver"] = "PuLP_CBC"
     return selected, metrics
+
+
+def compare_policy_benchmarks(
+    candidates: pd.DataFrame,
+    budget: float,
+    max_customers: Optional[int] = None,
+    random_draws: int = 1000,
+    seed: int = 2026,
+    time_limit_seconds: int = 60,
+) -> dict:
+    """Compare risk-priority, random-feasible, and oracle policies.
+
+    The oracle uses true simulator effects and is an evaluation-only upper
+    bound. No uplift model is automatically connected: the Stage C v2
+    central-economics policy gate was NO-GO, and Stage C v4 does not yet
+    provide a validated customer-ID-keyed Phase 4 prediction artifact.
+    """
+    _validate_problem(candidates, budget, max_customers, NET_VALUE)
+    if TRUE_NET_VALUE not in candidates.columns:
+        raise EconomicOptimizationError(
+            "true_absolute_churn_reduction is required for simulator policy evaluation"
+        )
+    if isinstance(random_draws, bool) or int(random_draws) != random_draws or random_draws <= 0:
+        raise EconomicOptimizationError("random_draws must be a positive integer")
+    if isinstance(seed, bool) or int(seed) != seed:
+        raise EconomicOptimizationError("seed must be an integer")
+
+    risk_selected, risk_metrics = risk_priority_optimizer(
+        candidates, budget, max_customers
+    )
+    oracle_selected, oracle_metrics = ilp_optimizer(
+        candidates,
+        budget,
+        max_customers,
+        time_limit_seconds=time_limit_seconds,
+        value_column=TRUE_NET_VALUE,
+    )
+
+    frame = candidates.reset_index(drop=True)
+    rng = np.random.default_rng(int(seed))
+    random_values = np.zeros(int(random_draws), dtype=float)
+    random_costs = np.zeros(int(random_draws), dtype=float)
+    random_counts = np.zeros(int(random_draws), dtype=int)
+
+    costs = frame[TREATMENT_COST].to_numpy(dtype=float)
+    values = frame[TRUE_NET_VALUE].to_numpy(dtype=float)
+    for draw in range(int(random_draws)):
+        order = rng.permutation(len(frame))
+        spent = 0.0
+        count = 0
+        value = 0.0
+        for position in order:
+            if max_customers is not None and count >= int(max_customers):
+                break
+            cost = float(costs[position])
+            if spent + cost <= float(budget) + 1e-9:
+                spent += cost
+                count += 1
+                value += float(values[position])
+        random_costs[draw] = spent
+        random_counts[draw] = count
+        random_values[draw] = value
+
+    risk_true_value = (
+        float(risk_selected[TRUE_NET_VALUE].sum()) if not risk_selected.empty else 0.0
+    )
+    oracle_true_value = (
+        float(oracle_selected[TRUE_NET_VALUE].sum()) if not oracle_selected.empty else 0.0
+    )
+    random_interval = np.quantile(random_values, [0.025, 0.975])
+
+    return {
+        "protocol": {
+            "budget": float(budget),
+            "max_customers": max_customers,
+            "random_draws": int(random_draws),
+            "random_seed": int(seed),
+            "value_unit": "synthetic_value_units",
+            "locked_truth_used_for_selection": False,
+            "uplift_policy_status": "disconnected_pending_validated_prediction_artifact",
+        },
+        "risk_priority": {
+            "selected_count": int(len(risk_selected)),
+            "total_cost": float(risk_selected[TREATMENT_COST].sum()) if not risk_selected.empty else 0.0,
+            "true_synthetic_net_value": risk_true_value,
+            "selection_method": risk_metrics["method"],
+        },
+        "random_feasible": {
+            "mean_true_synthetic_net_value": float(random_values.mean()),
+            "median_true_synthetic_net_value": float(np.median(random_values)),
+            "distribution_interval_95_percentile": [
+                float(random_interval[0]), float(random_interval[1])
+            ],
+            "min_true_synthetic_net_value": float(random_values.min()),
+            "max_true_synthetic_net_value": float(random_values.max()),
+            "mean_selected_count": float(random_counts.mean()),
+            "mean_total_cost": float(random_costs.mean()),
+        },
+        "oracle": {
+            "selected_count": int(len(oracle_selected)),
+            "total_cost": float(oracle_selected[TREATMENT_COST].sum()) if not oracle_selected.empty else 0.0,
+            "true_synthetic_net_value": oracle_true_value,
+            "solver_status": oracle_metrics["solver_status"],
+            "optimality_proven": oracle_metrics["optimality_proven"],
+            "is_proven_upper_bound": oracle_metrics["optimality_proven"],
+        },
+    }
