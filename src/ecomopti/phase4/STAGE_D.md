@@ -80,6 +80,7 @@ from ecomopti.phase4.economic_optimizer import (
     greedy_optimizer,
     ilp_optimizer,
     risk_priority_optimizer,
+    compare_policy_benchmarks,
 )
 
 candidates = build_economic_candidates(
@@ -97,6 +98,26 @@ selected, metrics = ilp_optimizer(
 
 Install src/ecomopti/phase4/requirements.txt to use the PuLP/CBC ILP
 solver. The greedy and risk-priority functions do not require PuLP.
+
+For a simulator fixture containing true_absolute_churn_reduction, compare
+risk-priority, 1,000+ repeated random feasible allocations, and the oracle:
+
+~~~python
+benchmark = compare_policy_benchmarks(
+    candidates,
+    budget=2500.0,
+    max_customers=500,
+    random_draws=1000,
+    seed=2026,
+)
+~~~
+
+The oracle uses simulator truth only for evaluation and is labelled a proven
+upper bound only when CBC reports optimality. The random interval is the
+2.5th–97.5th percentile of the simulated random-allocation distribution, not
+a confidence interval for a population parameter. The risk-only comparator
+uses baseline risk exposure per treatment cost; ties are resolved without
+using treatment-response estimates.
 
 ## Current integration boundary
 
@@ -122,7 +143,8 @@ PYTHONPATH=src python -m pytest -q tests/test_phase4_economic_optimizer.py
 ~~~
 
 The tests cover the economic formula, sign preservation, truth isolation,
-input validation, customer caps, budgets, risk-only independence, no-action,
+input validation, customer caps, budgets, risk-only independence including tie
+handling, no-action, reproducible random allocation, oracle upper-bound logic,
 and exact ILP agreement with exhaustive enumeration on a small instance.
 
 This is not production approval. API authentication, job lifecycle,
