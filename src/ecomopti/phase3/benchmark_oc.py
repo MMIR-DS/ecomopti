@@ -139,8 +139,9 @@ def _family_effects(base: dict[str, pd.DataFrame], family: str, target_mean: flo
                              target_mean - heterogeneity)
         elif family == "reference_v2":
             shape = frame["true_delta_p"].to_numpy(dtype=float)
-            reference_mean = float(train["true_delta_p"].mean())
-            delta = np.zeros(n, dtype=float) if abs(target_mean) < 1e-12 or abs(reference_mean) < 1e-8 else shape * (target_mean / reference_mean)
+            reference_train = train["true_delta_p"].to_numpy(dtype=float)
+            shape_mean, shape_scale = float(reference_train.mean()), max(float(reference_train.std()), 1e-8)
+            delta = target_mean + heterogeneity * ((shape - shape_mean) / shape_scale)
         elif family == "reference_v4":
             params_v4 = v4_params
             charges_split = frame["MonthlyCharges"].to_numpy(dtype=float)
@@ -154,8 +155,15 @@ def _family_effects(base: dict[str, pd.DataFrame], family: str, target_mean: flo
             shape = params_v4.amplitude * np.tanh(response_score_v4 - params_v4.threshold)
             if split_name == "train":
                 ref_v4_train_mean = float(shape.mean())
-            scale = float(ref_v4_train_mean or 0.0)
-            delta = np.zeros(n, dtype=float) if abs(target_mean) < 1e-12 or abs(scale) < 1e-8 else shape * (target_mean / scale)
+            train_shape = params_v4.amplitude * np.tanh(
+                params_v4.coefficients[0] * (tenure - params_v4.tenure_mean) / params_v4.tenure_scale
+                + params_v4.coefficients[1] * (charges - params_v4.charge_mean) / params_v4.charge_scale
+                + params_v4.coefficients[2] * monthly - params_v4.threshold
+            )
+            # Center/scale the reference response shape on training only, then
+            # shift it to the pilot's target mean effect level.
+            train_shape_sd = max(float(train_shape.std()), 1e-8)
+            delta = target_mean + heterogeneity * ((shape - float(ref_v4_train_mean or 0.0)) / train_shape_sd)
         else:
             raise AssertionError(family)
         if not np.isfinite(delta).all():
