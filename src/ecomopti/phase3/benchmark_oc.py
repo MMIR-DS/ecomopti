@@ -244,7 +244,8 @@ def _select_positive(score: np.ndarray, fraction: float):
     return selected
 
 
-def _dr_value(frame: pd.DataFrame, mu0: np.ndarray, mu1: np.ndarray, selected: np.ndarray):
+def _dr_net_contributions(frame: pd.DataFrame, mu0: np.ndarray, mu1: np.ndarray):
+    """AIPW incremental-net-benefit contributions; propensity is known by design."""
     a = frame["A"].to_numpy(dtype=float)
     y = frame["Y"].to_numpy(dtype=float)
     e = frame["true_propensity"].to_numpy(dtype=float)
@@ -257,7 +258,19 @@ def _dr_value(frame: pd.DataFrame, mu0: np.ndarray, mu1: np.ndarray, selected: n
     )
     value = frame["synthetic_value_at_risk"].to_numpy(dtype=float)
     cost = frame["synthetic_treatment_cost"].to_numpy(dtype=float)
-    return float(np.where(selected, benefit_dr * value - cost, 0.0).sum())
+    return benefit_dr * value - cost
+
+
+def _selected_effect_shares(true_delta: np.ndarray, selected: np.ndarray):
+    """Separate strictly adverse effects from zero/no-benefit selections."""
+    if not selected.any():
+        return {"adverse_share": 0.0, "nonbenefit_share": 0.0, "zero_effect_share": 0.0}
+    chosen = np.asarray(true_delta, dtype=float)[selected]
+    return {
+        "adverse_share": float(np.mean(chosen < -1e-12)),
+        "nonbenefit_share": float(np.mean(chosen <= 1e-12)),
+        "zero_effect_share": float(np.mean(np.abs(chosen) <= 1e-12)),
+    }
 
 
 def _evaluate_context(generated: dict[str, pd.DataFrame], train_fraction: float,
@@ -272,31 +285,62 @@ def _evaluate_context(generated: dict[str, pd.DataFrame], train_fraction: float,
         raise ValueError("no model features remain")
     models = {kind: _fit_model(train, features, training_seed + i, kind)
               for i, kind in enumerate(MODEL_KINDS)}
-    val_predictions = {kind: _predict_benefit(models[kind], val, features, kind)
-                       for kind in MODEL_KINDS}
-    val_dr = {}
-    for kind, benefit in val_predictions.items():
-        value = val["synthetic_value_at_risk"].to_numpy(dtype=float)
-        cost = val["synthetic_treatment_cost"].to_numpy(dtype=float)
-        selected = _select_positive(benefit * value - cost, capacity_fraction)
-        mu0 = np.clip(models[kind].predict(np.column_stack([
-            val[features].to_numpy(dtype=float), np.zeros(len(val))
-        ])), 0, 1) if kind == "hgb_s" else None
-        if kind == "interaction_logistic":
-            x_val = val[features].to_numpy(dtype=float)
-            mu0 = models[kind].predict_proba(np.column_stack([x_val, np.zeros(len(val)), np.zeros_like(x_val)]))[:, 1]
-            mu1 = models[kind].predict_proba(np.column_stack([x_val, np.ones(len(val)), x_val]))[:, 1]
+
+    val_dr, val_dr_se, val_dr_lcb = {}, {}, {}
+    for kind in MODEL_KINDS:
+        x_val = val[features].to_numpy(dtype=float)
+        if kind == "hgb_s":
+            mu0 = np.clip(models[kind].predict(np.column_stack([x_val, np.zeros(len(val))])), 0, 1)
+            mu1 = np.clip(models[kind].predict(np.column_stack([x_val, np.ones(len(val))])), 0, 1)
         else:
-            x_val = val[features].to_numpy(dtype=float)
-            mu1 = models[kind].predict(np.column_stack([x_val, np.ones(len(val))]))
-        val_dr[kind] = _dr_value(val, np.asarray(mu0), np.asarray(mu1), selected)
-    selected_kind = max(val_dr, key=val_dr.get)
+            mu0 = models[kind].predict_proba(
+                np.column_stack([x_val, np.zeros(len(val)), np.zeros_like(x_val)])
+            )[:, 1]
+            mu1 = models[kind].predict_proba(
+                np.column_stack([x_val, np.ones(len(val)), x_val])
+            )[:, 1]
+        benefit = mu0 - mu1
+        score = benefit * val["synthetic_value_at_risk"].to_numpy(dtype=float) - val["synthetic_treatment_cost"].to_numpy(dtype=float)
+        candidate_policy = _select_positive(score, capacity_fraction)
+        contributions = _dr_net_contributions(val, mu0, mu1)
+        influence = np.where(candidate_policy, contributions, 0.0)
+        val_dr[kind] = float(influence.sum())
+        val_dr_se[kind] = (
+            float(np.std(influence, ddof=1) * np.sqrt(len(influence)))
+            if len(influence) > 1 else 0.0
+        )
+        val_dr_lcb[kind] = float(val_dr[kind] - 1.96 * val_dr_se[kind])
+
+    selected_kind = max(MODEL_KINDS, key=lambda kind: val_dr[kind])
     selected_model = selected_kind if val_dr[selected_kind] > 0.0 else "no_action"
+    selected_kind_lcb = max(MODEL_KINDS, key=lambda kind: val_dr_lcb[kind])
+    selected_model_lcb = (
+        selected_kind_lcb if val_dr_lcb[selected_kind_lcb] > 0.0 else "no_action"
+    )
+
     diagnostic_kind = selected_kind
     test_benefit = _predict_benefit(models[diagnostic_kind], test, features, diagnostic_kind)
-    test_score = test_benefit * test["synthetic_value_at_risk"].to_numpy(dtype=float) - test["synthetic_treatment_cost"].to_numpy(dtype=float)
-    uplift_selected = (_select_positive(test_score, capacity_fraction)
-                       if selected_model != "no_action" else np.zeros(len(test), dtype=bool))
+    test_score = (
+        test_benefit * test["synthetic_value_at_risk"].to_numpy(dtype=float)
+        - test["synthetic_treatment_cost"].to_numpy(dtype=float)
+    )
+    uplift_selected = (
+        _select_positive(test_score, capacity_fraction)
+        if selected_model != "no_action" else np.zeros(len(test), dtype=bool)
+    )
+
+    diagnostic_kind_lcb = selected_kind_lcb
+    test_benefit_lcb = _predict_benefit(
+        models[diagnostic_kind_lcb], test, features, diagnostic_kind_lcb
+    )
+    test_score_lcb = (
+        test_benefit_lcb * test["synthetic_value_at_risk"].to_numpy(dtype=float)
+        - test["synthetic_treatment_cost"].to_numpy(dtype=float)
+    )
+    uplift_selected_lcb = (
+        _select_positive(test_score_lcb, capacity_fraction)
+        if selected_model_lcb != "no_action" else np.zeros(len(test), dtype=bool)
+    )
 
     controls = train.loc[train["A"] == 0]
     if controls["Y"].nunique() != 2:
@@ -315,24 +359,56 @@ def _evaluate_context(generated: dict[str, pd.DataFrame], train_fraction: float,
     oracle_selected = _select_positive(truth, capacity_fraction)
     random_value = (cap / len(test)) * float(truth.sum()) if len(test) else 0.0
     uplift_value = float(truth[uplift_selected].sum())
+    uplift_value_lcb = float(truth[uplift_selected_lcb].sum())
     risk_value = float(truth[risk_selected].sum())
     oracle_value = float(truth[oracle_selected].sum())
     true_delta = test["true_delta_p"].to_numpy(dtype=float)
     cate_bias = float(np.mean(test_benefit - true_delta))
     cate_rmse = float(np.sqrt(np.mean((test_benefit - true_delta) ** 2)))
+    baseline_shares = _selected_effect_shares(true_delta, uplift_selected)
+    lcb_shares = _selected_effect_shares(true_delta, uplift_selected_lcb)
+    selected_validation_value = (
+        val_dr[selected_kind] if selected_model != "no_action" else 0.0
+    )
+    best_candidate = max(val_dr.values())
+    best_candidate_lcb = max(val_dr_lcb.values())
+    second_candidate = min(val_dr.values())
     return {
         "training_fraction": float(train_fraction), "training_n": int(n_train),
-        "selected_model": selected_model, "validation_dr_value_per_1000": float(val_dr[selected_kind] / len(val) * 1000),
+        "selected_model": selected_model, "selected_model_lcb": selected_model_lcb,
         "intervention_selected": bool(selected_model != "no_action"),
+        "intervention_selected_lcb": bool(selected_model_lcb != "no_action"),
+        "validation_dr_value_per_1000": float(selected_validation_value / len(val) * 1000),
+        "validation_best_candidate_dr_per_1000": float(best_candidate / len(val) * 1000),
+        "validation_best_candidate_lcb_per_1000": float(best_candidate_lcb / len(val) * 1000),
+        "validation_best_candidate_se_per_1000": float(
+            val_dr_se[selected_kind] / len(val) * 1000
+        ),
+        "validation_hgb_dr_per_1000": float(val_dr["hgb_s"] / len(val) * 1000),
+        "validation_interaction_logistic_dr_per_1000": float(
+            val_dr["interaction_logistic"] / len(val) * 1000
+        ),
+        "validation_candidate_gap_per_1000": float(
+            (best_candidate - second_candidate) / len(val) * 1000
+        ),
         "test_policy_value_per_1000": float(uplift_value / len(test) * 1000),
+        "test_policy_value_lcb_per_1000": float(uplift_value_lcb / len(test) * 1000),
         "test_risk_value_per_1000": float(risk_value / len(test) * 1000),
         "test_random_value_per_1000": float(random_value / len(test) * 1000),
         "test_oracle_value_per_1000": float(oracle_value / len(test) * 1000),
         "test_advantage_vs_risk_per_1000": float((uplift_value - risk_value) / len(test) * 1000),
         "test_regret_per_1000": float((oracle_value - uplift_value) / len(test) * 1000),
+        "test_regret_lcb_per_1000": float((oracle_value - uplift_value_lcb) / len(test) * 1000),
         "test_selected_n": int(uplift_selected.sum()),
         "test_selected_fraction": float(uplift_selected.mean()),
-        "test_selected_harm_share": float(np.mean(true_delta[uplift_selected] <= 0.0)) if uplift_selected.any() else 0.0,
+        "test_selected_n_lcb": int(uplift_selected_lcb.sum()),
+        "test_selected_fraction_lcb": float(uplift_selected_lcb.mean()),
+        "test_selected_adverse_share": baseline_shares["adverse_share"],
+        "test_selected_nonbenefit_share": baseline_shares["nonbenefit_share"],
+        "test_selected_zero_effect_share": baseline_shares["zero_effect_share"],
+        "test_selected_adverse_share_lcb": lcb_shares["adverse_share"],
+        "test_selected_nonbenefit_share_lcb": lcb_shares["nonbenefit_share"],
+        "test_selected_zero_effect_share_lcb": lcb_shares["zero_effect_share"],
         "test_true_mean_effect_pp": float(true_delta.mean() * 100),
         "test_cate_bias_pp": float(cate_bias * 100),
         "test_cate_rmse_pp": float(cate_rmse * 100),
@@ -390,6 +466,9 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
                             "assignment_mode": "covariate_dependent_bernoulli_v2",
                             "economic_scenario": "synthetic_low_cost_sensitivity_only",
                             "response_parameters_json": json.dumps(params, sort_keys=True),
+                            "validation_test_optimism_gap_per_1000": (
+                                result["validation_dr_value_per_1000"] - result["test_policy_value_per_1000"]
+                            ),
                             **result,
                         })
                 except Exception as exc:
@@ -407,30 +486,49 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
         summary = metrics.groupby(group_cols, dropna=False).agg(
             n_contexts=("context_id", "nunique"),
             intervention_rate=("intervention_selected", "mean"),
+            intervention_rate_lcb=("intervention_selected_lcb", "mean"),
             mean_policy_value_per_1000=("test_policy_value_per_1000", "mean"),
             sd_policy_value_per_1000=("test_policy_value_per_1000", "std"),
+            mean_policy_value_lcb_per_1000=("test_policy_value_lcb_per_1000", "mean"),
+            sd_policy_value_lcb_per_1000=("test_policy_value_lcb_per_1000", "std"),
             mean_advantage_vs_risk_per_1000=("test_advantage_vs_risk_per_1000", "mean"),
             sd_advantage_vs_risk_per_1000=("test_advantage_vs_risk_per_1000", "std"),
             mean_regret_per_1000=("test_regret_per_1000", "mean"),
             sd_regret_per_1000=("test_regret_per_1000", "std"),
+            mean_regret_lcb_per_1000=("test_regret_lcb_per_1000", "mean"),
+            sd_regret_lcb_per_1000=("test_regret_lcb_per_1000", "std"),
             mean_cate_bias_pp=("test_cate_bias_pp", "mean"),
             sd_cate_bias_pp=("test_cate_bias_pp", "std"),
             mean_cate_rmse_pp=("test_cate_rmse_pp", "mean"),
             sd_cate_rmse_pp=("test_cate_rmse_pp", "std"),
-            mean_harm_share=("test_selected_harm_share", "mean"),
-            sd_harm_share=("test_selected_harm_share", "std"),
+            mean_adverse_share=("test_selected_adverse_share", "mean"),
+            sd_adverse_share=("test_selected_adverse_share", "std"),
+            mean_nonbenefit_share=("test_selected_nonbenefit_share", "mean"),
+            sd_nonbenefit_share=("test_selected_nonbenefit_share", "std"),
+            mean_zero_effect_share=("test_selected_zero_effect_share", "mean"),
+            sd_zero_effect_share=("test_selected_zero_effect_share", "std"),
+            mean_validation_dr_value_per_1000=("validation_dr_value_per_1000", "mean"),
+            mean_validation_best_candidate_dr_per_1000=("validation_best_candidate_dr_per_1000", "mean"),
+            mean_validation_best_candidate_lcb_per_1000=("validation_best_candidate_lcb_per_1000", "mean"),
         ).reset_index()
         n = summary["n_contexts"].clip(lower=1)
         summary["mcse_intervention_rate"] = np.sqrt(
             summary["intervention_rate"] * (1.0 - summary["intervention_rate"]) / n
         )
+        summary["mcse_intervention_rate_lcb"] = np.sqrt(
+            summary["intervention_rate_lcb"] * (1.0 - summary["intervention_rate_lcb"]) / n
+        )
         for mean_col, sd_col in (
             ("mean_policy_value_per_1000", "sd_policy_value_per_1000"),
+            ("mean_policy_value_lcb_per_1000", "sd_policy_value_lcb_per_1000"),
             ("mean_advantage_vs_risk_per_1000", "sd_advantage_vs_risk_per_1000"),
             ("mean_regret_per_1000", "sd_regret_per_1000"),
+            ("mean_regret_lcb_per_1000", "sd_regret_lcb_per_1000"),
             ("mean_cate_bias_pp", "sd_cate_bias_pp"),
             ("mean_cate_rmse_pp", "sd_cate_rmse_pp"),
-            ("mean_harm_share", "sd_harm_share"),
+            ("mean_adverse_share", "sd_adverse_share"),
+            ("mean_nonbenefit_share", "sd_nonbenefit_share"),
+            ("mean_zero_effect_share", "sd_zero_effect_share"),
         ):
             summary[f"mcse_{mean_col}"] = summary[sd_col] / np.sqrt(n)
         summary.to_csv(out / "pilot_summary.csv", index=False)
