@@ -378,6 +378,8 @@ def run_benchmark(
             delta = subset["policy_delta_vs_risk"].tolist()
             summary[split][model_name] = {
                 "policy_delta_vs_risk": _mean_ci(delta),
+                "true_policy_net_value": _mean_ci(subset["policy_value"].tolist()),
+                "oracle_net_value": _mean_ci(subset["oracle_value"].tolist()),
                 "mean_cate_rmse": float(subset["cate_rmse"].mean()),
                 "mean_cate_mae": float(subset["cate_mae"].mean()),
                 "mean_cate_bias": float(subset["cate_bias"].mean()),
@@ -401,12 +403,24 @@ def run_benchmark(
         summary["customer_bootstrap_s_learner"][split]["ci95_lower"] > 0.0
         for split in ("val", "test")
     )
+    absolute_net_gate = all(
+        summary[split]["s_learner"]["true_policy_net_value"]["ci95_lower"] > 0.0
+        for split in ("val", "test")
+    )
     summary["decision"] = {
         "primary_30_seed_policy_gate": "GO" if primary else "NO-GO",
         "customer_bootstrap_gate": "GO" if bootstrap_gate else "NO-GO / NOT RUN",
+        "customer_bootstrap_comparison": "uplift minus risk-only",
         "customer_bootstrap_interval": "95% percentile interval with model refitting",
-        "uplift_decision_use": "GO" if primary and bootstrap_gate else "NO-GO",
-        "rule": "lower 95% CI for uplift-minus-risk-only expected net value must exceed zero on validation and locked test",
+        "absolute_net_value_gate": "GO" if absolute_net_gate else "NO-GO",
+        "no_action_baseline_value": 0.0,
+        "uplift_decision_use": "GO" if primary and bootstrap_gate and absolute_net_gate else "NO-GO",
+        "decision_reason": (
+            "All relative and absolute net-value gates pass."
+            if primary and bootstrap_gate and absolute_net_gate
+            else "Relative superiority to risk-only is insufficient; the uplift policy must also have a positive lower 95% CI versus no action on validation and locked test."
+        ),
+        "rule": "lower 95% CI for uplift-minus-risk-only and lower 95% CI for absolute uplift-policy expected net value must both exceed zero on validation and locked test",
         "seeds": int(seeds),
         "bootstrap_replicates_per_split": int(bootstrap_replicates),
         "random_draws_per_seed_split": int(random_draws),

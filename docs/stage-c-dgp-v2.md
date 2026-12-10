@@ -24,6 +24,6 @@ Run:
 python -m ecomopti.phase3.benchmark_v2 --seeds 30 --bootstrap-replicates 500 --random-draws 1000
 ```
 
-The primary 30-seed paired policy gate requires the lower 95% Student-t confidence bound of S-Learner minus risk-only expected net value to exceed zero on both validation and locked test. A 500-replicate split-stratified customer bootstrap with model refitting and a 95% percentile interval is a second required gate. DR-Learner is a challenger; no fixed ensemble is promoted. The test split is not used for model or hyperparameter selection.
+The primary 30-seed paired policy gate requires the lower 95% Student-t confidence bound of S-Learner minus risk-only expected net value to exceed zero on both validation and locked test. A separate absolute-economics gate also requires the lower 95% confidence bound of the uplift policy's true expected net value to exceed the no-action baseline (zero) on both splits; relative superiority to a loss-making risk-only policy is not sufficient. A 500-replicate split-stratified customer bootstrap with model refitting and a 95% percentile interval is a second required gate. DR-Learner is a challenger; no fixed ensemble is promoted. The test split is not used for model or hyperparameter selection.
 
 A passing synthetic benchmark is not evidence of real campaign efficacy or production readiness.

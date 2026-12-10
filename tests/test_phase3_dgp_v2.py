@@ -127,6 +127,8 @@ def test_two_seed_end_to_end_benchmark_smoke(tmp_path):
     assert np.isfinite(metrics["cate_rmse"]).all()
     assert np.isfinite(metrics["policy_delta_vs_risk"]).all()
     assert summary["decision"]["seeds"] == 2
+    assert summary["decision"]["absolute_net_value_gate"] in {"GO", "NO-GO"}
+    assert "true_policy_net_value" in summary["val"]["s_learner"]
     assert summary["decision"]["customer_bootstrap_gate"] == "NO-GO / NOT RUN"
     prediction_path = tmp_path / "benchmark" / "predictions" / "seed_10000_val.csv"
     predictions = pd.read_csv(prediction_path)
