@@ -67,7 +67,7 @@ def test_all_families_generate_finite_valid_potential_outcomes(base, family):
 
 
 def test_null_family_has_exact_zero_conditional_effect(base):
-    effects, _ = _family_effects(base, "null", 0.005, 1)
+    effects, _ = _family_effects(base, "null_effect", 0.005, 1)
     for values in effects.values():
         assert np.array_equal(values, np.zeros_like(values))
 
@@ -103,7 +103,7 @@ def test_positive_policy_respects_capacity_and_never_selects_nonpositive():
     assert not _select_positive(np.array([-1.0, 0.0]), 0.5).any()
 
 
-def test_effect_grid_contains_null_practical_candidates_and_adverse_case():
+def test_effect_grid_contains_null_practical_candidates_and_adverse_case():\n    assert "null_effect" in FAMILIES
     assert 0.0 in EFFECT_LEVELS
     assert any(x < 0 for x in EFFECT_LEVELS)
     assert any(x > 0 for x in EFFECT_LEVELS)
