@@ -208,3 +208,11 @@ def test_risk_priority_tie_break_does_not_consult_uplift_estimates():
     selected_b, _ = risk_priority_optimizer(second, budget=2.0, max_customers=1)
     assert selected_a[CUSTOMER_ID].tolist() == ["C1"]
     assert selected_b[CUSTOMER_ID].tolist() == ["C1"]
+
+
+def test_greedy_selection_preserves_customer_alignment_with_nondefault_index():
+    candidates = build_economic_candidates(_customers(), margin_rate=0.3)
+    candidates.index = [101, 205, 309, 413]
+    selected, _ = greedy_optimizer(candidates, budget=9.0, max_customers=2)
+    assert set(selected[CUSTOMER_ID]).issubset(set(candidates[CUSTOMER_ID]))
+    assert selected[CUSTOMER_ID].is_unique
