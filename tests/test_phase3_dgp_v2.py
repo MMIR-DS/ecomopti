@@ -127,3 +127,28 @@ def test_two_seed_end_to_end_benchmark_smoke(tmp_path):
     assert np.isfinite(metrics["policy_delta_vs_risk"]).all()
     assert summary["decision"]["seeds"] == 2
     assert summary["decision"]["customer_bootstrap_gate"] == "NO-GO / NOT RUN"
+    prediction_path = tmp_path / "benchmark" / "predictions" / "seed_10000_val.csv"
+    predictions = pd.read_csv(prediction_path)
+    assert predictions["customerID"].is_unique
+    assert predictions["customerID"].tolist() == _splits()["val"]["customerID"].tolist()
+    assert "s_learner_predicted_delta_p" in predictions
+    assert "dr_learner_predicted_delta_p" in predictions
+
+
+def test_validation_and_test_historical_labels_do_not_change_generated_truth(tmp_path):
+    original = _splits()
+    changed = _splits()
+    changed["val"]["E"] = 1 - changed["val"]["E"]
+    changed["test"]["E"] = 1 - changed["test"]["E"]
+    first = generate_v2_splits(original, tmp_path / "original", seed=77)
+    second = generate_v2_splits(changed, tmp_path / "changed", seed=77)
+    for split in ("val", "test"):
+        for column in ("true_p0", "true_p1", "true_delta_p", "true_propensity"):
+            np.testing.assert_array_equal(
+                first["splits"][split][column], second["splits"][split][column]
+            )
+
+
+def test_assignment_rate_outside_bounded_link_is_rejected(tmp_path):
+    with pytest.raises(ValueError, match="assignment_rate"):
+        generate_v2_splits(_splits(), tmp_path, assignment_rate=0.65)
