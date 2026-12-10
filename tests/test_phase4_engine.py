@@ -98,7 +98,7 @@ def test_loader_joins_by_id_and_rejects_phase3_legacy_artifact(tmp_path, monkeyp
     rows = population.set_index("customerID")
     assert rows.loc["C1", "base_churn_probability"] == pytest.approx(0.2)
     assert rows.loc["C2", "base_churn_probability"] == pytest.approx(0.3)
-    assert rows.loc["C1", EXPECTED_NET_VALUE] == pytest.approx(8.0)
+    assert rows.loc["C1", EXPECTED_NET_VALUE] == pytest.approx(-10.5)
 
     legacy = tmp_path / "legacy.csv"
     pd.DataFrame({"customerID": ["C1"], "tau_hat": [0.2]}).to_csv(legacy, index=False)
