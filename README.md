@@ -1,7 +1,6 @@
-```markdown
 # 🚀 EcomOpti: Telco Churn & CLV Optimization Platform
 
-**A 6-phase production ML pipeline for customer retention campaign optimization with interactive decision dashboard.**
+**A six-phase ML research and prototype platform for churn analysis, CLV estimation, and retention-campaign workflow exploration. Decision-grade uplift-policy use is not validated; see the Phase 3 research status below.**
 
 ---
 
@@ -24,10 +23,30 @@ EcomOpti is an end-to-end machine learning platform that predicts customer churn
 **Key Capabilities:**
 - **Phase 1**: Data preprocessing with leakage prevention & stratified splitting
 - **Phase 2**: Survival analysis (Cox/RSF) + CLV modeling
-- **Phase 3**: Causal uplift modeling (S-Learner + DR-Learner + Ensemble)
+- **Phase 3**: Experimental causal-uplift research; the evaluated S-Learner/LCB decision policy is currently NO-GO for decision-grade use
 - **Phase 4**: Budget-constrained knapsack optimization (Greedy + ILP)
 - **Phase 5**: FastAPI microservice for pipeline orchestration
 - **Phase 6**: Interactive Dash dashboard with click-to-filter, scenario analysis & CRM exports
+
+
+## ⚠️ Phase 3 Research Status — NO-GO for the Current Policy
+
+**Research status: closed for the current design.** The tested S-Learner / lower-confidence-bound (LCB) policy-selection procedure did not establish reliable superiority over the deployable risk-priority baseline. It must not be presented or used as a validated treatment-targeting policy.
+
+This is a scoped result for the tested estimator, policy rule, data-generating processes, estimands, and comparator. It is **not** a rejection of uplift modeling in general and does not invalidate the entire EcomOpti platform. A redesigned method would require a new, pre-specified protocol and independent confirmation before decision-grade use.
+
+### Evidence supporting the decision
+
+- **Expanded OC pilot v0.3:** 30 bootstrap-resampled Telco contexts, 9 response families, and 7,110 successful context/family/effect/training-fraction records; zero runtime failures. Under the exact null, point selection occurred in 19/30, 21/30, and 22/30 contexts at 50%, 75%, and 100% training fractions. LCB selection was lower (3/30, 1/30, and 2/30), but selected actions in the reported exact-null cases still had negative locked-test value. The LCB policy did not reliably outperform risk priority across tested response families.
+- **Nested cross-fit sensitivity v0.1:** 30 simulation contexts × 4 scenarios, with all 7,043 Telco customers represented in each context and zero runtime failures. At +2 percentage points, no context beat risk priority in either constant or heterogeneous scenarios. At +3 points, only 3/30 contexts beat risk priority; mean policy advantage was −523 synthetic units per 1,000 customers, with substantial regret.
+- **Interpretation limits:** These are exploratory semi-synthetic experiments conditional on the declared Telco covariate population and specified mechanisms. They do not establish formal confirmatory false-positive rate, power, external-population generalization, or real campaign effectiveness. Synthetic units are not observed revenue, margin, profit, CLV, or ROI.
+
+### Reproducibility references
+
+- OC pilot v0.3: [GitHub Actions run](https://github.com/MMIR-DS/ecomopti/actions/runs/48626065238); artifact ID `16450436714`; SHA-256 `f42fb673a4c1ef0660f9a512132aa1e3b7eefeb94d772d3bee401adecfe6c4af`.
+- Nested cross-fit sensitivity v0.1: [GitHub Actions run](https://github.com/MMIR-DS/ecomopti/actions/runs/48633689444); artifact ID `16451331383`; SHA-256 `64cc8abad452b35f6c5144b4da40610012e6f271cc7a48b6d660239ba531b9af`.
+
+The experimental Phase 3 build command and outputs documented below are retained for reproducibility and software exploration; their existence does not override this NO-GO decision.
 
 ---
 
@@ -123,11 +142,11 @@ python -m src.ecomopti.phase2.build
 ```
 **Output**: Cox/RSF models, CLV predictions, `models/phase2/*`
 
-### **Phase 3: Uplift Modeling**
+### **Phase 3: Uplift Research — Current Policy NO-GO**
 ```bash
 python -m src.ecomopti.phase3.build --model ensemble
 ```
-**Output**: `models/phase3/ensemble_pred_*.npy`
+**Output**: `models/phase3/ensemble_pred_*.npy` (experimental predictions only; not a validated treatment policy). See [Phase 3 Research Status](#-phase-3-research-status--no-go-for-the-current-policy).
 
 ### **Phase 4: Optimization**
 ```bash
@@ -288,4 +307,3 @@ Built with:
 For issues, see [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) or open a GitHub issue.
 
 **Happy optimizing! 🎯**
-```
