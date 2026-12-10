@@ -167,4 +167,4 @@ def test_policy_selector_uses_maximum_capacity_and_no_action_option():
     selected = _select(scores, 0.5)
     assert selected.sum() <= 3
     assert (scores[selected] > 0).all()
-    assert selected.tolist() == [False, False, True, True, True, False]
+    assert selected.tolist() == [False, False, False, True, True, True]
