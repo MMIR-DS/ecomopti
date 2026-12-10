@@ -139,6 +139,9 @@ def test_full_phase4_run_writes_selection_and_report(tmp_path, monkeypatch):
     assert report["status"] == "ENGINEERING_SIMULATION_COMPLETE"
     assert report["decision_grade"] is False
     assert report["phase3_policy_status"] == "NO_GO"
+    assert report["source_commit"] == "abc123"
+    assert report["oracle_upper_bound"]["method"] == "oracle_upper_bound"
+    assert report["oracle_upper_bound"]["optimality_proven"] is True
     assert (tmp_path / "data" / "selected_val_oracle_upper_bound.csv").is_file()
     assert (tmp_path / "reports" / "economic_optimization_val.json").is_file()
 
