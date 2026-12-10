@@ -1,297 +1,160 @@
-# 🚀 EcomOpti: Telco Churn & CLV Optimization Platform
+# EcomOpti — Churn, Survival CLV Proxy, and Synthetic Economic Simulation
 
-**A six-phase ML research and prototype platform for churn analysis, CLV estimation, and retention-campaign workflow exploration. Decision-grade uplift-policy use is not validated; see the Phase 3 research status below.**
+EcomOpti is a research and engineering prototype built around the public Telco churn dataset. It contains six software phases, but it is **not a validated campaign decision-support system**.
 
----
+## Current phase status
 
-## 📋 Table of Contents
-- [Project Overview](#project-overview)
-- [Architecture](#architecture)
-- [Installation](#installation)
-- [Quick Start](#quick-start)
-- [Phase Guide](#phase-guide)
-- [Directory Structure](#directory-structure)
-- [Configuration](#configuration)
-- [Troubleshooting](#troubleshooting)
+| Phase | Scope | Current status |
+|---|---|---|
+| 1 | Data preparation, leakage controls, and splits | Implemented; covered by unit and integration tests |
+| 2 | Cox/RSF survival analysis and CLV proxy | Implemented; artifact-dependent tests and metrics available |
+| 3 | Causal/uplift research | **NO-GO for the tested S-Learner / LCB targeting policy** |
+| 4 | Six-month synthetic economic optimization | Engineering simulation passes CI; **not decision-grade** |
+| 5 | API | Local-only, single-process interface for Phase 4 synthetic simulations |
+| 6 | Dashboard | Local-only interface for aggregate synthetic simulation results |
 
----
+Phase 3's NO-GO is scoped to the tested estimator/policy procedure and evidence. It is not a general rejection of uplift modeling. Do not use its current outputs to select real customers.
 
-## 🎯 Project Overview
+## Scientific and business boundaries
 
-EcomOpti is a research and prototype platform for churn analysis, survival-based CLV proxy estimation, causal-uplift experimentation, and synthetic retention-economics simulation. The current Phase 3 policy is NO-GO, Phase 4 is restricted to known-synthetic-truth engineering simulations, and the API/dashboard are not yet a validated campaign decision-support system.
+- Phase 2's CLV target is a survival-derived proxy, not observed customer lifetime value or realized revenue.
+- Phase 4 requires an explicit, customer-ID-keyed artifact containing six-month synthetic churn probabilities with and without intervention, plus synthetic treatment costs and metadata.
+- The synthetic margin rate is an assumption, not a measured company margin.
+- Phase 4 compares a risk-only baseline, greedy approximation, random feasible allocations, and an exact ILP oracle upper-bound using known synthetic truth.
+- The oracle is not a deployable policy. The tested Phase 4 output is always marked `decision_grade: false` and `phase3_policy_status: NO_GO`.
+- Synthetic value units are not currency, revenue, profit, CLV, or ROI.
+- No customer-level campaign list, CRM export, or campaign launch is supported.
 
-**Current capabilities and limits:**
-- **Phase 1**: Data preprocessing with leakage prevention & stratified splitting
-- **Phase 2**: Survival analysis (Cox/RSF) + CLV modeling
-- **Phase 3**: Experimental causal-uplift research; the evaluated S-Learner/LCB decision policy is currently NO-GO for decision-grade use
-- **Phase 4**: Six-month synthetic economic simulation with ID-keyed inputs, risk-only baseline, greedy approximation, and exact ILP oracle diagnostic. It is not a campaign recommender.
-- **Phase 5**: FastAPI microservice for pipeline orchestration
-- **Phase 6**: Interactive Dash dashboard with click-to-filter, scenario analysis & CRM exports
+See [Phase 4 input contract](docs/phase4_input_contract.md) and the [Phase 3 research status and evidence](#phase-3-research-status).
 
+## Phase 3 research status
 
-## ⚠️ Phase 3 Research Status — NO-GO for the Current Policy
+**NO-GO for the current S-Learner / lower-confidence-bound (LCB) policy-selection procedure.** The tested procedure did not establish reliable superiority over the risk-priority baseline. This verdict is specific to the declared estimand, semi-synthetic mechanisms, estimator, policy rule, and comparator.
 
-**Research status: closed for the current design.** The tested S-Learner / lower-confidence-bound (LCB) policy-selection procedure did not establish reliable superiority over the deployable risk-priority baseline. It must not be presented or used as a validated treatment-targeting policy.
+Evidence includes the expanded operating-characteristic pilot and nested cross-fit sensitivity work. These were exploratory semi-synthetic experiments conditional on the Telco covariates and specified mechanisms; they do not establish formal confirmatory false-positive rate, power, external-population generalization, or real campaign effectiveness.
 
-This is a scoped result for the tested estimator, policy rule, data-generating processes, estimands, and comparator. It is **not** a rejection of uplift modeling in general and does not invalidate the entire EcomOpti platform. A redesigned method would require a new, pre-specified protocol and independent confirmation before decision-grade use.
+- [Expanded OC pilot v0.3](https://github.com/MMIR-DS/ecomopti/actions/runs/48626065238) — artifact SHA-256: `f42fb673a4c1ef0660f9a512132aa1e3b7eefeb94d772d3bee401adecfe6c4af`.
+- [Nested cross-fit sensitivity v0.1](https://github.com/MMIR-DS/ecomopti/actions/runs/48633689444) — artifact SHA-256: `64cc8abad452b35f6c5144b4da40610012e6f271cc7a48b6d660239ba531b9af`.
 
-### Evidence supporting the decision
+## Architecture
 
-- **Expanded OC pilot v0.3:** 30 bootstrap-resampled Telco contexts, 9 response families, and 7,110 successful context/family/effect/training-fraction records; zero runtime failures. Under the exact null, point selection occurred in 19/30, 21/30, and 22/30 contexts at 50%, 75%, and 100% training fractions. LCB selection was lower (3/30, 1/30, and 2/30), but selected actions in the reported exact-null cases still had negative locked-test value. The LCB policy did not reliably outperform risk priority across tested response families.
-- **Nested cross-fit sensitivity v0.1:** 30 simulation contexts × 4 scenarios, with all 7,043 Telco customers represented in each context and zero runtime failures. At +2 percentage points, no context beat risk priority in either constant or heterogeneous scenarios. At +3 points, only 3/30 contexts beat risk priority; mean policy advantage was −523 synthetic units per 1,000 customers, with substantial regret.
-- **Interpretation limits:** These are exploratory semi-synthetic experiments conditional on the declared Telco covariate population and specified mechanisms. They do not establish formal confirmatory false-positive rate, power, external-population generalization, or real campaign effectiveness. Synthetic units are not observed revenue, margin, profit, CLV, or ROI.
-
-### Reproducibility references
-
-- OC pilot v0.3: [GitHub Actions run](https://github.com/MMIR-DS/ecomopti/actions/runs/48626065238); artifact ID `16450436714`; SHA-256 `f42fb673a4c1ef0660f9a512132aa1e3b7eefeb94d772d3bee401adecfe6c4af`.
-- Nested cross-fit sensitivity v0.1: [GitHub Actions run](https://github.com/MMIR-DS/ecomopti/actions/runs/48633689444); artifact ID `16451331383`; SHA-256 `64cc8abad452b35f6c5144b4da40610012e6f271cc7a48b6d660239ba531b9af`.
-
-The experimental Phase 3 build command and outputs documented below are retained for reproducibility and software exploration; their existence does not override this NO-GO decision.
-
----
-
-## 🏗️ Architecture
-
-```mermaid
-graph LR
-    A[Raw Data] --> B[Phase 1: Preprocess];
-    B --> C[Phase 2: Survival & CLV];
-    C --> D[Phase 3: Uplift];
-    D --> E[Phase 4: Optimize];
-    E --> F[Phase 5: FastAPI];
-    F --> G[Phase 6: Dashboard];
-    G --> H[CRM Campaign];
+```text
+Public Telco data
+    |
+    v
+Phase 1 — preparation and splits
+    |
+    v
+Phase 2 — survival models and CLV proxy
+    |
+    +----> Phase 3 research (current policy NO-GO; not used downstream)
+    |
+    v
+Explicit known-synthetic-truth p0/p1 artifact
+    |
+    v
+Phase 4 — synthetic economic simulation
+    |
+    v
+Phase 5 — local-only API
+    |
+    v
+Phase 6 — local-only dashboard
 ```
 
-**Current safe flow**: Raw CSV → Phase 1 → Phase 2 proxy → explicit known-synthetic-truth input → Phase 4 synthetic simulation. Phase 3 remains NO-GO for policy use; API/dashboard/CRM integration is not yet remediated.
+## Installation
 
----
+Python 3.9+ is supported for the core pipeline. From the repository root:
 
-## ⚙️ Installation
-
-### **Prerequisites**
-- Python 3.9+
-- pip or conda
-- Windows/Linux/macOS
-
-### **1. Clone & Setup**
 ```bash
-git clone <repository-url>
-cd ecomopti
-python -m venv venv
-source venv/bin/activate  # Linux/Mac
-# or
-venv\Scripts\activate     # Windows
+python -m venv .venv
+# Activate the environment using your operating system's instructions.
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m pip install -r src/ecomopti/phase5/requirements.txt
+python -m pip install -r src/ecomopti/phase6/requirements.txt
 ```
 
-### **2. Install Dependencies**
+## Run individual phases
+
+Set `PYTHONPATH=src` (PowerShell: `$env:PYTHONPATH = "src"`) and run:
+
 ```bash
-# Core ML pipeline (Phases 1-4)
-pip install -r requirements.txt
-
-# Phase 5 API
-pip install fastapi>=0.104.0 uvicorn[standard]>=0.24.0 pydantic>=2.0.0 python-multipart==0.0.6 requests>=2.28.0
-
-# Phase 6 Dashboard
-pip install dash==2.14.2 dash-bootstrap-components==1.5.0 plotly==5.18.0
+python -m ecomopti.phase1.pipeline
+python -m ecomopti.phase2.build
 ```
 
-### **3. Verify installation**
+Phase 3's research build is retained for reproducibility and software exploration only. It is not a validated targeting policy:
+
 ```bash
-python -c "import sksurv; import lifelines; print('✅ Core ML OK')"
-python -c "import fastapi; import uvicorn; print('✅ API OK')"
-python -c "import dash; import plotly; print('✅ Dashboard OK')"
+python -m ecomopti.phase3.build --model ensemble
 ```
 
----
+Phase 4 requires a separately constructed artifact that follows the exact schema and metadata contract. No legacy Phase 3 uplift array is accepted:
 
-## 🚀 Quick Start
-
-### **Step 1: Start API (Terminal 1)**
 ```bash
+python -m ecomopti.phase4.build \
+  --split val \
+  --predictions-artifact path/to/known_synthetic_truth_val.csv \
+  --margin-rate 0.25 \
+  --budget 2500
+```
+
+The margin rate and treatment costs are explicit synthetic assumptions. The example values above are illustrative, not business estimates.
+
+## Start the local API and dashboard
+
+Configure the Phase 4 validation artifact at a path inside the repository:
+
+```bash
+export ECOMOPTI_PHASE4_ARTIFACT_VAL="artifacts/phase4/known_synthetic_truth_val.csv"
 python run_api.py
 ```
-**Expected**: Swagger UI at `http://localhost:8000/docs`
 
-### **Step 2: Start Dashboard (Terminal 2)**
+If no valid artifact is configured, `/health/ready` correctly reports `not_ready`. The API does not accept an arbitrary artifact path in a request.
+
+In a second terminal:
+
 ```bash
 python run_dashboard.py
 ```
-**Expected**: Dashboard at `http://localhost:8050`
 
-### **Step 3: Phase 4 synthetic simulation**
-The old dashboard-driven campaign optimization flow is not supported. Phase 4 requires a versioned, customer-ID-keyed known-synthetic-truth CSV; it does not consume legacy Phase 3 uplift arrays or export CRM targets. See [Phase 4 input contract](docs/phase4_input_contract.md).
+Open:
 
----
+- Dashboard: [http://127.0.0.1:8050](http://127.0.0.1:8050)
+- API liveness: [http://127.0.0.1:8000/health/live](http://127.0.0.1:8000/health/live)
+- API readiness: [http://127.0.0.1:8000/health/ready](http://127.0.0.1:8000/health/ready)
+- API docs: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
 
-## 📚 Phase Guide
+Phase 5 endpoints:
+- `POST /phase4/simulations` — queue one validation-split synthetic simulation; request requires `budget` and `margin_rate`.
+- `GET /jobs/{job_id}` — poll the opaque in-memory job ID.
 
-### **Phase 1: Data Foundation**
-```bash
-python -m src.ecomopti.phase1.pipeline
-```
-**Output**: `data/splits/{train,val,test}.csv`, `artifacts/phase1/*`
+Both services bind to loopback. The API rejects non-loopback clients and the dashboard rejects non-loopback API URLs. The API is single-process, single-user, and stores job state in memory. Run one worker only. Do not expose either service to a public or shared network.
 
-### **Phase 2: Survival & CLV**
-```bash
-python -m src.ecomopti.phase2.build
-```
-**Output**: Cox/RSF models, CLV predictions, `models/phase2/*`
+## CI and verification
 
-### **Phase 3: Uplift Research — Current Policy NO-GO**
-```bash
-python -m src.ecomopti.phase3.build --model ensemble
-```
-**Output**: `models/phase3/ensemble_pred_*.npy` (experimental predictions only; not a validated treatment policy). See [Phase 3 Research Status](#-phase-3-research-status--no-go-for-the-current-policy).
+[Latest full CI run #259](https://github.com/MMIR-DS/ecomopti/actions/runs/48667065786) passed:
+- Python 3.9 and Python 3.11 unit-test jobs: 61 passed each.
+- Phase 1 → Phase 2 artifact integration: passed.
+- Phase 2 artifact-dependent tests: passed.
+- Phase 4 known-synthetic-truth workflow and output-boundary assertions: passed.
+- Phase 5 API tests: 8 passed.
+- Phase 6 dashboard tests: 11 passed.
 
-### **Phase 4: Synthetic economic simulation**
-```bash
-PYTHONPATH=src python -m ecomopti.phase4.build --split val --predictions-artifact path/to/known_synthetic_truth_val.csv --margin-rate 0.25 --budget 2500
-```
-**Output**: risk-only and greedy selections, an exact ILP oracle upper-bound diagnostic, repeated random baseline summary, and a JSON report under `data/phase4/` and `reports/phase4/`. Every result is marked `decision_grade: false` and uses synthetic value units. See [the complete input contract](docs/phase4_input_contract.md).
+The CI-generated Phase 4 fixture is test-only. CI success demonstrates code-contract and integration behavior on the synthetic fixture; it is not scientific validation or live runtime/security testing.
 
-### **Phase 5: API Service**
-```bash
-python run_api.py
-```
-**Endpoints**: `/pipeline/run`, `/phase4/optimize`, `/health`
+## Not supported
 
-### **Phase 6: Dashboard**
-```bash
-python run_dashboard.py
-```
-**Pages**: Campaign Builder, Historical Campaigns, Model Performance, Settings
+- Production or public-network deployment.
+- Authentication, multi-user access, durable job storage, multi-worker coordination, or cancellation.
+- Real-campaign targeting, CRM export, or campaign execution.
+- Real ROI/profit claims or measured contribution-margin assumptions.
+- Docker deployment: the repository's root Dockerfile is legacy and has not been validated against the current local-only API/dashboard contract.
 
----
+## Repository layout
 
-## 📁 Directory Structure
-
-```
-ecomopti/
-├── data/
-│   ├── raw/                  # telco.csv
-│   ├── splits/               # {train,val,test}.csv
-│   └── phase4/               # crm_export, enriched data
-├── artifacts/
-│   ├── phase1/               # preprocessors, manifests
-│   └── phase2/               # CLV predictions
-├── models/
-│   ├── phase2/               # cox, rsf, clv models
-│   └── phase3/               # uplift predictions
-├── plots/
-│   ├── phase2/               # matplotlib PNGs
-│   └── phase4/               # campaign visualizations
-├── reports/
-│   └── phase4/               # JSON metrics, markdown
-├── logs/
-│   ├── dashboard.log         # Phase 6 activity
-│   └── pipeline_*.log        # Phase 5 background jobs
-├── src/ecomopti/
-│   ├── phase1/               # config, pipeline, preprocess
-│   ├── phase2/               # build, train, eval, plots
-│   ├── phase3/               # causal inference
-│   ├── phase4/               # optimization
-│   ├── phase5/               # FastAPI service
-│   └── phase6/               # Dash dashboard
-├── requirements.txt          # Core dependencies
-├── run_api.py               # Launch Phase 5
-├── run_dashboard.py         # Launch Phase 6
-└── README.md                # This file
-```
-
----
-
-## 🔧 Configuration
-
-### **Environment Variables**
-```bash
-export ECOMOPTI_API_URL="http://localhost:8000"  # For dashboard
-export PYTHONPATH="${PWD}/src"                    # For module imports
-```
-
-### **Phase 4 economic assumptions**
-There are no implicit margin, treatment-cost, segment-minimum, or target-fraction defaults. Supply the synthetic margin rate, treatment costs, and budget explicitly in the input contract. The current Phase 3 policy remains NO-GO, so Phase 4 results are engineering simulations only.
-
----
-
-## 🐛 Troubleshooting
-
-### **Issue**: `UnboundLocalError: y_random referenced before assignment`
-**Fix**: Update `plotly_factory.py` with the corrected cumulative gain function (see Phase 6 code review)
-
-### **Issue**: Dashboard shows "API Offline"
-**Solution**: 
-```bash
-# Check API health
-curl http://localhost:8000/health
-# Restart API if needed
-python run_api.py
-```
-
-### **Issue**: Phase 4 rejects an input artifact
-**Solution**: Confirm that the CSV follows `docs/phase4_input_contract.md`, declares `known_synthetic_truth`, uses the selected split and six-month estimand, and has exact unique customer-ID coverage against the Phase 1 split. Legacy `.npy` uplift arrays are intentionally rejected.
-
-### **Issue**: Import errors on Windows
-**Solution**: Use absolute imports or set PYTHONPATH:
-```powershell
-$env:PYTHONPATH = "D:\myproject\ecomopti\src"
-```
-
----
-
-## 📊 Performance Notes
-
-- **LRU Caching**: Dashboard caches up to 32 data loads for 10x faster refreshes
-- **Decimation**: Plots automatically downsample >2,000 customers for smooth interactivity
-- **API Timeouts**: Default 30s timeout; increase for budgets >$10,000
-- **Memory**: Dashboard uses ~500MB RAM; API uses ~1GB when processing
-
----
-
-## 🛡️ Production Deployment
-
-### **API (Phase 5)**
-```bash
-# Use gunicorn instead of uvicorn --reload
-gunicorn -w 4 -k uvicorn.workers.UvicornWorker src.ecomopti.phase5.main:app
-```
-
-### **Dashboard (Phase 6)**
-```bash
-# Disable debug mode
-app.run(debug=False, dev_tools_hot_reload=False)
-```
-
-### **Security**
-- Add API key authentication
-- Use HTTPS with reverse proxy (nginx)
-- Restrict dashboard access with VPN
-
----
-
-## 📄 License & Attribution
-
-Built with:
-- **Survival Analysis**: `lifelines`, `scikit-survival`
-- **Causal Inference**: `econml`, `causalml`
-- **API**: `FastAPI`, `uvicorn`
-- **Dashboard**: `Dash`, `Plotly`, `Bootstrap`
-- **Data Validation**: `pandera`
-
----
-
-## 🤝 Contributing
-
-1. Fork repository
-2. Create feature branch (`git checkout -b feature/awesome`)
-3. Run tests: `pytest tests/`
-4. Format code: `black src/`
-5. Submit PR with detailed description
-
----
-
-## 📞 Support
-
-For issues, see [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) or open a GitHub issue.
-
-**Happy optimizing! 🎯**
+- `src/ecomopti/phase1` … `phase6`: phase implementations.
+- `docs/phase4_input_contract.md`: required synthetic Phase 4 input schema.
+- `tests/`: unit, integration, API, dashboard, and test-only fixture coverage.
+- `reports/` and `data/`: generated local artifacts; do not treat synthetic outputs as real campaign records.
