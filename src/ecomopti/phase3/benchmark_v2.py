@@ -1,0 +1,295 @@
+"""Repeated-seed Stage C v2 validation.
+
+Primary estimand: true synthetic expected net value under a fixed 20% customer
+capacity. Negative model-minus-risk differences are not expected here: positive
+means uplift policy is better than risk-only. Test is reported only after the
+validation protocol is frozen; it is never used for model selection.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy.stats import spearmanr, t
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold
+
+from ecomopti.phase3.dgp_v2 import generate_v2_splits
+
+
+def _model(seed: int) -> HistGradientBoostingRegressor:
+    return HistGradientBoostingRegressor(
+        loss="squared_error", learning_rate=0.06, max_iter=100,
+        max_leaf_nodes=7, l2_regularization=1.0, early_stopping=False,
+        random_state=seed,
+    )
+
+
+def _fit_s_learner(train: pd.DataFrame, features: list[str], seed: int):
+    X = train[features].to_numpy(dtype=float)
+    A = train["A"].to_numpy(dtype=int)
+    Y = train["Y"].to_numpy(dtype=float)
+    model = _model(seed)
+    model.fit(np.column_stack([X, A]), Y)
+    return model
+
+
+def _predict_s(model, frame: pd.DataFrame, features: list[str]) -> np.ndarray:
+    X = frame[features].to_numpy(dtype=float)
+    return model.predict(np.column_stack([X, np.ones(len(X))])) - model.predict(
+        np.column_stack([X, np.zeros(len(X))])
+    )
+
+
+def _fit_dr_learner(train: pd.DataFrame, features: list[str], seed: int):
+    X = train[features].to_numpy(dtype=float)
+    A = train["A"].to_numpy(dtype=int)
+    Y = train["Y"].to_numpy(dtype=float)
+    if min(int((A == 0).sum()), int((A == 1).sum())) < 10:
+        raise ValueError("insufficient treatment-arm observations for DR cross-fitting")
+
+    pseudo = np.zeros(len(train), dtype=float)
+    propensity = np.zeros(len(train), dtype=float)
+    splitter = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
+    for fit_idx, hold_idx in splitter.split(X, A):
+        x_fit, a_fit, y_fit = X[fit_idx], A[fit_idx], Y[fit_idx]
+        x_hold, a_hold, y_hold = X[hold_idx], A[hold_idx], Y[hold_idx]
+        if len(np.unique(a_fit)) != 2:
+            raise ValueError("cross-fit fold lacks one treatment arm")
+        prop = LogisticRegression(max_iter=1000, solver="lbfgs")
+        prop.fit(x_fit, a_fit)
+        e_hat = np.clip(prop.predict_proba(x_hold)[:, 1], 0.05, 0.95)
+        m0, m1 = _model(seed + 101), _model(seed + 211)
+        m0.fit(x_fit[a_fit == 0], y_fit[a_fit == 0])
+        m1.fit(x_fit[a_fit == 1], y_fit[a_fit == 1])
+        mu0, mu1 = m0.predict(x_hold), m1.predict(x_hold)
+        pseudo[hold_idx] = (
+            mu1 - mu0
+            + a_hold * (y_hold - mu1) / e_hat
+            - (1 - a_hold) * (y_hold - mu0) / (1.0 - e_hat)
+        )
+        propensity[hold_idx] = e_hat
+
+    final = _model(seed + 307)
+    final.fit(X, pseudo)
+    return final, {
+        "pseudo_outcome_mean": float(pseudo.mean()),
+        "pseudo_outcome_std": float(pseudo.std()),
+        "estimated_propensity_truncation_fraction": float(
+            ((propensity <= 0.0500001) | (propensity >= 0.9499999)).mean()
+        ),
+    }
+
+
+def _select(score: np.ndarray, fraction: float) -> np.ndarray:
+    n = len(score)
+    k = max(1, int(np.floor(n * fraction)))
+    order = np.argsort(-np.asarray(score), kind="mergesort")
+    selected = np.zeros(n, dtype=bool)
+    selected[order[:k]] = True
+    return selected
+
+
+def _value(frame: pd.DataFrame, selected: np.ndarray) -> float:
+    true_net = (
+        frame["true_delta_p"].to_numpy(dtype=float)
+        * frame["synthetic_value_at_risk"].to_numpy(dtype=float)
+        - frame["synthetic_treatment_cost"].to_numpy(dtype=float)
+    )
+    return float(true_net[selected].sum())
+
+
+def _policy_scores(frame: pd.DataFrame, benefit: np.ndarray) -> np.ndarray:
+    value = frame["synthetic_value_at_risk"].to_numpy(dtype=float)
+    cost = frame["synthetic_treatment_cost"].to_numpy(dtype=float)
+    return benefit * value - cost
+
+
+def _one_split(frame, benefit, fraction):
+    return _value(frame, _select(_policy_scores(frame, benefit), fraction))
+
+
+def _random_value_distribution(frame, fraction, draws, seed):
+    rng = np.random.default_rng(seed)
+    n = len(frame)
+    k = max(1, int(np.floor(n * fraction)))
+    values = (
+        frame["true_delta_p"].to_numpy(dtype=float)
+        * frame["synthetic_value_at_risk"].to_numpy(dtype=float)
+        - frame["synthetic_treatment_cost"].to_numpy(dtype=float)
+    )
+    return np.asarray([values[rng.choice(n, size=k, replace=False)].sum()
+                       for _ in range(draws)], dtype=float)
+
+
+def _mean_ci(values: list[float]) -> dict:
+    arr = np.asarray(values, dtype=float)
+    mean = float(arr.mean())
+    sem = float(arr.std(ddof=1) / np.sqrt(len(arr))) if len(arr) > 1 else 0.0
+    half = float(t.ppf(0.975, len(arr) - 1) * sem) if len(arr) > 1 else float("nan")
+    return {"mean": mean, "ci95_lower": mean - half, "ci95_upper": mean + half}
+
+
+def _bootstrap_s_policy(train, evaluation, features, fraction, reps, seed):
+    rng = np.random.default_rng(seed)
+    differences = []
+    n_train, n_eval = len(train), len(evaluation)
+    risk_score = _policy_scores(evaluation, evaluation["true_p0"].to_numpy(dtype=float))
+    risk_value = _value(evaluation, _select(risk_score, fraction))
+    for rep in range(reps):
+        train_idx = rng.integers(0, n_train, n_train)
+        eval_idx = rng.integers(0, n_eval, n_eval)
+        boot_train = train.iloc[train_idx].reset_index(drop=True)
+        boot_eval = evaluation.iloc[eval_idx].reset_index(drop=True)
+        model = _fit_s_learner(boot_train, features, seed + rep + 1)
+        benefit = -_predict_s(model, boot_eval, features)
+        differences.append(_one_split(boot_eval, benefit, fraction) - _value(
+            boot_eval,
+            _select(_policy_scores(boot_eval, boot_eval["true_p0"].to_numpy(dtype=float)), fraction)
+        ))
+    return differences
+
+
+def run_benchmark(
+    phase1_splits: dict[str, pd.DataFrame],
+    output_dir: Path,
+    *,
+    seeds: int = 30,
+    bootstrap_replicates: int = 500,
+    random_draws: int = 1000,
+    fraction: float = 0.20,
+    baseline_target: float = 0.18,
+):
+    output_dir.mkdir(parents=True, exist_ok=True)
+    seed_rows = []
+    bootstrap = {"val": [], "test": []}
+    dr_diagnostics = []
+    for index in range(seeds):
+        seed = 10000 + index
+        generated = generate_v2_splits(
+            phase1_splits, output_dir / f"seed_{seed}",
+            seed=seed, baseline_target=baseline_target,
+        )["splits"]
+        train, val, test = generated["train"], generated["val"], generated["test"]
+        features = list(generated["train"].attrs.get("feature_names", []))
+        # Feature lineage is the generated manifest, not dataframe column guessing.
+        manifest = json.loads((output_dir / f"seed_{seed}" / "manifest.json").read_text())
+        features = manifest["feature_names"]
+
+        s_model = _fit_s_learner(train, features, seed)
+        dr_model, dr_diag = _fit_dr_learner(train, features, seed)
+        dr_diagnostics.append({"seed": seed, **dr_diag})
+
+        for split_name, frame in (("val", val), ("test", test)):
+            s_benefit = -_predict_s(s_model, frame, features)
+            dr_benefit = -dr_model.predict(frame[features].to_numpy(dtype=float))
+            risk_benefit = frame["true_p0"].to_numpy(dtype=float)
+            oracle_benefit = frame["true_delta_p"].to_numpy(dtype=float)
+            s_value = _one_split(frame, s_benefit, fraction)
+            dr_value = _one_split(frame, dr_benefit, fraction)
+            risk_value = _one_split(frame, risk_benefit, fraction)
+            oracle_value = _one_split(frame, oracle_benefit, fraction)
+            random_values = _random_value_distribution(
+                frame, fraction, random_draws, seed + (0 if split_name == "val" else 50000)
+            )
+            for model_name, benefit, policy_value in (
+                ("s_learner", s_benefit, s_value),
+                ("dr_learner", dr_benefit, dr_value),
+            ):
+                rho = spearmanr(benefit, frame["true_delta_p"].to_numpy(dtype=float)).statistic
+                true = frame["true_delta_p"].to_numpy(dtype=float)
+                row = {
+                    "seed": seed, "split": split_name, "model": model_name,
+                    "cate_rmse": float(np.sqrt(np.mean((benefit - true) ** 2))),
+                    "cate_mae": float(np.mean(np.abs(benefit - true))),
+                    "cate_bias": float(np.mean(benefit - true)),
+                    "cate_rank_spearman": float(rho),
+                    "policy_value": policy_value,
+                    "risk_only_value": risk_value,
+                    "random_mean_value": float(random_values.mean()),
+                    "oracle_value": oracle_value,
+                    "policy_delta_vs_risk": policy_value - risk_value,
+                }
+                seed_rows.append(row)
+        if bootstrap_replicates:
+            bootstrap["val"].extend(_bootstrap_s_policy(
+                train, val, features, fraction, bootstrap_replicates, seed + 100000
+            ))
+            bootstrap["test"].extend(_bootstrap_s_policy(
+                train, test, features, fraction, bootstrap_replicates, seed + 200000
+            ))
+
+    seed_df = pd.DataFrame(seed_rows)
+    seed_df.to_csv(output_dir / "seed_metrics.csv", index=False)
+    pd.DataFrame(dr_diagnostics).to_csv(output_dir / "dr_nuisance_diagnostics.csv", index=False)
+    summary = {}
+    for split in ("val", "test"):
+        summary[split] = {}
+        for model_name in ("s_learner", "dr_learner"):
+            subset = seed_df[(seed_df["split"] == split) & (seed_df["model"] == model_name)]
+            delta = subset["policy_delta_vs_risk"].tolist()
+            summary[split][model_name] = {
+                "policy_delta_vs_risk": _mean_ci(delta),
+                "mean_cate_rmse": float(subset["cate_rmse"].mean()),
+                "mean_cate_mae": float(subset["cate_mae"].mean()),
+                "mean_cate_bias": float(subset["cate_bias"].mean()),
+                "mean_rank_spearman": float(subset["cate_rank_spearman"].mean()),
+                "mean_policy_value": float(subset["policy_value"].mean()),
+                "mean_random_value": float(subset["random_mean_value"].mean()),
+                "mean_oracle_value": float(subset["oracle_value"].mean()),
+            }
+
+    if bootstrap_replicates:
+        summary["customer_bootstrap_s_learner"] = {
+            split: _mean_ci(values) for split, values in bootstrap.items()
+        }
+    primary = all(
+        summary[split]["s_learner"]["policy_delta_vs_risk"]["ci95_lower"] > 0.0
+        for split in ("val", "test")
+    )
+    bootstrap_gate = bool(bootstrap_replicates) and all(
+        summary["customer_bootstrap_s_learner"][split]["ci95_lower"] > 0.0
+        for split in ("val", "test")
+    )
+    summary["decision"] = {
+        "primary_30_seed_policy_gate": "GO" if primary else "NO-GO",
+        "customer_bootstrap_gate": "GO" if bootstrap_gate else "NO-GO / NOT RUN",
+        "uplift_decision_use": "GO" if primary and bootstrap_gate else "NO-GO",
+        "rule": "lower 95% CI for uplift-minus-risk-only expected net value must exceed zero on validation and locked test",
+        "seeds": int(seeds),
+        "bootstrap_replicates_per_split": int(bootstrap_replicates),
+        "random_draws_per_seed_split": int(random_draws),
+        "capacity_fraction": float(fraction),
+        "baseline_target": float(baseline_target),
+        "economics_are_synthetic": True,
+    }
+    (output_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seeds", type=int, default=30)
+    parser.add_argument("--bootstrap-replicates", type=int, default=500)
+    parser.add_argument("--random-draws", type=int, default=1000)
+    parser.add_argument("--baseline-target", type=float, default=0.18)
+    parser.add_argument("--output", type=Path, default=Path("artifacts/phase3/v2/benchmark"))
+    args = parser.parse_args()
+    phase1 = {
+        split: pd.read_csv(Path("data/splits") / f"{split}.csv")
+        for split in ("train", "val", "test")
+    }
+    summary = run_benchmark(
+        phase1, args.output, seeds=args.seeds,
+        bootstrap_replicates=args.bootstrap_replicates,
+        random_draws=args.random_draws, baseline_target=args.baseline_target,
+    )
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()
