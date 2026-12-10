@@ -93,9 +93,17 @@ def load_economic_population(
 def _validate_optimizer_input(df: pd.DataFrame, budget: float, max_customers=None):
     if not isinstance(df, pd.DataFrame) or df.empty:
         raise Phase4Error("optimizer population must be a non-empty DataFrame")
-    if not np.isfinite(float(budget)) or float(budget) < 0:
+    try:
+        budget_value = float(budget)
+    except (TypeError, ValueError):
         raise Phase4Error("budget must be finite and non-negative")
-    required = [CUSTOMER_ID, TREATMENT_COST, EXPECTED_NET_VALUE]
+    if not np.isfinite(budget_value) or budget_value < 0:
+        raise Phase4Error("budget must be finite and non-negative")
+
+    required = [
+        CUSTOMER_ID, TREATMENT_COST, EXPECTED_NET_VALUE,
+        GROSS_RETAINED_CONTRIBUTION,
+    ]
     missing = [c for c in required if c not in df.columns]
     if missing:
         raise Phase4Error("optimizer input missing columns: {}".format(missing))
@@ -103,16 +111,21 @@ def _validate_optimizer_input(df: pd.DataFrame, budget: float, max_customers=Non
         raise Phase4Error("optimizer DataFrame index must be unique")
     if df[CUSTOMER_ID].isna().any() or df[CUSTOMER_ID].duplicated().any():
         raise Phase4Error("optimizer customer IDs must be present and unique")
-    for column in [TREATMENT_COST, EXPECTED_NET_VALUE]:
-        values = pd.to_numeric(df[column], errors="coerce").to_numpy(dtype=float)
+
+    normalized = df.copy()
+    for column in [TREATMENT_COST, EXPECTED_NET_VALUE, GROSS_RETAINED_CONTRIBUTION]:
+        normalized[column] = pd.to_numeric(normalized[column], errors="coerce")
+        values = normalized[column].to_numpy(dtype=float)
         if not np.isfinite(values).all():
-            raise Phase4Error("{} must contain finite values".format(column))
-    if (df[TREATMENT_COST] < 0).any():
+            raise Phase4Error("{} must contain finite numeric values".format(column))
+    if (normalized[TREATMENT_COST] < 0).any():
         raise Phase4Error("treatment costs cannot be negative")
+
     if max_customers is not None and (
         not isinstance(max_customers, int) or isinstance(max_customers, bool) or max_customers < 0
     ):
         raise Phase4Error("max_customers must be a non-negative integer or None")
+    return normalized
 
 
 def _metrics(selected: pd.DataFrame, budget: float, method: str, status: str,
@@ -138,7 +151,7 @@ def _metrics(selected: pd.DataFrame, budget: float, method: str, status: str,
 
 def greedy_optimize(df: pd.DataFrame, budget: float, max_customers=None):
     """Deterministic positive-net-value greedy approximation."""
-    _validate_optimizer_input(df, budget, max_customers)
+    df = _validate_optimizer_input(df, budget, max_customers)
     candidates = df.copy()
     candidates["_ratio"] = np.where(
         candidates[TREATMENT_COST] > 0,
@@ -169,7 +182,7 @@ def greedy_optimize(df: pd.DataFrame, budget: float, max_customers=None):
 def ilp_optimize(df: pd.DataFrame, budget: float, max_customers=None,
                  time_limit: int = 60):
     """Solve binary selection; never silently falls back or overstates optimality."""
-    _validate_optimizer_input(df, budget, max_customers)
+    df = _validate_optimizer_input(df, budget, max_customers)
     if not isinstance(time_limit, int) or time_limit <= 0:
         raise Phase4Error("time_limit must be a positive integer")
     try:
@@ -203,9 +216,13 @@ def ilp_optimize(df: pd.DataFrame, budget: float, max_customers=None,
 
 def risk_only_baseline(df: pd.DataFrame, budget: float, max_customers=None):
     """Feasible baseline prioritizing baseline churn risk, not treatment effect."""
-    _validate_optimizer_input(df, budget, max_customers)
+    df = _validate_optimizer_input(df, budget, max_customers)
     if BASE_CHURN not in df.columns:
         raise Phase4Error("risk-only baseline requires base_churn_probability")
+    risk = pd.to_numeric(df[BASE_CHURN], errors="coerce").to_numpy(dtype=float)
+    if not np.isfinite(risk).all() or ((risk < 0) | (risk > 1)).any():
+        raise Phase4Error("base churn probabilities must be finite and within [0, 1]")
+    df[BASE_CHURN] = risk
     ordered = df.sort_values(
         [BASE_CHURN, TREATMENT_COST, CUSTOMER_ID],
         ascending=[False, True, True],
@@ -230,8 +247,8 @@ def risk_only_baseline(df: pd.DataFrame, budget: float, max_customers=None):
 def evaluate_random_baseline(df: pd.DataFrame, budget: float, repetitions: int = 200,
                              seed: int = 42, max_customers=None) -> Dict:
     """Repeated random feasible allocations; descriptive baseline, not inference."""
-    _validate_optimizer_input(df, budget, max_customers)
-    if repetitions < 1:
+    df = _validate_optimizer_input(df, budget, max_customers)
+    if not isinstance(repetitions, int) or repetitions < 1:
         raise Phase4Error("repetitions must be positive")
     rng = np.random.default_rng(seed)
     values = []
