@@ -99,6 +99,8 @@ def _validate_optimizer_input(df: pd.DataFrame, budget: float, max_customers=Non
     missing = [c for c in required if c not in df.columns]
     if missing:
         raise Phase4Error("optimizer input missing columns: {}".format(missing))
+    if not df.index.is_unique:
+        raise Phase4Error("optimizer DataFrame index must be unique")
     if df[CUSTOMER_ID].isna().any() or df[CUSTOMER_ID].duplicated().any():
         raise Phase4Error("optimizer customer IDs must be present and unique")
     for column in [TREATMENT_COST, EXPECTED_NET_VALUE]:
@@ -226,22 +228,25 @@ def risk_only_baseline(df: pd.DataFrame, budget: float, max_customers=None):
 
 
 def evaluate_random_baseline(df: pd.DataFrame, budget: float, repetitions: int = 200,
-                             seed: int = 42) -> Dict:
+                             seed: int = 42, max_customers=None) -> Dict:
     """Repeated random feasible allocations; descriptive baseline, not inference."""
-    _validate_optimizer_input(df, budget)
+    _validate_optimizer_input(df, budget, max_customers)
     if repetitions < 1:
         raise Phase4Error("repetitions must be positive")
     rng = np.random.default_rng(seed)
     values = []
     for _ in range(repetitions):
         order = rng.permutation(len(df))
-        spent, net = 0.0, 0.0
+        spent, net, selected_count = 0.0, 0.0, 0
         for pos in order:
+            if max_customers is not None and selected_count >= max_customers:
+                break
             row = df.iloc[int(pos)]
             cost = float(row[TREATMENT_COST])
             if spent + cost <= budget + 1e-8:
                 spent += cost
                 net += float(row[EXPECTED_NET_VALUE])
+                selected_count += 1
         values.append(net)
     return {
         "baseline": "random_feasible",
@@ -273,7 +278,7 @@ def run_phase4(
         population, budget, max_customers, ilp_time_limit
     )
     random_metrics = evaluate_random_baseline(
-        population, budget, random_repetitions, random_seed
+        population, budget, random_repetitions, random_seed, max_customers
     )
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
