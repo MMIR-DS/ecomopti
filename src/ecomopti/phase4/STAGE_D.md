@@ -149,3 +149,55 @@ and exact ILP agreement with exhaustive enumeration on a small instance.
 
 This is not production approval. API authentication, job lifecycle,
 dashboard data integrity, packaging, and deployment remain separate stages.
+
+
+## Stage D — customer-level prediction adapter and multi-seed evaluation
+
+### Source provenance
+
+The Stage D branch vendors the Stage C v4 DGP and model specifications unchanged from source commit
+4932d98c5e893278212055bcb767ad8bc4e893ad. The frozen Stage C v4 branch and its confirmation artifacts are not modified.
+
+The Stage C v4 confirmation artifact was inspected. It contains aggregate repetition metrics and fixed baseline train/validation/test DGP CSVs, but no customer-level model prediction artifact. The fixed-baseline CSVs contain simulator truth and are not valid model prediction files. Stage D therefore generates a separate customer-level prediction pipeline using the pinned DGP and model specifications; it does not mislabel those fixed-baseline CSVs as predictions.
+
+### Prediction artifact contract
+
+The adapter requires a CSV plus JSON manifest with:
+- Unique, non-null customer IDs matching the source split exactly.
+- Baseline untreated churn probability and signed absolute churn reduction (p0 minus p1).
+- Six-month synthetic contribution value at risk and treatment cost.
+- Explicit split role, model kind, scenario, source commit IDs, training/source split hashes, customer-ID hash, row count, horizon, units, feature list, and selection provenance.
+- Training on train only; uplift model selection on validation only; no locked-test outcome selection.
+- Simulator truth, observed treatment/outcome labels, survival labels, and Phase 2 predicted CLV excluded from the prediction file.
+
+The loader checks exact source and training hashes, customer-ID set equality and one-to-one alignment, model/DGP source versions, feature leakage exclusions, probability validity, and the contribution-value formula against source MonthlyCharges and the declared scenario margin. Simulator truth is stored separately for evaluation.
+
+### Multi-seed evaluation protocol
+
+- 30 independent outer response-function draws × 5 inner bootstrap/assignment repetitions = 150 complete pipeline repetitions.
+- Three Stage C v4 economic scenarios are retained: reference-infeasible (30% margin / 10.00 treatment cost), low-cost sensitivity (30% / 0.50), and higher-margin sensitivity (50% / 0.50).
+- Capacity is a 20% maximum. The synthetic budget is 20% of full-population treatment spend. Since this DGP uses constant per-customer treatment cost, these two constraints are numerically co-binding in this benchmark; heterogeneous-cost constraint behavior is covered separately by optimizer tests.
+- HGB S-Learner and interaction-logistic S-Learner are trained on train only. Candidate selection uses validation DR-estimated value of the validation ILP policy; no-action is selected when neither candidate has positive validation DR value.
+- The test uplift policy is then constructed from selected-model predictions only. The risk comparator is a logistic model trained on observed controls only. Random allocation uses a common random ordering across scenarios. Oracle selection uses simulator truth only as an evaluation upper bound.
+- Validation, test uplift, and oracle ILPs must report a proven optimal feasible solution; otherwise the benchmark fails closed.
+- Primary results are locked-test simulator-truth net values. DR values are secondary diagnostics. Confidence intervals use outer response-function draws as clusters, with a nested hierarchical bootstrap sensitivity interval.
+- The evaluation has no formal Stage D GO threshold. It is exploratory synthetic evidence only and does not authorize a business retention decision.
+
+### Evidence outputs
+
+The manual workflow \`.github/workflows/stage-d-multiseed.yml\` generates:
+- \`policy_repetition_metrics.csv\` and \`outer_draw_summary.csv\`
+- \`prediction_lineage.csv\`
+- Representative validation/test prediction CSVs with separate JSON manifests
+- A separate evaluation-only truth file
+- Protocol, decision, runtime environment, Phase 1 manifest, and pinned pip freeze
+
+Run the bounded smoke test with:
+
+~~~bash
+PYTHONPATH=src python -m pytest -q tests/test_phase4_*.py
+~~~
+
+Run the multi-seed evaluation from GitHub Actions using the manual
+\`Stage D multi-seed economic policy evaluation\` workflow. The default
+protocol is 30 × 5 and is not a confirmatory business gate.
