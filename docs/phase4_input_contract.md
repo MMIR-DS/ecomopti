@@ -16,7 +16,8 @@ The only supported Phase 4 input is an explicit CSV of known synthetic six-month
 | `estimand` | Constant `six_month_churn_probability` |
 | `horizon_months` | Constant integer `6` |
 | `split` | Constant selected split: `train`, `val`, or `test` |
-| `source_commit` | Non-empty source commit identifier |
+| `source_commit` | Non-empty source commit identifier, constant across the artifact |
+| `truth_status` | Constant `known_synthetic_truth`; model predictions are not accepted as oracle truth |
 | `truth_status` | Constant `known_synthetic_truth` |
 
 The Phase 1 split must contain `customerID` and `MonthlyCharges`. Missing, duplicate, unexpected, stale, or incomplete customer IDs cause a hard failure. Row order is not used for alignment.
