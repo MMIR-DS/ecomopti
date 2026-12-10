@@ -58,8 +58,10 @@ def validate_phase1_reconciliation(splits: Mapping[str, pd.DataFrame]) -> pd.Dat
         frame = splits[name].copy()
         if frame.empty or "customerID" not in frame or "E" not in frame:
             raise ValueError(f"{name}: non-empty split with customerID and E is required")
+        if frame["customerID"].isna().any():
+            raise ValueError(f"{name}: customer IDs must be non-null")
         ids = frame["customerID"].astype(str)
-        if ids.isna().any() or ids.duplicated().any():
+        if ids.duplicated().any():
             raise ValueError(f"{name}: customer IDs must be non-null and unique")
         all_ids.extend(ids.tolist())
         cols = tuple(c for c in frame.columns if c != "customerID")
