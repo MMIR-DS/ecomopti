@@ -1,0 +1,141 @@
+"""Integration and optimizer tests for the contract-first Phase 4 engine."""
+import pandas as pd
+import pytest
+
+from ecomopti.phase4 import engine
+from ecomopti.phase4.engine import (
+    Phase4Error,
+    evaluate_random_baseline,
+    greedy_optimize,
+    ilp_optimize,
+    load_economic_population,
+    run_phase4,
+)
+from ecomopti.phase4.economics import (
+    EXPECTED_NET_VALUE,
+    TREATMENT_COST,
+    GROSS_RETAINED_CONTRIBUTION,
+)
+
+
+def _population():
+    return pd.DataFrame(
+        {
+            "customerID": ["A", "B", "C", "D"],
+            TREATMENT_COST: [4.0, 5.0, 2.0, 3.0],
+            GROSS_RETAINED_CONTRIBUTION: [12.0, 11.0, 1.0, 7.0],
+            EXPECTED_NET_VALUE: [8.0, 6.0, -1.0, 4.0],
+        }
+    )
+
+
+def test_greedy_respects_budget_and_capacity_and_excludes_negative_net_value():
+    selected, metrics = greedy_optimize(_population(), budget=8.0, max_customers=2)
+    assert selected["customerID"].tolist() == ["A", "D"]
+    assert metrics["total_cost"] == pytest.approx(7.0)
+    assert metrics["expected_net_value"] == pytest.approx(12.0)
+    assert metrics["budget_feasible"] is True
+    assert metrics["optimality_proven"] is False
+    assert metrics["solver_status"] == "APPROXIMATE"
+
+
+def test_greedy_keeps_zero_and_negative_rows_in_input_but_does_not_select_them():
+    data = _population()
+    selected, _ = greedy_optimize(data, budget=100.0)
+    assert len(data) == 4
+    assert "C" not in selected["customerID"].tolist()
+
+
+def test_optimizer_rejects_invalid_budget_and_duplicate_ids():
+    with pytest.raises(Phase4Error, match="budget"):
+        greedy_optimize(_population(), budget=-1)
+    data = _population()
+    data.loc[1, "customerID"] = "A"
+    with pytest.raises(Phase4Error, match="unique"):
+        greedy_optimize(data, budget=10)
+
+
+def test_ilp_proves_optimum_and_respects_constraints():
+    pytest.importorskip("pulp")
+    selected, metrics = ilp_optimize(_population(), budget=8.0, max_customers=2)
+    assert set(selected["customerID"]) == {"A", "D"}
+    assert metrics["optimality_proven"] is True
+    assert metrics["solver_status"] == "Optimal"
+    assert metrics["expected_net_value"] == pytest.approx(12.0)
+
+
+def test_random_baseline_is_reproducible_and_feasible():
+    first = evaluate_random_baseline(_population(), budget=8.0, repetitions=25, seed=7)
+    second = evaluate_random_baseline(_population(), budget=8.0, repetitions=25, seed=7)
+    assert first == second
+    assert first["repetitions"] == 25
+
+
+def _write_artifact(path, ids):
+    return pd.DataFrame(
+        {
+            "customerID": ids,
+            "base_churn_probability": [0.3, 0.2],
+            "treated_churn_probability": [0.2, 0.25],
+            "treatment_cost": [4.0, 3.0],
+            "artifact_type": ["synthetic_six_month_p0_p1"] * 2,
+            "estimand": ["six_month_churn_probability"] * 2,
+            "horizon_months": [6, 6],
+            "split": ["val", "val"],
+            "source_commit": ["abc123"] * 2,
+        }
+    ).to_csv(path, index=False)
+
+
+def test_loader_joins_by_id_and_rejects_phase3_legacy_artifact(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "SPLITS_DIR", tmp_path)
+    pd.DataFrame(
+        {"customerID": ["C1", "C2"], "MonthlyCharges": [100.0, 50.0]}
+    ).to_csv(tmp_path / "val.csv", index=False)
+    artifact = tmp_path / "predictions.csv"
+    _write_artifact(artifact, ["C2", "C1"])
+    population = load_economic_population(str(artifact), "val", 0.25)
+    rows = population.set_index("customerID")
+    assert rows.loc["C1", "base_churn_probability"] == pytest.approx(0.2)
+    assert rows.loc["C2", "base_churn_probability"] == pytest.approx(0.3)
+    assert rows.loc["C1", EXPECTED_NET_VALUE] == pytest.approx(8.0)
+
+    legacy = tmp_path / "legacy.csv"
+    pd.DataFrame({"customerID": ["C1"], "tau_hat": [0.2]}).to_csv(legacy, index=False)
+    with pytest.raises(Phase4Error, match="missing required fields"):
+        load_economic_population(str(legacy), "val", 0.25)
+
+
+def test_loader_rejects_wrong_split_and_missing_customer_ids(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "SPLITS_DIR", tmp_path)
+    pd.DataFrame(
+        {"customerID": ["C1", "C2"], "MonthlyCharges": [100.0, 50.0]}
+    ).to_csv(tmp_path / "val.csv", index=False)
+    artifact = tmp_path / "predictions.csv"
+    _write_artifact(artifact, ["C1", "C3"])
+    with pytest.raises(ValueError, match="coverage mismatch"):
+        load_economic_population(str(artifact), "val", 0.25)
+
+
+def test_phase4_workflow_fails_closed_without_explicit_prediction_artifact():
+    from ecomopti.phase4.build import run_optimization_workflow
+    with pytest.raises(ValueError, match="requires --predictions-artifact"):
+        run_optimization_workflow(split="val", budget=100.0, margin_rate=0.25)
+
+
+def test_full_phase4_run_writes_selection_and_report(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "SPLITS_DIR", tmp_path / "splits")
+    monkeypatch.setattr(engine, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(engine, "REPORTS_DIR", tmp_path / "reports")
+    engine.SPLITS_DIR.mkdir()
+    pd.DataFrame(
+        {"customerID": ["C1", "C2"], "MonthlyCharges": [100.0, 50.0]}
+    ).to_csv(engine.SPLITS_DIR / "val.csv", index=False)
+    artifact = tmp_path / "predictions.csv"
+    _write_artifact(artifact, ["C1", "C2"])
+    report = run_phase4(str(artifact), "val", 100.0, 0.25, random_repetitions=10)
+    assert report["status"] == "ENGINEERING_SIMULATION_COMPLETE"
+    assert report["decision_grade"] is False
+    assert report["phase3_policy_status"] == "NO_GO"
+    assert (tmp_path / "data" / "selected_val_ilp.csv").is_file()
+    assert (tmp_path / "reports" / "economic_optimization_val.json").is_file()
