@@ -277,6 +277,7 @@ def run_phase4(
     ilp_selected, ilp_metrics = ilp_optimize(
         population, budget, max_customers, ilp_time_limit
     )
+    ilp_metrics["method"] = "oracle_upper_bound"
     random_metrics = evaluate_random_baseline(
         population, budget, random_repetitions, random_seed, max_customers
     )
