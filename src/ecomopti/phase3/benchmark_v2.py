@@ -135,6 +135,18 @@ def _mean_ci(values: list[float]) -> dict:
     return {"mean": mean, "ci95_lower": mean - half, "ci95_upper": mean + half}
 
 
+def _percentile_ci(values: list[float]) -> dict:
+    """Percentile interval for customer-bootstrap replicate estimates."""
+    arr = np.asarray(values, dtype=float)
+    lower, upper = np.percentile(arr, [2.5, 97.5])
+    return {
+        "mean": float(arr.mean()),
+        "ci95_lower": float(lower),
+        "ci95_upper": float(upper),
+        "interval_method": "percentile",
+    }
+
+
 def _bootstrap_s_policy(train, evaluation, features, fraction, reps, seed):
     rng = np.random.default_rng(seed)
     differences = []
@@ -277,7 +289,7 @@ def run_benchmark(
 
     if bootstrap_replicates:
         summary["customer_bootstrap_s_learner"] = {
-            split: _mean_ci(values) for split, values in bootstrap.items()
+            split: _percentile_ci(values) for split, values in bootstrap.items()
         }
     primary = all(
         summary[split]["s_learner"]["policy_delta_vs_risk"]["ci95_lower"] > 0.0
@@ -290,6 +302,7 @@ def run_benchmark(
     summary["decision"] = {
         "primary_30_seed_policy_gate": "GO" if primary else "NO-GO",
         "customer_bootstrap_gate": "GO" if bootstrap_gate else "NO-GO / NOT RUN",
+        "customer_bootstrap_interval": "95% percentile interval with model refitting",
         "uplift_decision_use": "GO" if primary and bootstrap_gate else "NO-GO",
         "rule": "lower 95% CI for uplift-minus-risk-only expected net value must exceed zero on validation and locked test",
         "seeds": int(seeds),
