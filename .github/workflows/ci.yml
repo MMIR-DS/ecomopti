@@ -121,6 +121,9 @@ jobs:
           path: |
             artifacts/phase3/v2/benchmark/seed_metrics.csv
             artifacts/phase3/v2/benchmark/dr_nuisance_diagnostics.csv
+            artifacts/phase3/v2/benchmark/calibration_bins.csv
+            artifacts/phase3/v2/benchmark/subgroup_metrics.csv
+            artifacts/phase3/v2/benchmark/overlap_diagnostics.csv
             artifacts/phase3/v2/benchmark/summary.json
             artifacts/phase3/v2/benchmark/predictions/*.csv
           if-no-files-found: error

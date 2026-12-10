@@ -157,6 +157,64 @@ def _percentile_ci(values: list[float]) -> dict:
     }
 
 
+def _quantile_groups(values: np.ndarray, bins: int) -> pd.Series:
+    groups = pd.qcut(pd.Series(np.asarray(values, dtype=float)), q=bins,
+                     labels=False, duplicates="drop")
+    return groups.fillna(0).astype(int)
+
+
+def _effect_rank_metrics(predicted_benefit: np.ndarray, true_benefit: np.ndarray) -> dict:
+    """Oracle-effect AUUC/Qini: ranking quality measured against known CATE truth."""
+    predicted = np.asarray(predicted_benefit, dtype=float)
+    truth = np.asarray(true_benefit, dtype=float)
+    order = np.argsort(-predicted, kind="mergesort")
+    x = np.concatenate(([0.0], np.arange(1, len(truth) + 1) / len(truth)))
+    gain = np.concatenate(([0.0], np.cumsum(truth[order]) / len(truth)))
+    auuc = float(np.sum((gain[:-1] + gain[1:]) * 0.5 * np.diff(x)))
+    random_area = float(0.5 * truth.mean())
+    return {"true_effect_auuc": auuc, "true_effect_qini": auuc - random_area}
+
+
+def _calibration_rows(frame, benefit, model_name, seed, split_name):
+    groups = _quantile_groups(benefit, 10)
+    work = pd.DataFrame({
+        "bin": groups,
+        "predicted_benefit": np.asarray(benefit, dtype=float),
+        "true_benefit": frame["true_delta_p"].to_numpy(dtype=float),
+    })
+    rows = []
+    for bin_id, group in work.groupby("bin", sort=True):
+        rows.append({
+            "seed": seed, "split": split_name, "model": model_name,
+            "effect_bin": int(bin_id), "n": int(len(group)),
+            "mean_predicted_delta_p": float(group["predicted_benefit"].mean()),
+            "mean_true_delta_p": float(group["true_benefit"].mean()),
+            "calibration_gap": float(group["predicted_benefit"].mean() - group["true_benefit"].mean()),
+        })
+    return rows
+
+
+def _subgroup_rows(frame, benefit, model_name, seed, split_name):
+    groups = _quantile_groups(frame["true_p0"].to_numpy(dtype=float), 4)
+    work = pd.DataFrame({
+        "risk_quartile": groups,
+        "predicted_benefit": np.asarray(benefit, dtype=float),
+        "true_benefit": frame["true_delta_p"].to_numpy(dtype=float),
+    })
+    rows = []
+    for group_id, group in work.groupby("risk_quartile", sort=True):
+        error = group["predicted_benefit"].to_numpy() - group["true_benefit"].to_numpy()
+        rows.append({
+            "seed": seed, "split": split_name, "model": model_name,
+            "baseline_risk_quartile": int(group_id), "n": int(len(group)),
+            "mean_true_delta_p": float(group["true_benefit"].mean()),
+            "mean_predicted_delta_p": float(group["predicted_benefit"].mean()),
+            "cate_rmse": float(np.sqrt(np.mean(error ** 2))),
+            "cate_bias": float(error.mean()),
+        })
+    return rows
+
+
 def _bootstrap_s_policy(train, evaluation, features, fraction, reps, seed):
     rng = np.random.default_rng(seed)
     differences = []
@@ -191,6 +249,9 @@ def run_benchmark(
     seed_rows = []
     bootstrap = {"val": [], "test": []}
     dr_diagnostics = []
+    calibration_rows = []
+    subgroup_rows = []
+    overlap_rows = []
     for index in range(seeds):
         seed = 10000 + index
         generated = generate_v2_splits(
@@ -254,18 +315,30 @@ def run_benchmark(
             random_values = _random_value_distribution(
                 frame, fraction, random_draws, seed + (0 if split_name == "val" else 50000)
             )
+            propensity_truth = frame["true_propensity"].to_numpy(dtype=float)
+            overlap_rows.append({
+                "seed": seed, "split": split_name, "n": int(len(frame)),
+                "true_propensity_min": float(propensity_truth.min()),
+                "true_propensity_max": float(propensity_truth.max()),
+                "true_propensity_mean": float(propensity_truth.mean()),
+                "fraction_within_0_10_0_60": float(((propensity_truth >= 0.10) & (propensity_truth <= 0.60)).mean()),
+            })
             for model_name, benefit, policy_value in (
                 ("s_learner", s_benefit, s_value),
                 ("dr_learner", dr_benefit, dr_value),
             ):
                 rho = spearmanr(benefit, frame["true_delta_p"].to_numpy(dtype=float)).statistic
                 true = frame["true_delta_p"].to_numpy(dtype=float)
+                rank_metrics = _effect_rank_metrics(benefit, true)
+                calibration_rows.extend(_calibration_rows(frame, benefit, model_name, seed, split_name))
+                subgroup_rows.extend(_subgroup_rows(frame, benefit, model_name, seed, split_name))
                 row = {
                     "seed": seed, "split": split_name, "model": model_name,
                     "cate_rmse": float(np.sqrt(np.mean((benefit - true) ** 2))),
                     "cate_mae": float(np.mean(np.abs(benefit - true))),
                     "cate_bias": float(np.mean(benefit - true)),
                     "cate_rank_spearman": float(rho),
+                    **rank_metrics,
                     "policy_value": policy_value,
                     "risk_only_value": risk_value,
                     "random_mean_value": float(random_values.mean()),
@@ -294,6 +367,9 @@ def run_benchmark(
         )
     seed_df.to_csv(output_dir / "seed_metrics.csv", index=False)
     pd.DataFrame(dr_diagnostics).to_csv(output_dir / "dr_nuisance_diagnostics.csv", index=False)
+    pd.DataFrame(calibration_rows).to_csv(output_dir / "calibration_bins.csv", index=False)
+    pd.DataFrame(subgroup_rows).to_csv(output_dir / "subgroup_metrics.csv", index=False)
+    pd.DataFrame(overlap_rows).to_csv(output_dir / "overlap_diagnostics.csv", index=False)
     summary = {}
     for split in ("val", "test"):
         summary[split] = {}
@@ -306,6 +382,8 @@ def run_benchmark(
                 "mean_cate_mae": float(subset["cate_mae"].mean()),
                 "mean_cate_bias": float(subset["cate_bias"].mean()),
                 "mean_rank_spearman": float(subset["cate_rank_spearman"].mean()),
+                "mean_true_effect_auuc": float(subset["true_effect_auuc"].mean()),
+                "mean_true_effect_qini": float(subset["true_effect_qini"].mean()),
                 "mean_policy_value": float(subset["policy_value"].mean()),
                 "mean_random_value": float(subset["random_mean_value"].mean()),
                 "mean_oracle_value": float(subset["oracle_value"].mean()),

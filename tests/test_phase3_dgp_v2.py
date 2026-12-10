@@ -137,6 +137,10 @@ def test_two_seed_end_to_end_benchmark_smoke(tmp_path):
     assert "s_learner_selected" in predictions
     assert not (predictions.loc[predictions["s_learner_selected"], "s_learner_expected_net_value"] <= 0).any()
     assert predictions["s_learner_selected"].sum() <= int(np.floor(len(predictions) * 0.20))
+    assert (tmp_path / "benchmark" / "calibration_bins.csv").exists()
+    assert (tmp_path / "benchmark" / "subgroup_metrics.csv").exists()
+    assert (tmp_path / "benchmark" / "overlap_diagnostics.csv").exists()
+    assert {"true_effect_auuc", "true_effect_qini"}.issubset(metrics.columns)
 
 
 def test_validation_and_test_historical_labels_do_not_change_generated_truth(tmp_path):
