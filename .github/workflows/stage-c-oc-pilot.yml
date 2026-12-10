@@ -4,13 +4,19 @@ on:
   push:
     branches:
       - research/stage-c-oc-pilot
+    paths:
+      - src/ecomopti/phase3/benchmark_oc.py
+      - tests/test_phase3_oc.py
+      - src/ecomopti/phase3/dgp_v2.py
+      - src/ecomopti/phase3/dgp_v4.py
+      - .github/workflows/stage-c-oc-pilot.yml
 
 permissions:
   contents: read
 
 concurrency:
   group: stage-c-oc-pilot-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   unit:
