@@ -183,9 +183,7 @@ def _summarize(
         float(selected[value_column].sum()) if not selected.empty else 0.0
     )
     predicted_net = (
-        float(selected[NET_VALUE].sum())
-        if not selected.empty and NET_VALUE in selected.columns
-        else None
+        float(selected[NET_VALUE].sum()) if NET_VALUE in selected.columns else None
     )
     result = {
         "method": method,
@@ -221,7 +219,8 @@ def _ranked_feasible_selection(
     positive_net_value_only: bool,
     method: str,
 ) -> Tuple[pd.DataFrame, dict]:
-    rows = candidates.reset_index(drop=True).copy()
+    base = candidates.reset_index(drop=True).copy()
+    rows = base.copy()
     if positive_net_value_only:
         rows = rows[pd.to_numeric(rows[NET_VALUE]) > 0].copy()
     rows["_net_ratio"] = np.divide(
@@ -257,9 +256,9 @@ def _ranked_feasible_selection(
         if spent + cost <= budget + 1e-9:
             selected_indices.append(index)
             spent += cost
-    selected = candidates.loc[selected_indices].copy()
+    selected = base.loc[selected_indices].copy()
     metrics = _summarize(
-        selected, candidates, budget, max_customers, method,
+        selected, base, budget, max_customers, method,
         "heuristic_complete", False, NET_VALUE,
     )
     return selected, metrics
