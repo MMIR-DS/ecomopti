@@ -1,0 +1,85 @@
+name: Stage C v4 hierarchical confirmation
+
+on:
+  push:
+    branches:
+      - research/stage-c-v4-confirmation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stage-c-v4-confirmation-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pytest
+      - name: Compile
+        env:
+          PYTHONPATH: src
+        run: python -m compileall -q src tests
+      - name: Run Stage C v2, v3, and v4 tests
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m pytest -q \
+            tests/test_phase3_dgp_v2.py \
+            tests/test_phase3_dgp_v3.py \
+            tests/test_phase3_dgp_v4.py
+
+  confirmation:
+    needs: unit
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Generate fixed Phase 1 split population
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+      - name: Run frozen 50 x 10 Stage C v4 confirmation
+        env:
+          PYTHONPATH: src
+          GITHUB_SHA: \${{ github.sha }}
+        run: |
+          python -m ecomopti.phase3.benchmark_v4 \
+            --outer-draws 50 \
+            --inner-repetitions 10 \
+            --fraction 0.20 \
+            --baseline-seed 85001 \
+            --outer-seed-start 82000 \
+            --assignment-seed-start 1100000 \
+            --resample-seed-start 1200000 \
+            --hierarchical-bootstrap-replicates 2000 \
+            --output artifacts/phase3/v4/confirmation
+      - name: Upload commit-tied confirmation evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage-c-v4-confirmation-\${{ github.sha }}
+          path: artifacts/phase3/v4/confirmation/
+          if-no-files-found: error
+          retention-days: 90
