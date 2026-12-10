@@ -1,6 +1,15 @@
-"""Phase 4: Six-month synthetic economic optimization."""
+"""Phase 4 synthetic economic optimization.
 
-from .build import run_optimization_workflow
+Keep the CLI module lazily imported so `python -m ecomopti.phase4.build`
+does not preload its own target module.
+"""
+
+
+def run_optimization_workflow(*args, **kwargs):
+    from .build import run_optimization_workflow as run
+    return run(*args, **kwargs)
+
+
 from .engine import (
     Phase4Error,
     load_economic_population,
