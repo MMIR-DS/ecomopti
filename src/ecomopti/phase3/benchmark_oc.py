@@ -30,9 +30,17 @@ FAMILIES = (
     "reference_v2",
     "reference_v4",
 )
-EFFECT_LEVELS = (-0.005, 0.0, 0.0025, 0.005, 0.0075, 0.01)
+EFFECT_LEVELS = (-0.02, -0.01, -0.005, 0.0, 0.0025, 0.005, 0.0075, 0.01, 0.015, 0.02)
+FAMILY_EFFECT_LEVELS = {
+    family: tuple(
+        effect for effect in EFFECT_LEVELS
+        if family != "sparse_nonlinear" or effect <= 0.01
+    )
+    for family in FAMILIES if family != "null_effect"
+}
 TRAIN_FRACTIONS = (0.50, 0.75, 1.00)
 MODEL_KINDS = ("hgb_s", "interaction_logistic")
+LCB_Z = 1.96  # Bonferroni simultaneous one-sided 95% lower bounds across 2 candidates
 EXCLUDED = {
     "customerID", "E", "T", "Churn", "A", "Y", "true_propensity",
     "true_p0", "true_p1", "true_delta_p", "true_effect_y1_minus_y0",
@@ -309,7 +317,9 @@ def _evaluate_context(generated: dict[str, pd.DataFrame], train_fraction: float,
             float(np.std(influence, ddof=1) * np.sqrt(len(influence)))
             if len(influence) > 1 else 0.0
         )
-        val_dr_lcb[kind] = float(val_dr[kind] - 1.96 * val_dr_se[kind])
+        # 1.96 is the Bonferroni critical value: one-sided alpha=.025 per
+        # pre-specified candidate, controlling family-wise alpha=.05 across 2.
+        val_dr_lcb[kind] = float(val_dr[kind] - LCB_Z * val_dr_se[kind])
 
     selected_kind = max(MODEL_KINDS, key=lambda kind: val_dr[kind])
     selected_model = selected_kind if val_dr[selected_kind] > 0.0 else "no_action"
@@ -367,6 +377,18 @@ def _evaluate_context(generated: dict[str, pd.DataFrame], train_fraction: float,
     cate_rmse = float(np.sqrt(np.mean((test_benefit - true_delta) ** 2)))
     baseline_shares = _selected_effect_shares(true_delta, uplift_selected)
     lcb_shares = _selected_effect_shares(true_delta, uplift_selected_lcb)
+    treatment_cost = test["synthetic_treatment_cost"].to_numpy(dtype=float)
+    gross_benefit = true_delta * value
+    selected_gross_benefit = float(gross_benefit[uplift_selected].sum())
+    selected_gross_benefit_lcb = float(gross_benefit[uplift_selected_lcb].sum())
+    selected_cost = float(treatment_cost[uplift_selected].sum())
+    selected_cost_lcb = float(treatment_cost[uplift_selected_lcb].sum())
+    selected_mean_effect = (
+        float(true_delta[uplift_selected].mean() * 100) if uplift_selected.any() else 0.0
+    )
+    selected_mean_effect_lcb = (
+        float(true_delta[uplift_selected_lcb].mean() * 100) if uplift_selected_lcb.any() else 0.0
+    )
     selected_validation_value = (
         val_dr[selected_kind] if selected_model != "no_action" else 0.0
     )
@@ -410,6 +432,12 @@ def _evaluate_context(generated: dict[str, pd.DataFrame], train_fraction: float,
         "test_selected_adverse_share_lcb": lcb_shares["adverse_share"],
         "test_selected_nonbenefit_share_lcb": lcb_shares["nonbenefit_share"],
         "test_selected_zero_effect_share_lcb": lcb_shares["zero_effect_share"],
+        "test_selected_mean_effect_pp": selected_mean_effect,
+        "test_selected_mean_effect_pp_lcb": selected_mean_effect_lcb,
+        "test_selected_gross_benefit_per_1000": float(selected_gross_benefit / len(test) * 1000),
+        "test_selected_gross_benefit_lcb_per_1000": float(selected_gross_benefit_lcb / len(test) * 1000),
+        "test_selected_cost_per_1000": float(selected_cost / len(test) * 1000),
+        "test_selected_cost_lcb_per_1000": float(selected_cost_lcb / len(test) * 1000),
         "test_true_mean_effect_pp": float(true_delta.mean() * 100),
         "test_cate_bias_pp": float(cate_bias * 100),
         "test_cate_rmse_pp": float(cate_rmse * 100),
@@ -446,7 +474,7 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
             "assignment_mechanism": "v2 covariate-dependent Bernoulli propensity",
         })
         for family_index, family in enumerate(FAMILIES):
-            effect_grid = (0.0,) if family == "null_effect" else EFFECT_LEVELS;
+            effect_grid = (0.0,) if family == "null_effect" else FAMILY_EFFECT_LEVELS[family];
             for effect_index, effect in enumerate(effect_grid):
                 response_seed = seed + 100000 + pop_id * 10000 + family_index * 100 + effect_index
                 assignment_seed = seed + 200000 + pop_id * 10000 + family_index * 100 + effect_index
@@ -510,6 +538,18 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
             sd_nonbenefit_share=("test_selected_nonbenefit_share", "std"),
             mean_zero_effect_share=("test_selected_zero_effect_share", "mean"),
             sd_zero_effect_share=("test_selected_zero_effect_share", "std"),
+            mean_selected_effect_pp=("test_selected_mean_effect_pp", "mean"),
+            sd_selected_effect_pp=("test_selected_mean_effect_pp", "std"),
+            mean_selected_effect_lcb_pp=("test_selected_mean_effect_pp_lcb", "mean"),
+            sd_selected_effect_lcb_pp=("test_selected_mean_effect_pp_lcb", "std"),
+            mean_selected_gross_benefit_per_1000=("test_selected_gross_benefit_per_1000", "mean"),
+            sd_selected_gross_benefit_per_1000=("test_selected_gross_benefit_per_1000", "std"),
+            mean_selected_gross_benefit_lcb_per_1000=("test_selected_gross_benefit_lcb_per_1000", "mean"),
+            sd_selected_gross_benefit_lcb_per_1000=("test_selected_gross_benefit_lcb_per_1000", "std"),
+            mean_selected_cost_per_1000=("test_selected_cost_per_1000", "mean"),
+            sd_selected_cost_per_1000=("test_selected_cost_per_1000", "std"),
+            mean_selected_cost_lcb_per_1000=("test_selected_cost_lcb_per_1000", "mean"),
+            sd_selected_cost_lcb_per_1000=("test_selected_cost_lcb_per_1000", "std"),
             mean_validation_dr_value_per_1000=("validation_dr_value_per_1000", "mean"),
             mean_validation_best_candidate_dr_per_1000=("validation_best_candidate_dr_per_1000", "mean"),
             mean_validation_best_candidate_lcb_per_1000=("validation_best_candidate_lcb_per_1000", "mean"),
@@ -535,6 +575,12 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
             ("mean_adverse_share", "sd_adverse_share"),
             ("mean_nonbenefit_share", "sd_nonbenefit_share"),
             ("mean_zero_effect_share", "sd_zero_effect_share"),
+            ("mean_selected_effect_pp", "sd_selected_effect_pp"),
+            ("mean_selected_effect_lcb_pp", "sd_selected_effect_lcb_pp"),
+            ("mean_selected_gross_benefit_per_1000", "sd_selected_gross_benefit_per_1000"),
+            ("mean_selected_gross_benefit_lcb_per_1000", "sd_selected_gross_benefit_lcb_per_1000"),
+            ("mean_selected_cost_per_1000", "sd_selected_cost_per_1000"),
+            ("mean_selected_cost_lcb_per_1000", "sd_selected_cost_lcb_per_1000"),
             ("mean_validation_test_optimism_gap_per_1000", "sd_validation_test_optimism_gap_per_1000"),
         ):
             summary[f"mcse_{mean_col}"] = summary[sd_col] / np.sqrt(n)
@@ -542,16 +588,20 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
     else:
         summary = pd.DataFrame()
     manifest = {
-        "protocol": "stage_c_oc_pilot_v0.2_exploratory",
+        "protocol": "stage_c_oc_pilot_v0.3_exploratory",
         "seed": seed, "population_draws": population_draws,
         "families": list(FAMILIES), "effect_levels_probability": list(EFFECT_LEVELS),
         "effect_levels_percentage_points": [x * 100 for x in EFFECT_LEVELS],
+        "effect_levels_by_family_percentage_points": {
+            family: [x * 100 for x in levels]
+            for family, levels in FAMILY_EFFECT_LEVELS.items()
+        },
         "training_fractions": list(TRAIN_FRACTIONS), "capacity_fraction_max": capacity_fraction,
         "economics": ECONOMICS,
         "independent_unit": "resampled Phase 1 population context; all rows/models/training fractions nested",
         "population_scope": "bootstrap resampling of the observed Telco Phase 1 splits; not external-population representativeness",
         "selection": "two S-Learner candidates selected by validation DR value; no-action allowed; locked test only for selected policy",
-        "selection_sensitivity": "exploratory 95% lower-bound rule on validation DR candidate value; not multiplicity-adjusted and not a formal gate",
+        "selection_sensitivity": "Bonferroni simultaneous one-sided 95% lower bounds across the 2 pre-specified S-Learner candidates (z=1.96); exploratory sensitivity only, not a frozen acceptance gate and not adjusted across separate DGP families/effect levels/training-fraction analyses",
         "comparators": ["no_action", "deployable_control_trained_risk_priority", "expected_random_fixed_capacity", "simulator_truth_oracle"],
         "not_estimated": [
             "formal type-I error and power with adequate independent context count",
