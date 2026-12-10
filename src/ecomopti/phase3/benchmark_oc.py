@@ -20,7 +20,7 @@ from ecomopti.phase3.dgp_v2 import generate_v2_splits
 from ecomopti.phase3.dgp_v4 import freeze_response_parameters
 
 FAMILIES = (
-    "null",
+    "null_effect",
     "constant",
     "risk_correlated",
     "risk_independent",
@@ -100,7 +100,7 @@ def _family_effects(base: dict[str, pd.DataFrame], family: str, target_mean: flo
     mixed_threshold = float(np.median(raw_train))
 
     params = {
-        "family": family, "target_train_mean_absolute_churn_reduction": float(target_mean),
+        "family": family, "target_train_mean_signed_churn_reduction": float(target_mean),
         "heterogeneity_amplitude": heterogeneity, "response_seed": int(response_seed),
         "training_only_thresholds": {"sparse_q80": score_threshold, "mixed_median": mixed_threshold},
     }
@@ -111,7 +111,7 @@ def _family_effects(base: dict[str, pd.DataFrame], family: str, target_mean: flo
     for split_name in ("train", "val", "test"):
         frame = base[split_name]
         n = len(frame)
-        if family == "null":
+        if family == "null_effect":
             delta = np.zeros(n, dtype=float)
         elif family == "constant":
             delta = np.full(n, target_mean, dtype=float)
@@ -369,7 +369,8 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
             "assignment_mechanism": "v2 covariate-dependent Bernoulli propensity",
         })
         for family_index, family in enumerate(FAMILIES):
-            for effect_index, effect in enumerate(EFFECT_LEVELS):
+            effect_grid = (0.0,) if family == "null_effect" else EFFECT_LEVELS;
+            for effect_index, effect in enumerate(effect_grid):
                 response_seed = seed + 100000 + pop_id * 10000 + family_index * 100 + effect_index
                 assignment_seed = seed + 200000 + pop_id * 10000 + family_index * 100 + effect_index
                 outcome_seed = seed + 300000 + pop_id * 10000 + family_index * 100 + effect_index
@@ -382,7 +383,7 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
                         result = _evaluate_context(generated, fraction, training_seed, capacity_fraction)
                         rows.append({
                             "context_id": context_id, "population_id": pop_id,
-                            "family": family, "target_effect_pp": effect * 100,
+                            "family": family, "target_train_effect_pp": effect * 100,
                             "training_fraction": fraction, "response_seed": response_seed,
                             "assignment_seed": assignment_seed, "outcome_seed": outcome_seed,
                             "training_seed": training_seed,
@@ -394,15 +395,15 @@ def run_pilot(phase1_splits: dict[str, pd.DataFrame], output_dir: str | Path,
                 except Exception as exc:
                     failures.append({
                         "context_id": context_id, "population_id": pop_id,
-                        "family": family, "target_effect_pp": effect * 100,
+                        "family": family, "target_train_effect_pp": effect * 100,
                         "error_type": type(exc).__name__, "error": str(exc),
                     })
     metrics = pd.DataFrame(rows)
-    failure_df = pd.DataFrame(failures)
+    failure_df = pd.DataFrame(failures, columns=["context_id", "population_id", "family", "target_train_effect_pp", "error_type", "error"])
     metrics.to_csv(out / "context_metrics.csv", index=False)
     failure_df.to_csv(out / "failure_log.csv", index=False)
     if not metrics.empty:
-        group_cols = ["family", "target_effect_pp", "training_fraction"]
+        group_cols = ["family", "target_train_effect_pp", "training_fraction"]
         summary = metrics.groupby(group_cols, dropna=False).agg(
             n_contexts=("context_id", "nunique"),
             intervention_rate=("intervention_selected", "mean"),
