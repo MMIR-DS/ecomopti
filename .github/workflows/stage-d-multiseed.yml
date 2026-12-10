@@ -1,6 +1,15 @@
 name: Stage D multi-seed economic policy evaluation
 
 on:
+  push:
+    branches:
+      - feature/stage-d-economic-optimizer
+    paths:
+      - 'src/ecomopti/phase4/**'
+      - 'src/ecomopti/phase3/dgp_v2.py'
+      - 'src/ecomopti/phase3/dgp_v4.py'
+      - 'requirements-stage-d.lock'
+      - '.github/workflows/stage-d-multiseed.yml'
   workflow_dispatch:
 
 permissions:
