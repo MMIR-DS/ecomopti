@@ -10,7 +10,9 @@ from .engine import (
 
 
 def run_budget_sweep(df, budgets=None, methods=None, max_customers=None):
-    budgets = [0.0, 100.0, 500.0, 1000.0] if budgets is None else list(budgets)
+    if budgets is None or len(budgets) == 0:
+        raise Phase4Error("budget sweep requires an explicit non-empty budget list")
+    budgets = list(budgets)
     methods = ["greedy", "ilp"] if methods is None else list(methods)
     rows = []
     for method in methods:
@@ -35,5 +37,5 @@ def run_method_comparison(df, budget, max_customers=None):
     for name, optimizer in (("greedy", greedy_optimize), ("ilp", ilp_optimize)):
         selected, metrics = optimizer(df, budget, max_customers=max_customers)
         rows.append(dict(metrics))
-    rows.append(evaluate_random_baseline(df, budget))
+    rows.append(evaluate_random_baseline(df, budget, max_customers=max_customers))
     return pd.DataFrame(rows)
