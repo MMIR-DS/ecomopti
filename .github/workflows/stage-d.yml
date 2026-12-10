@@ -33,7 +33,7 @@ jobs:
           cache: pip
           cache-dependency-path: |
             requirements-stage-d-tests.lock
-      - name: Install project and Phase 4 dependencies
+      - name: Install isolated Stage D test dependencies
         run: |
           python -m pip install --upgrade pip==24.3.1
           python -m pip install -r requirements-stage-d-tests.lock
