@@ -249,6 +249,8 @@ def run_stage_d_multiseed(
                         selected_val, val_metrics = ilp_optimizer(
                             candidates, budget=val_budget, max_customers=val_cap
                         )
+                        if not val_metrics["optimality_proven"] or not val_metrics.get("feasible_solution_available", False):
+                            raise RuntimeError("validation ILP did not prove an optimal feasible solution")
                         dr = dr_net_contributions(val, mu0, mu1, val_value, cost)
                         selected_mask = val[CUSTOMER_ID].astype(str).isin(
                             _selected_ids(selected_val)
@@ -303,6 +305,8 @@ def run_stage_d_multiseed(
                         uplift_selected, uplift_metrics = ilp_optimizer(
                             test_candidates, budget=test_budget, max_customers=test_cap
                         )
+                        if not uplift_metrics["optimality_proven"] or not uplift_metrics.get("feasible_solution_available", False):
+                            raise RuntimeError("locked-test uplift ILP did not prove an optimal feasible solution")
                         uplift_predicted_value = float(uplift_metrics["objective_value"])
                         uplift_solver_status = uplift_metrics["solver_status"]
                         uplift_optimality = bool(uplift_metrics["optimality_proven"])
@@ -340,6 +344,8 @@ def run_stage_d_multiseed(
                     oracle_selected, oracle_metrics = ilp_optimizer(
                         oracle_candidates, budget=test_budget, max_customers=test_cap
                     )
+                    if not oracle_metrics["optimality_proven"] or not oracle_metrics.get("feasible_solution_available", False):
+                        raise RuntimeError("oracle ILP did not prove an optimal feasible solution")
 
                     feasible_random_count = min(
                         test_cap,
@@ -386,7 +392,7 @@ def run_stage_d_multiseed(
                         "oracle_true_net_value": truth_value_oracle,
                         "uplift_advantage_over_risk": truth_value_uplift - truth_value_risk,
                         "uplift_advantage_over_random": truth_value_uplift - truth_value_random,
-                        "oracle_regret": truth_value_oracle - truth_value_uplift,
+                        "oracle_incumbent_gap": truth_value_oracle - truth_value_uplift,
                         "dr_uplift_value": dr_uplift_value,
                         "dr_risk_value": dr_risk_value,
                         "dr_advantage_over_risk": dr_uplift_value - dr_risk_value,
@@ -457,7 +463,7 @@ def run_stage_d_multiseed(
         metrics = (
             "uplift_true_net_value", "risk_true_net_value", "random_true_net_value",
             "oracle_true_net_value", "uplift_advantage_over_risk",
-            "uplift_advantage_over_random", "oracle_regret", "dr_uplift_value",
+            "uplift_advantage_over_random", "oracle_incumbent_gap", "dr_uplift_value",
             "dr_risk_value", "dr_advantage_over_risk",
         )
         summary = {}
@@ -504,6 +510,7 @@ def run_stage_d_multiseed(
             "locked_test_used_for_model_or_policy_selection": False,
             "simulator_truth_used_for_uplift_or_risk_selection": False,
             "oracle_uses_simulator_truth_for_evaluation_only": True,
+            "all_validation_and_test_ilps_require_proven_optimality": True,
             "prediction_artifacts_exclude_simulator_truth": True,
             "risk_baseline_uses_train_control_only_model": True,
             "random_baseline_uses_common_random_numbers_across_scenarios": True,
