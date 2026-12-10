@@ -23,7 +23,7 @@ from .config import DATA_DIR, REPORTS_DIR
 logger = logging.getLogger("phase4.engine")
 ARTIFACT_TYPE = "synthetic_six_month_p0_p1"
 ESTIMAND = "six_month_churn_probability"
-REQUIRED_METADATA = ["artifact_type", "estimand", "horizon_months", "split", "source_commit"]
+REQUIRED_METADATA = ["artifact_type", "estimand", "horizon_months", "split", "source_commit", "truth_status"]
 
 
 class Phase4Error(ValueError):
@@ -59,6 +59,7 @@ def load_economic_population(
         ("estimand", ESTIMAND),
         ("horizon_months", 6),
         ("split", split),
+        ("truth_status", "known_synthetic_truth"),
     ]:
         values = predictions[field].dropna().unique().tolist()
         if values != [expected]:
@@ -193,6 +194,33 @@ def ilp_optimize(df: pd.DataFrame, budget: float, max_customers=None,
     )
 
 
+
+def risk_only_baseline(df: pd.DataFrame, budget: float, max_customers=None):
+    """Feasible baseline prioritizing baseline churn risk, not treatment effect."""
+    _validate_optimizer_input(df, budget, max_customers)
+    if BASE_CHURN not in df.columns:
+        raise Phase4Error("risk-only baseline requires base_churn_probability")
+    ordered = df.sort_values(
+        [BASE_CHURN, TREATMENT_COST, CUSTOMER_ID],
+        ascending=[False, True, True],
+        kind="mergesort",
+    )
+    selected_indices = []
+    spent = 0.0
+    for index, row in ordered.iterrows():
+        cost = float(row[TREATMENT_COST])
+        if spent + cost > float(budget) + 1e-8:
+            continue
+        if max_customers is not None and len(selected_indices) >= max_customers:
+            break
+        selected_indices.append(index)
+        spent += cost
+    selected = df.loc[selected_indices].copy() if selected_indices else df.iloc[0:0].copy()
+    return selected, _metrics(
+        selected, budget, "risk_only", "HEURISTIC_BASELINE", False, len(df)
+    )
+
+
 def evaluate_random_baseline(df: pd.DataFrame, budget: float, repetitions: int = 200,
                              seed: int = 42) -> Dict:
     """Repeated random feasible allocations; descriptive baseline, not inference."""
@@ -235,6 +263,7 @@ def run_phase4(
 ) -> Dict:
     """Execute the contract-first synthetic Phase 4 workflow."""
     population = load_economic_population(prediction_artifact, split, margin_rate)
+    risk_selected, risk_metrics = risk_only_baseline(population, budget, max_customers)
     greedy_selected, greedy_metrics = greedy_optimize(population, budget, max_customers)
     ilp_selected, ilp_metrics = ilp_optimize(
         population, budget, max_customers, ilp_time_limit
@@ -245,10 +274,12 @@ def run_phase4(
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    risk_path = DATA_DIR / "selected_{}_risk_only.csv".format(split)
     greedy_path = DATA_DIR / "selected_{}_greedy.csv".format(split)
-    ilp_path = DATA_DIR / "selected_{}_ilp.csv".format(split)
+    oracle_path = DATA_DIR / "selected_{}_oracle_upper_bound.csv".format(split)
+    risk_selected.to_csv(risk_path, index=False)
     greedy_selected.to_csv(greedy_path, index=False)
-    ilp_selected.to_csv(ilp_path, index=False)
+    ilp_selected.to_csv(oracle_path, index=False)
 
     report = {
         "phase": "4",
@@ -274,16 +305,18 @@ def run_phase4(
             "signed_effects_preserved": True,
             "cost_subtracted_once": True,
         },
-        "greedy": greedy_metrics,
-        "ilp": ilp_metrics,
+        "risk_only_baseline": risk_metrics,
+        "greedy_approximation": greedy_metrics,
+        "oracle_upper_bound": ilp_metrics,
         "random_baseline": random_metrics,
         "artifacts": {
+            "risk_only_selection": str(risk_path),
             "greedy_selection": str(greedy_path),
-            "ilp_selection": str(ilp_path),
+            "oracle_upper_bound_selection": str(oracle_path),
         },
     }
     report_path = REPORTS_DIR / "economic_optimization_{}.json".format(split)
+    report["artifacts"]["report"] = str(report_path)
     with open(report_path, "w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)
-    report["artifacts"]["report"] = str(report_path)
     return report
