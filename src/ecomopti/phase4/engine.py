@@ -3,6 +3,7 @@
 Consumes an explicit, versioned synthetic p0/p1 artifact. It deliberately does
 not adapt legacy Phase 3 uplift arrays: Phase 3's current policy remains NO-GO.
 """
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -85,6 +86,8 @@ def load_economic_population(
         result = compute_synthetic_economics(merged, margin_rate=margin_rate)
         result.attrs["source_commit"] = commits[0]
         result.attrs["input_artifact_type"] = ARTIFACT_TYPE
+        digest = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+        result.attrs["prediction_artifact_sha256"] = digest
         return result
     except EconomicContractError as exc:
         raise Phase4Error(str(exc))
@@ -322,6 +325,7 @@ def run_phase4(
         "input_artifact": str(Path(prediction_artifact).resolve()),
         "input_artifact_type": ARTIFACT_TYPE,
         "source_commit": str(population.attrs.get("source_commit", "declared_in_input_artifact")),
+        "prediction_artifact_sha256": str(population.attrs["prediction_artifact_sha256"]),
         "margin_rate_assumption": float(margin_rate),
         "horizon_months": 6,
         "budget": float(budget),
