@@ -187,3 +187,24 @@ def test_policy_benchmark_rejects_fewer_than_one_thousand_random_draws():
     candidates = build_economic_candidates(_customers(), margin_rate=0.3)
     with pytest.raises(EconomicOptimizationError, match="at least 1000"):
         compare_policy_benchmarks(candidates, budget=9.0, random_draws=999)
+
+
+def test_risk_priority_tie_break_does_not_consult_uplift_estimates():
+    frame = pd.DataFrame(
+        {
+            CUSTOMER_ID: ["C1", "C2"],
+            BASELINE_RISK: [0.50, 0.50],
+            ESTIMATED_REDUCTION: [0.10, 0.01],
+            TRUE_REDUCTION: [0.05, 0.02],
+            "MonthlyCharges": [50.0, 50.0],
+            TREATMENT_COST: [2.0, 2.0],
+        }
+    )
+    first = build_economic_candidates(frame, margin_rate=0.3)
+    changed = frame.copy()
+    changed[ESTIMATED_REDUCTION] = [0.01, 0.10]
+    second = build_economic_candidates(changed, margin_rate=0.3)
+    selected_a, _ = risk_priority_optimizer(first, budget=2.0, max_customers=1)
+    selected_b, _ = risk_priority_optimizer(second, budget=2.0, max_customers=1)
+    assert selected_a[CUSTOMER_ID].tolist() == ["C1"]
+    assert selected_b[CUSTOMER_ID].tolist() == ["C1"]
