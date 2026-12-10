@@ -153,11 +153,13 @@ def greedy_optimize(df: pd.DataFrame, budget: float, max_customers=None):
     """Deterministic positive-net-value greedy approximation."""
     df = _validate_optimizer_input(df, budget, max_customers)
     candidates = df.copy()
-    candidates["_ratio"] = np.where(
-        candidates[TREATMENT_COST] > 0,
-        candidates[EXPECTED_NET_VALUE] / candidates[TREATMENT_COST],
-        np.where(candidates[EXPECTED_NET_VALUE] > 0, np.inf, -np.inf),
-    )
+    costs = candidates[TREATMENT_COST].to_numpy(dtype=float)
+    net_values = candidates[EXPECTED_NET_VALUE].to_numpy(dtype=float)
+    ratios = np.full(len(candidates), -np.inf, dtype=float)
+    positive_cost = costs > 0
+    ratios[positive_cost] = net_values[positive_cost] / costs[positive_cost]
+    ratios[(costs == 0) & (net_values > 0)] = np.inf
+    candidates["_ratio"] = ratios
     candidates = candidates[candidates[EXPECTED_NET_VALUE] > 0].sort_values(
         ["_ratio", EXPECTED_NET_VALUE, CUSTOMER_ID],
         ascending=[False, False, True],
@@ -183,7 +185,7 @@ def ilp_optimize(df: pd.DataFrame, budget: float, max_customers=None,
                  time_limit: int = 60):
     """Solve binary selection; never silently falls back or overstates optimality."""
     df = _validate_optimizer_input(df, budget, max_customers)
-    if not isinstance(time_limit, int) or time_limit <= 0:
+    if not isinstance(time_limit, int) or isinstance(time_limit, bool) or time_limit <= 0:
         raise Phase4Error("time_limit must be a positive integer")
     try:
         import pulp
@@ -200,7 +202,12 @@ def ilp_optimize(df: pd.DataFrame, budget: float, max_customers=None,
         problem += pulp.lpSum(x[i] for i in indices) <= max_customers
 
     solver = pulp.PULP_CBC_CMD(msg=False, timeLimit=time_limit)
-    status_code = problem.solve(solver)
+    try:
+        status_code = problem.solve(solver)
+    except Exception as exc:
+        raise Phase4Error(
+            "ILP solver execution failed: {}. No fallback was performed.".format(exc)
+        )
     status = pulp.LpStatus.get(status_code, "Unknown")
     if status != "Optimal":
         raise Phase4Error(
@@ -248,7 +255,7 @@ def evaluate_random_baseline(df: pd.DataFrame, budget: float, repetitions: int =
                              seed: int = 42, max_customers=None) -> Dict:
     """Repeated random feasible allocations; descriptive baseline, not inference."""
     df = _validate_optimizer_input(df, budget, max_customers)
-    if not isinstance(repetitions, int) or repetitions < 1:
+    if not isinstance(repetitions, int) or isinstance(repetitions, bool) or repetitions < 1:
         raise Phase4Error("repetitions must be positive")
     rng = np.random.default_rng(seed)
     values = []
