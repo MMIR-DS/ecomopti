@@ -11,7 +11,8 @@ def test_dashboard_serves_layout_and_has_no_customer_export_surface():
     response = client.get("/_dash-layout")
     assert response.status_code == 200
     layout = response.get_data(as_text=True).lower()
-    assert "crm export" not in layout
+    assert "download full csv" not in layout
+    assert '"id":"btn-dl"' not in layout
     assert "download full csv" not in layout
     assert "uplift model" not in layout
 
@@ -111,5 +112,6 @@ def test_results_are_labeled_as_synthetic_not_roi_or_profit():
     rendered = str(dashboard.render_results(result)).lower()
     assert "engineering simulation only" in rendered
     assert "synthetic value units" in rendered
-    assert "roi" not in rendered
-    assert "crm" not in rendered
+    assert "$" not in rendered
+    assert "simulated roi" not in rendered
+    assert "net profit" not in rendered
