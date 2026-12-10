@@ -162,3 +162,29 @@ def test_random_baseline_respects_optional_customer_capacity():
     # Every randomized feasible allocation can contain at most one item;
     # the average value cannot exceed the maximum single-row net value.
     assert result["mean_expected_net_value"] <= data[EXPECTED_NET_VALUE].max()
+
+
+
+def test_optimizer_rejects_nonfinite_economic_values():
+    data = _population()
+    data.loc[0, EXPECTED_NET_VALUE] = float("nan")
+    with pytest.raises(Phase4Error, match="finite numeric"):
+        greedy_optimize(data, budget=10.0)
+
+
+def test_ilp_nonoptimal_solver_status_fails_without_greedy_fallback(monkeypatch):
+    pulp = pytest.importorskip("pulp")
+    monkeypatch.setattr(
+        pulp.LpProblem,
+        "solve",
+        lambda self, solver=None: pulp.LpStatusNotSolved,
+    )
+    with pytest.raises(Phase4Error, match="No fallback was performed"):
+        ilp_optimize(_population(), budget=8.0)
+
+
+def test_risk_only_baseline_rejects_invalid_baseline_probabilities():
+    data = _population()
+    data["base_churn_probability"] = [0.1, 1.2, 0.3, 0.4]
+    with pytest.raises(Phase4Error, match="within"):
+        risk_only_baseline(data, budget=10.0)
