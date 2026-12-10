@@ -146,11 +146,7 @@ python -m src.ecomopti.phase3.build --model ensemble
 
 ### **Phase 4: Synthetic economic simulation**
 ```bash
-PYTHONPATH=src python -m ecomopti.phase4.build \\
-  --split val \\
-  --predictions-artifact path/to/known_synthetic_truth_val.csv \\
-  --margin-rate 0.25 \\
-  --budget 2500
+PYTHONPATH=src python -m ecomopti.phase4.build --split val --predictions-artifact path/to/known_synthetic_truth_val.csv --margin-rate 0.25 --budget 2500
 ```
 **Output**: risk-only and greedy selections, an exact ILP oracle upper-bound diagnostic, repeated random baseline summary, and a JSON report under `data/phase4/` and `reports/phase4/`. Every result is marked `decision_grade: false` and uses synthetic value units. See [the complete input contract](docs/phase4_input_contract.md).
 
