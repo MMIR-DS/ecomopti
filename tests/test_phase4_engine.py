@@ -8,6 +8,7 @@ from ecomopti.phase4.engine import (
     evaluate_random_baseline,
     greedy_optimize,
     ilp_optimize,
+    risk_only_baseline,
     load_economic_population,
     run_phase4,
 )
@@ -83,6 +84,7 @@ def _write_artifact(path, ids):
             "horizon_months": [6, 6],
             "split": ["val", "val"],
             "source_commit": ["abc123"] * 2,
+            "truth_status": ["known_synthetic_truth"] * 2,
         }
     ).to_csv(path, index=False)
 
@@ -139,3 +141,13 @@ def test_full_phase4_run_writes_selection_and_report(tmp_path, monkeypatch):
     assert report["phase3_policy_status"] == "NO_GO"
     assert (tmp_path / "data" / "selected_val_ilp.csv").is_file()
     assert (tmp_path / "reports" / "economic_optimization_val.json").is_file()
+
+
+
+def test_risk_only_baseline_uses_base_risk_and_remains_budget_feasible():
+    data = _population()
+    data["base_churn_probability"] = [0.10, 0.90, 0.80, 0.70]
+    selected, metrics = risk_only_baseline(data, budget=5.0)
+    assert selected["customerID"].tolist() == ["B"]
+    assert metrics["budget_feasible"] is True
+    assert metrics["method"] == "risk_only"
