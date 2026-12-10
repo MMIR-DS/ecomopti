@@ -12,9 +12,9 @@
 
 ## Design grid
 
-- DGP families: null; constant; risk-correlated; risk-independent; sparse nonlinear; mixed beneficial/adverse; test-only held-out mechanism reversal; v2-shaped reference; v4-shaped reference.
-- Mean absolute churn-reduction target levels: −0.50, 0, +0.25, +0.50, +0.75, +1.00 percentage points. These are exploratory grid anchors only, not approved practical MDEs.
-- Training fractions: 50%, 75%, 100% of each resampled training split. Validation and test sizes remain fixed.
+- DGP families: null_effect; constant; risk-correlated; risk-independent; sparse nonlinear; mixed beneficial/adverse; test-only held-out mechanism reversal; v2-shaped reference; v4-shaped reference.
+- Signed train-mean absolute churn-reduction target levels: −0.50, 0, +0.25, +0.50, +0.75, +1.00 percentage points. These are exploratory grid anchors only, not approved practical MDEs.
+- Training fractions: 50%, 75%, 100% of each resampled training split. The null-effect family is run only at the zero-effect cell; nonzero effect anchors are used by the non-null response families. Validation and test sizes remain fixed.
 - Outer Telco population draws: 2 for the initial pilot; this is intentionally too small for formal power, coverage, or type-I error claims.
 - Capacity: maximum 20%, with no-action allowed.
 - Candidate S-Learners: HistGradientBoosting and regularized interaction logistic. Select using validation DR value only; test is locked.
@@ -24,7 +24,7 @@
 
 Context-level outputs include absolute churn-effect bias/RMSE, test policy net value per 1,000, paired advantage over deployable risk priority, random and oracle values, absolute regret, selected count/fraction, harm share among selected customers, validation DR selection value, and whether intervention is selected. Group summaries report means, standard deviations, and Monte Carlo standard errors across the outer population contexts.
 
-The initial two-context pilot does **not** estimate formal confidence-interval coverage, decision-equivalence, or decision-grade power. It records every failed context in a failure log; failures are not silently dropped.
+The risk-independent family is residualized against baseline risk on the training split, so it targets zero linear association with p0 rather than asserting full statistical independence. The pilot uses the v2 covariate-dependent assignment mechanism only; randomized assignment remains a confirmatory sensitivity dimension. The initial two-context pilot does **not** estimate formal confidence-interval coverage, decision-equivalence, or decision-grade power. It records every failed context in a failure log; failures are not silently dropped.
 
 ## Economic sensitivity
 
