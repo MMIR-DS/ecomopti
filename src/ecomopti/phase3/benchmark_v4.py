@@ -314,7 +314,7 @@ def run_confirmation(
                     "chosen_model": chosen,
                     "validation_dr_hgb": candidate_dr_values["hgb_s"],
                     "validation_dr_interaction_logistic": candidate_dr_values["interaction_logistic"],
-                    "validation_dr_selected": candidate_dr_values[chosen],
+                    "validation_dr_selected": candidate_dr_values.get(chosen, 0.0),
                     "uplift_selected_n": int(uplift_selected.sum()),
                     "risk_selected_n": int(risk_selected.sum()),
                     "uplift_true_value": uplift_true,
