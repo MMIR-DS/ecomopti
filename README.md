@@ -134,8 +134,8 @@ Both services bind to loopback. The API rejects non-loopback clients and the das
 
 ## CI and verification
 
-[Latest full CI run #259](https://github.com/MMIR-DS/ecomopti/actions/runs/48667065786) passed:
-- Python 3.9 and Python 3.11 unit-test jobs: 61 passed each.
+[Latest full CI run #261](https://github.com/MMIR-DS/ecomopti/actions/runs/48667065786) passed:
+- Python 3.9 and Python 3.11 unit-test jobs: 67 passed each, including Phase 1 regression tests.
 - Phase 1 → Phase 2 artifact integration: passed.
 - Phase 2 artifact-dependent tests: passed.
 - Phase 4 known-synthetic-truth workflow and output-boundary assertions: passed.
