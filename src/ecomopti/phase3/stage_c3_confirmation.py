@@ -118,7 +118,7 @@ def _summarize_split(rows: list[dict]) -> dict:
 def main() -> None:
     split_frames = {
         split: pd.read_csv(ROOT / "data" / "splits" / (split + ".csv"))
-        for split in ("train", "val", "test")
+        for split in ("train", "val")
     }
     raw_path = ROOT / "data" / "raw" / "telco.csv"
     if not raw_path.exists():
@@ -155,6 +155,9 @@ def main() -> None:
             })
 
     selected_capacity, selection_means = select_capacity_from_validation(selection_rows)
+
+    # Load the test split only after capacity selection has been finalized.
+    split_frames["test"] = pd.read_csv(ROOT / "data" / "splits" / "test.csv")
 
     # Phase B: independent confirmation. The selected capacity is frozen.
     # Each confirmation seed evaluates validation and test; test never affects
