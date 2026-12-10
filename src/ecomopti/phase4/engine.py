@@ -54,6 +54,10 @@ def load_economic_population(
 
     if predictions.empty:
         raise Phase4Error("prediction artifact is empty")
+    for field in REQUIRED_METADATA:
+        if predictions[field].isna().any():
+            raise Phase4Error("prediction artifact metadata {} contains missing values".format(field))
+
     for field, expected in [
         ("artifact_type", ARTIFACT_TYPE),
         ("estimand", ESTIMAND),
