@@ -13,8 +13,7 @@ def test_dashboard_serves_layout_and_has_no_customer_export_surface():
     layout = response.get_data(as_text=True).lower()
     assert "download full csv" not in layout
     assert '"id":"btn-dl"' not in layout
-    assert "download full csv" not in layout
-    assert "uplift model" not in layout
+    assert '"id":"opt-model"' not in layout
 
 
 @pytest.mark.parametrize(
