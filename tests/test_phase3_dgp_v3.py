@@ -102,13 +102,25 @@ def test_bootstrap_reports_absolute_value_and_relative_comparison(tmp_path):
 def test_small_benchmark_selects_model_on_validation_and_keeps_test_separate(tmp_path):
     result = run_benchmark(
         _splits(), tmp_path / "benchmark", seeds=2,
-        bootstrap_replicates=0,
+        bootstrap_replicates=0, random_draws=10,
     )
     assert result["selected_model_from_validation_only"] in {"hgb_s", "interaction_logistic"}
     assert result["decision"]["test_model_selected_using_validation_only"] is True
     assert result["decision"]["seed_level_gate"] in {"GO", "NO-GO"}
-    assert result["decision"]["bootstrap_gate"] == "NO-GO / NOT RUN"
+    assert result["decision"]["bootstrap_gate"] == "NOT RUN"
+    assert result["validation"]["random_policy_value"]["n"] == 2
+    assert result["test"]["net_value_delta_vs_random"]["n"] == 2
     assert (tmp_path / "benchmark" / "locked_test_metrics.csv").exists()
+
+
+def test_bootstrap_gate_is_not_mislabeled_when_replicates_run(tmp_path):
+    result = run_benchmark(
+        _splits(), tmp_path / "bootstrap", seeds=2,
+        bootstrap_replicates=2, random_draws=3,
+    )
+    assert result["bootstrap"]["val"]["absolute_net_value"]["n"] == 2
+    assert result["bootstrap"]["test"]["absolute_net_value"]["n"] == 2
+    assert result["decision"]["bootstrap_gate"] in {"GO", "NO-GO"}
 
 
 @pytest.mark.parametrize("scenario", ["reference_infeasible", "low_cost_sensitivity", "higher_margin_sensitivity"])
