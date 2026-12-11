@@ -23,7 +23,7 @@ Phase 3's NO-GO is scoped to the tested estimator/policy procedure and evidence.
 - Phase 4 compares a risk-only baseline, greedy approximation, random feasible allocations, and an exact ILP oracle upper-bound using known synthetic truth.
 - The oracle is not a deployable policy. The tested Phase 4 output is always marked `decision_grade: false` and `phase3_policy_status: NO_GO`.
 - Synthetic value units are not currency, revenue, profit, CLV, or ROI.
-- No customer-level campaign list, CRM export, or campaign launch is supported.
+- No deployable customer-targeting list, CRM export, or campaign launch is supported. The Phase 4 CLI does write local diagnostic selection CSVs keyed by the public dataset's `customerID`; these are synthetic evaluation artifacts, not valid targeting instructions. The API and dashboard expose aggregate metrics only.
 
 See [Phase 4 input contract](docs/phase4_input_contract.md) and the [Phase 3 research status and evidence](#phase-3-research-status).
 
@@ -134,13 +134,11 @@ Both services bind to loopback. The API rejects non-loopback clients and the das
 
 ## CI and verification
 
-[Latest full CI run #261](https://github.com/MMIR-DS/ecomopti/actions/runs/48667065786) passed:
-- Python 3.9 and Python 3.11 unit-test jobs: 67 passed each, including Phase 1 regression tests.
-- Phase 1 → Phase 2 artifact integration: passed.
-- Phase 2 artifact-dependent tests: passed.
-- Phase 4 known-synthetic-truth workflow and output-boundary assertions: passed.
-- Phase 5 API tests: 8 passed.
-- Phase 6 dashboard tests: 11 passed.
+[Latest full PR CI run #273](https://github.com/MMIR-DS/ecomopti/actions/runs/48726211735) passed all five jobs on PR head `41abe6096e4a7a4ca4a8e26e4cd67268f53430d2`:
+- Python 3.9 and Python 3.11 unit-test suites.
+- Phase 1 → Phase 2 artifact integration and Phase 4 known-synthetic-truth workflow/output-boundary assertions.
+- Phase 5 API safety/lifecycle tests, including the regression test for the local API launcher's `src/` import path.
+- Phase 6 dashboard contract tests.
 
 The CI-generated Phase 4 fixture is test-only. CI success demonstrates code-contract and integration behavior on the synthetic fixture; it is not scientific validation or live runtime/security testing.
 
