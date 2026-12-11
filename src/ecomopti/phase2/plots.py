@@ -274,20 +274,20 @@ def plot_clv_residuals():
     
     X = pre.transform(df.drop(columns=["E", "T", "customerID", "survival_prob"]))
     fitted = model.predict(X)
-    actual = df["survival_prob"] * df["MonthlyCharges"] * HORIZON_MONTHS
-    residuals = actual - fitted
+    proxy_target = df["survival_prob"] * df["MonthlyCharges"] * HORIZON_MONTHS
+    proxy_residuals = proxy_target - fitted
     
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
     
     # Residuals vs Fitted
-    ax1.scatter(fitted, residuals, alpha=0.3, s=10)
+    ax1.scatter(fitted, proxy_residuals, alpha=0.3, s=10)
     ax1.axhline(y=0, color='r', linestyle='--', alpha=0.5)
     ax1.set_xlabel("Fitted six-month charge proxy")
     ax1.set_ylabel("Proxy residuals")
     ax1.set_title("Proxy residuals vs fitted")
     
     # Residual Distribution
-    ax2.hist(residuals, bins=50, alpha=0.7, color='steelblue', density=True)
+    ax2.hist(proxy_residuals, bins=50, alpha=0.7, color='steelblue', density=True)
     ax2.set_xlabel("Proxy residuals")
     ax2.set_ylabel("Density")
     ax2.set_title("Proxy residual distribution")
