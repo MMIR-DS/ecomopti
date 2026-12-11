@@ -113,6 +113,30 @@ def test_liveness_is_separate_from_readiness(local_client):
     assert ready["decision_grade"] is False
 
 
+def test_readiness_validation_is_cached_until_artifact_changes(tmp_path, monkeypatch):
+    from ecomopti.phase4 import engine
+
+    artifact = tmp_path / "synthetic.csv"
+    artifact.write_text("first", encoding="utf-8")
+    calls = []
+
+    def validate(path, split, margin_rate):
+        calls.append((path, split, margin_rate))
+        return object()
+
+    monkeypatch.setattr(engine, "load_economic_population", validate)
+    api._cached_phase4_artifact_readiness.cache_clear()
+    try:
+        assert api._phase4_artifact_is_ready(artifact) is True
+        assert api._phase4_artifact_is_ready(artifact) is True
+        assert len(calls) == 1
+        artifact.write_text("a different file version", encoding="utf-8")
+        assert api._phase4_artifact_is_ready(artifact) is True
+        assert len(calls) == 2
+    finally:
+        api._cached_phase4_artifact_readiness.cache_clear()
+
+
 def test_readiness_requires_in_repo_artifact(tmp_path, monkeypatch, local_client):
     configure_artifact(tmp_path, monkeypatch)
     assert local_client.get("/health/ready").json()["status"] == "ready"
