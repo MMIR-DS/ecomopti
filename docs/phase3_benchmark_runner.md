@@ -6,7 +6,7 @@ The research-only benchmark runner compares the fixed S/T/X/R/DR meta-learner su
 
 The Phase 1 split frames are the original historical source data. In particular, the train frame supplied as historical_train must retain historical churn label E.
 
-\`\`\`python
+~~~python
 from ecomopti.phase3.research.dgp_v2 import generate_v2_splits
 from ecomopti.phase3.research.scenarios import generate_scenario_splits
 from ecomopti.phase3.research.benchmark import run_meta_learner_benchmark
@@ -25,7 +25,7 @@ report = run_meta_learner_benchmark(
     output_path="reports/phase3/exact-null/benchmark.json",
     scenario_manifest=scenario["manifest"],
 )
-\`\`\`
+~~~
 
 For DGP v3, pass the splits returned by generate_v3_splits into the scenario generator in the same way. Keep the original Phase 1 training frame (including E) as historical_train.
 
