@@ -39,17 +39,17 @@ This file is the durable provenance index. If a retained workflow artifact or ex
 
 The independent audit correctly identified repeated evaluation, but the GitHub Actions history lets us distinguish nine workflow records from four actual pilot executions. The exact run IDs, branches, and commit SHAs were recovered from the Actions API. For each of the four runs that executed the pilot job, the benchmark source at that exact commit was inspected and contained the validation-plus-test evaluation loop.
 
-| Workflow run | Event | Head commit | Pilot job outcome | Test split evaluated? |
+| Workflow run | Event | Branch | Head commit | Pilot job outcome | Test split evaluated? |
 |---:|---|---|---|---|
-| [#1](https://github.com/MMIR-DS/ecomopti/actions/runs/48734078007) | push | `306041a2852567d15e0e1ad5611bd83731e6e0a1` | executed, success | yes |
-| [#2](https://github.com/MMIR-DS/ecomopti/actions/runs/48734115032) | push | `f983842445c26e1e02d1d3be1dc896eccf45e07a` | cancelled before a pilot job was created | no |
-| [#3](https://github.com/MMIR-DS/ecomopti/actions/runs/48734149781) | push | `f90d3fbabd792ab55925ead3f46ca95526a728aa` | cancelled before a pilot job was created | no |
-| [#4](https://github.com/MMIR-DS/ecomopti/actions/runs/48734169579) | pull_request | `f90d3fbabd792ab55925ead3f46ca95526a728aa` | executed, success | yes |
-| [#5](https://github.com/MMIR-DS/ecomopti/actions/runs/48734219509) | push | `e4795d579a211b03614d2f5857199145f939c742` | cancelled before a pilot job was created | no |
-| [#6](https://github.com/MMIR-DS/ecomopti/actions/runs/48734225728) | pull_request | `e4795d579a211b03614d2f5857199145f939c742` | cancelled before a pilot job was created | no |
-| [#7](https://github.com/MMIR-DS/ecomopti/actions/runs/48734336682) | push | `2eb38f8c7395b94ce9f26cff9f6174dd34bfed2e` | executed, success | yes |
-| [#8](https://github.com/MMIR-DS/ecomopti/actions/runs/48734342909) | pull_request | `2eb38f8c7395b94ce9f26cff9f6174dd34bfed2e` | pilot job skipped | no |
-| [#9](https://github.com/MMIR-DS/ecomopti/actions/runs/48735823240) | push | `623654bf5e36cd0fc988333baff634d468f30ac6` | executed, success | yes |
+| [#1](https://github.com/MMIR-DS/ecomopti/actions/runs/48734078007) | push | `research/phase3-pilot-run-20261211` | `306041a2852567d15e0e1ad5611bd83731e6e0a1` | executed, success | yes |
+| [#2](https://github.com/MMIR-DS/ecomopti/actions/runs/48734115032) | push | `research/phase3-pilot-run-20261211` | `f983842445c26e1e02d1d3be1dc896eccf45e07a` | cancelled before a pilot job was created | no |
+| [#3](https://github.com/MMIR-DS/ecomopti/actions/runs/48734149781) | push | `research/phase3-pilot-run-20261211` | `f90d3fbabd792ab55925ead3f46ca95526a728aa` | cancelled before a pilot job was created | no |
+| [#4](https://github.com/MMIR-DS/ecomopti/actions/runs/48734169579) | pull_request | `research/phase3-pilot-run-20261211` | `f90d3fbabd792ab55925ead3f46ca95526a728aa` | executed, success | yes |
+| [#5](https://github.com/MMIR-DS/ecomopti/actions/runs/48734219509) | push | `research/phase3-pilot-run-20261211` | `e4795d579a211b03614d2f5857199145f939c742` | cancelled before a pilot job was created | no |
+| [#6](https://github.com/MMIR-DS/ecomopti/actions/runs/48734225728) | pull_request | `research/phase3-pilot-run-20261211` | `e4795d579a211b03614d2f5857199145f939c742` | cancelled before a pilot job was created | no |
+| [#7](https://github.com/MMIR-DS/ecomopti/actions/runs/48734336682) | push | `research/phase3-pilot-run-20261211` | `2eb38f8c7395b94ce9f26cff9f6174dd34bfed2e` | executed, success | yes |
+| [#8](https://github.com/MMIR-DS/ecomopti/actions/runs/48734342909) | pull_request | `research/phase3-pilot-run-20261211` | `2eb38f8c7395b94ce9f26cff9f6174dd34bfed2e` | pilot job skipped | no |
+| [#9](https://github.com/MMIR-DS/ecomopti/actions/runs/48735823240) | push | `research/phase3-pilot-run-20261211` | `623654bf5e36cd0fc988333baff634d468f30ac6` | executed, success | yes |
 
 **Finding:** four actual pilot executions (#1, #4, #7, #9) evaluated the same Phase 1 test split. The other five workflow records did not execute the pilot job. Therefore the original test split is contaminated by four exploratory evaluations, not nine. This is still sufficient to disqualify it as an untouched holdout.
 
