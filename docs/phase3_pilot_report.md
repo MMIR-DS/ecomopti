@@ -49,3 +49,8 @@ Any future causal-targeting investigation is a new research phase. It should sta
 An earlier detailed summary referenced run 48734336682, head 2eb38f8…, and digest b630259…. Those values do not identify the latest pilot documented here and are superseded. The canonical current pilot references are run 48735823240 and digest d2d1711aabb1e6da9674e098bcef294ff7788ee6a0877967db26aac857384d13.
 
 The original test split was evaluated more than once in exploratory pilot work; it is now marked contaminated. The latest fully green PR #29 CI baseline is separate from the pilot: [run #48750451569](https://github.com/MMIR-DS/ecomopti/actions/runs/48750451569), PR head cb1a8540abbcebadcd57422180e5fa17921d6d72, merged as 43ec3f1a342ae9052725ceb1a63fbaca9890dbf0. CI verifies software contracts and synthetic fixtures, not scientific validity.
+
+
+### Historical random baseline terminology
+
+Older pilot artifacts call the random comparator `random_feasible`. It was feasible only with respect to the top-k capacity limit; it did not enforce a treatment budget. The current benchmark output calls this comparator `random_capacity_limited` to avoid implying Phase 4 budget feasibility.
