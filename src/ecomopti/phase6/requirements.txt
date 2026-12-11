@@ -1,6 +1,6 @@
 # Pinned local dashboard runtime dependencies.
-dash==2.18.2
-dash-bootstrap-components==1.6.0
+dash==4.5.2
+dash-bootstrap-components==2.0.4
 requests==2.33.0
 
 flask==3.1.3
