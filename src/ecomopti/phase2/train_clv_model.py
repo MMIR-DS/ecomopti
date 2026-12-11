@@ -52,11 +52,11 @@ def main():
     
     # === DROP LEAKAGE COLUMNS DIRECTLY (Surgical Strike) ===
     # These columns are used for target computation but must NOT be features
-    drop_leakage_cols = ["E", "T", "customerID", "survival_prob", "MonthlyCharges","tenure",'base_clv_proxy']
+    drop_leakage_cols = ["E", "T", "customerID", "survival_prob", "MonthlyCharges", "tenure", "base_clv_proxy"]
     
     # Drop from training data
     X_train_raw = train.drop(columns=drop_leakage_cols)
-    y_train = train["base_clv"].values
+    y_train = train["base_clv_proxy"].values
     
     # Get remaining feature names
     selected_features = X_train_raw.columns.tolist()
@@ -108,7 +108,7 @@ def main():
         df["base_clv_proxy"] = df["survival_prob"] * df["MonthlyCharges"] * HORIZON_MONTHS
         
         # Drop leakage columns
-        X_raw = df.drop(columns=drop_leakage_cols + ["base_clv"])
+        X_raw = df.drop(columns=drop_leakage_cols)
         X = feature_selector.transform(X_raw)
         X_df = pd.DataFrame(X, columns=selected_features, index=df.index)
         
