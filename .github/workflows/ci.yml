@@ -75,7 +75,7 @@ jobs:
       - name: Run artifact-independent unit tests
         env:
           PYTHONPATH: src
-        run: python -m pytest -q -rs --cov=ecomopti --cov-report=term-missing --cov-fail-under=80 tests/test_phase1.py tests/test_phase1_atomic_publish.py tests/test_phase2_unit.py tests/test_contracts.py tests/test_phase3_research_foundation.py tests/test_phase3_meta_learners.py tests/test_phase3_scenarios.py tests/test_phase3_benchmark.py tests/test_phase4_economics.py tests/test_phase4_engine.py tests/test_phase3_policy_ties.py
+        run: python -m pytest -q -rs --cov=ecomopti --cov-report=term-missing --cov-fail-under=80 tests/test_phase1.py tests/test_phase1_atomic_publish.py tests/test_phase2_unit.py tests/test_contracts.py tests/test_phase3_research_foundation.py tests/test_phase3_meta_learners.py tests/test_phase3_scenarios.py tests/test_phase3_benchmark.py tests/test_phase3_pilot_script.py tests/test_phase4_economics.py tests/test_phase4_engine.py tests/test_phase3_policy_ties.py
 
   phase2-integration:
     name: Phase 1 to Phase 2 artifact integration
@@ -271,4 +271,4 @@ jobs:
       - name: Run Phase 6 dashboard tests
         env:
           PYTHONPATH: src
-        run: python -m pytest -q -rs tests/test_phase6_dashboard.py
+        run: python -m pytest -q -rs tests/test_phase6_dashboard.py tests/test_phase6_browser.py
