@@ -1,4 +1,4 @@
-# Minimal Phase 6 local dashboard dependencies
-dash>=2.17,<4
-dash-bootstrap-components>=1.6,<3
-requests>=2.32,<3
+# Pinned local dashboard runtime dependencies.
+dash==2.18.2
+dash-bootstrap-components==1.6.0
+requests==2.32.3
