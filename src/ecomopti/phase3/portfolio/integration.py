@@ -9,7 +9,6 @@ import pandas as pd
 
 from ecomopti.phase3.research.estimators import MetaLearner
 from ecomopti.phase3.research.scenarios import generate_scenario_splits
-from ecomopti.phase4.estimated import run_estimated_phase4
 from .runner import _features
 from .phase4_adapter import (
     build_estimated_prediction_artifact,
@@ -86,6 +85,8 @@ def run_phase3_to_phase4(
         rank_correlation = float(
             pd.Series(estimated_tau).corr(pd.Series(true_tau), method="spearman")
         )
+
+    from ecomopti.phase4.estimated import run_estimated_phase4
 
     phase4_report = run_estimated_phase4(
         prediction_artifact=str(artifact_path),
