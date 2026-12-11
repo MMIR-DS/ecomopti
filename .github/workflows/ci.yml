@@ -102,6 +102,9 @@ jobs:
           assert report["decision_grade"] is False
           assert report["phase3_policy_status"] == "NO_GO"
           assert report["oracle_upper_bound"]["optimality_proven"] is True
+          assert report["oracle_upper_bound"]["solver_status"] == "Optimal"
+          assert report["oracle_upper_bound"]["solver_solution_status"] == "Optimal Solution Found"
+          assert report["oracle_upper_bound"]["relative_gap_tolerance_requested"] == 0.0
           assert report["oracle_upper_bound"]["budget_feasible"] is True
           assert report["risk_only_baseline"]["budget_feasible"] is True
           assert report["greedy_approximation"]["budget_feasible"] is True
