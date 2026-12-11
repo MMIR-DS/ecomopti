@@ -18,15 +18,14 @@ The only supported Phase 4 input is an explicit CSV of known synthetic six-month
 | `split` | Constant selected split: `train`, `val`, or `test` |
 | `source_commit` | Non-empty source commit identifier, constant across the artifact |
 | `truth_status` | Constant `known_synthetic_truth`; model predictions are not accepted as oracle truth |
-| `truth_status` | Constant `known_synthetic_truth` |
 
 The Phase 1 split must contain `customerID` and `MonthlyCharges`. Missing, duplicate, unexpected, stale, or incomplete customer IDs cause a hard failure. Row order is not used for alignment.
 
 ## Equations
 
 - (Delta p = p_0 - p_1), with positive values indicating reduced churn.
-- (M = MonthlyCharges 	imes 6 	imes margin_rate).
-- Gross expected retained contribution (= Delta p 	imes M).
+- (M = MonthlyCharges \times 6 \times margin_rate).
+- Gross expected retained contribution (= Delta p \times M).
 - Expected net value (= gross - treatment_cost).
 
 The margin rate is an explicit CLI input and must be between zero and one. It is a synthetic assumption. Costs are subtracted exactly once. Signed effects are preserved. The output report records the declared source commit and SHA-256 of the exact input CSV.
