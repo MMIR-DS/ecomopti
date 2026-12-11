@@ -193,3 +193,36 @@ def test_multiseed_suite_keeps_seed_axes_and_writes_replicate_reports(tmp_path):
     summary = report["summary_across_replicates"]["smooth_heterogeneous"]["s"]
     assert summary["validation_effect_metrics"]["cate_rmse_pehe"]["n"] == 2
     assert (tmp_path / "suite" / "suite_summary.json").exists()
+
+
+from ecomopti.phase3.portfolio.policy import evaluate_policy, greedy_budget_selection, synthetic_oracle_selection
+
+
+def test_portfolio_policy_enforces_budget_capacity_and_oracle_bound():
+    costs = np.array([4.0, 3.0, 2.0, 5.0])
+    values = np.array([8.0, 6.0, 3.0, -1.0])
+    budget, capacity = 7.0, 2
+    greedy = greedy_budget_selection(values, costs, budget, capacity, positive_only=True)
+    oracle = synthetic_oracle_selection(values, costs, budget, capacity)
+    assert greedy.sum() <= capacity
+    assert costs[greedy].sum() <= budget + 1e-8
+    assert oracle.sum() <= capacity
+    assert costs[oracle].sum() <= budget + 1e-8
+    assert values[oracle].sum() >= values[greedy].sum() - 1e-8
+
+
+def test_portfolio_policy_exact_null_metrics():
+    costs = np.array([2.0, 2.0, 2.0])
+    selected = greedy_budget_selection(np.array([0.5, 0.1, -0.1]), costs, 4.0, 2, positive_only=True)
+    metrics = evaluate_policy(selected, costs, 4.0, np.zeros(3), np.zeros(3), np.zeros(3))
+    assert metrics["budget_feasible"]
+    assert metrics["true_expected_incremental_net_value"] == 0.0
+    assert metrics["spend"] == 2.0
+    assert selected.sum() == 1
+
+
+def test_portfolio_runner_rejects_truth_leakage():
+    from ecomopti.phase3.portfolio.runner import _features
+    frame = pd.DataFrame({"tenure": [1.0, 2.0], "true_p0": [0.1, 0.2]})
+    with pytest.raises(ValueError, match="forbidden"):
+        _features(frame, ["tenure", "true_p0"], "test")
