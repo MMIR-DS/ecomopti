@@ -139,7 +139,10 @@ def test_simulation_uses_phase4_contract_and_returns_aggregate_only(
         assert "--predictions-artifact" in command
         assert str(artifact) in command
         assert "ecomopti.phase3" not in " ".join(command)
-        report_path = tmp_path / api.REPORT_RELATIVE_PATH
+        assert "--report-dir" in command
+        assert "--selection-dir" in command
+        report_dir = Path(command[command.index("--report-dir") + 1])
+        report_path = report_dir / "economic_optimization_val.json"
         report_path.parent.mkdir(parents=True)
         report_path.write_text(json.dumps(valid_report()), encoding="utf-8")
         return subprocess.CompletedProcess(command, 0, "simulation ok", "")
