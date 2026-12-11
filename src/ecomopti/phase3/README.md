@@ -47,7 +47,24 @@ Evidence: [GitHub Actions exploratory pilot #9](https://github.com/MMIR-DS/ecomo
 
 ## Relationship to Phase 4
 
-Phase 4 does not consume Phase 3 predictions. It requires a separately supplied, ID-keyed artifact containing known synthetic six-month `p0` and `p1` truth. This is an engineering integration fixture, not a validated uplift-model output or deployable recommendation.
+There are now two deliberately separate Phase 4 paths:
+
+1. **Known-synthetic-truth benchmark:** the original Phase 4 CLI still consumes a separately supplied, ID-keyed artifact containing known synthetic six-month `p0` and `p1`. This remains the synthetic oracle benchmark.
+2. **Version A estimated-input experiment:** a new adapter combines known synthetic baseline risk `p0` with the Phase 3 estimated effect `tau_hat = E[Y(1)-Y(0)|X]`, then calculates `p1_hat = p0 + tau_hat`. Negative `tau_hat` is beneficial because `Y=1` denotes churn.
+
+After Phase 1 splits exist, run the end-to-end Version A experiment from the repository root:
+
+```bash
+PYTHONPATH=src python scripts/run_phase3_phase4_integration.py \
+  --scenario smooth_heterogeneous \
+  --learner t \
+  --budget 2500 \
+  --margin-rate 0.25
+```
+
+The workflow writes the estimated input artifact, Phase 4 report, and an integration JSON report under `reports/phase3/phase4_integration/`. It evaluates allocations separately against known synthetic truth after optimization; true treated outcomes/effects are not included in the optimizer's input artifact. The estimated-input ILP is labelled `estimated_input_ilp_optimum`: it is exact conditional on estimated values, not a true oracle.
+
+Version A is a mixed-evidence engineering simulation (known synthetic baseline + estimated synthetic treatment effect). It does not make Phase 3 decision-grade, and it is not exposed through Phase 5 or Phase 6. Every result remains `decision_grade: false`.
 
 See the [Phase 4 input contract](../../../docs/phase4_input_contract.md).
 
@@ -73,4 +90,4 @@ Outputs are written under reports/phase3/portfolio_demo/ as a Markdown report, J
 
 The workflow compares S- and T-Learners on synthetic treatment/outcome data; compares no action, random allocation, historical snapshot churn-risk ranking, estimated-uplift value ranking, and an exact synthetic oracle; and enforces both a synthetic monetary budget and a contact-capacity limit. It reports selected count, spend, expected incremental net value under known synthetic truth, harmful-action share, and regret versus the synthetic oracle.
 
-The uplift policy is a transparent greedy value-per-cost heuristic. The oracle solves the binary budget/capacity problem exactly using known simulator truth and is only an upper bound within that synthetic exercise. Neither output is a real campaign estimate or production recommendation. Validation is illustrative rather than confirmatory, the contaminated test split is excluded, and no Phase 3 estimate is passed to Phase 4.
+The uplift policy is a transparent greedy value-per-cost heuristic. The oracle solves the binary budget/capacity problem exactly using known simulator truth and is only an upper bound within that synthetic exercise. Neither output is a real campaign estimate or production recommendation. Validation is illustrative rather than confirmatory, the contaminated test split is excluded, and the Version A Phase 3 → Phase 4 path is a separate mixed-evidence engineering experiment, not a deployment policy.
