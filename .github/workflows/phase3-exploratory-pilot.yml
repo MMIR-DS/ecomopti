@@ -48,6 +48,7 @@ jobs:
         run: |
           python - <<'PY'
           import json
+          import os
           from pathlib import Path
 
           report = json.loads(
@@ -81,7 +82,7 @@ jobs:
               "These figures are descriptive pilot summaries, not population confidence intervals. "
               "Do not select a production model or tune against this test split.",
           ]
-          with open("${{ github.step_summary }}", "a", encoding="utf-8") as handle:
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
               handle.write("\n".join(lines) + "\n")
           print("\n".join(lines))
           PY
