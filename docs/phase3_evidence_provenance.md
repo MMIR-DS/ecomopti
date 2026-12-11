@@ -56,5 +56,5 @@ The independent audit correctly identified repeated evaluation, but the GitHub A
 - The exact source code at each executed run's head SHA was checked; each contained `for split_name, frame in (("validation", val), ("test", test))`.
 - The Phase 1 split source was unchanged across these runs; the test split was not an independent fresh holdout for each run.
 - **Decision:** the original Phase 1 test split is contaminated for Phase 3 research. It must not be used for tuning, model selection, confirmatory inference, or a GO decision.
-- New benchmark code evaluates validation only and emits `evaluation_split=validation` and `test_split_used=false`. This prevents further test reuse but does not restore the historical holdout.
+- New benchmark code evaluates validation only and emits `evaluation_split=validation` and `test_split_evaluated=false`. This prevents further test reuse but does not restore the historical holdout.
 - Any future confirmatory study requires a newly designed evaluation protocol and independent population or genuinely new treatment/outcome data. Repartitioning the same snapshot alone does not establish external-population validity.
