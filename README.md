@@ -158,7 +158,7 @@ Both services bind to loopback. The API rejects non-loopback clients and the das
 
 ## CI and verification
 
-The post-merge main-branch CI run [#618](https://github.com/MMIR-DS/ecomopti/actions/runs/48785596731) passed on commit `089bbb168974b59ffe24225f8701918ea3691931`. All six jobs completed successfully, including Python 3.9 and 3.11 unit suites, lint/coverage/dependency audit, Phase 1–2 artifact integration with the Phase 4 synthetic workflow, Phase 5 API tests, and Phase 6 dashboard tests.
+The post-merge main-branch CI run [#618](https://github.com/MMIR-DS/ecomopti/actions/runs/48785596731) passed on commit `089bbb168974b59ffe24225f8701918ea3691931`. All six jobs completed successfully, including Python 3.9 and 3.11 unit suites, lint/coverage/dependency audit, Phase 1–2 artifact integration with the Phase 4 synthetic workflow, Phase 5 API tests, and Phase 6 dashboard tests.\n\nThe current feature-branch implementation was independently verified by [CI run #655](https://github.com/MMIR-DS/ecomopti/actions/runs/48860309691) on commit `b2a4c1ac605abbbe93fffa030b478962cbab7bf7`. All six jobs passed, including the new Phase 5 v1 API and Phase 6 two-mode dashboard tests. The branch remains unmerged; main was not changed.
 
 CI success demonstrates software-contract behavior on declared synthetic fixtures; it does not establish causal validity, real campaign impact, production readiness, or external security validation.
 

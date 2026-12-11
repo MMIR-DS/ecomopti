@@ -52,7 +52,7 @@ The response reports aggregate engineering-simulation metrics only. Every result
 ## Lifecycle and limitations
 
 - Opaque random job IDs; no request-derived IDs or filesystem-based status lookup.
-- One active job at a time; bounded in-memory history (100 jobs).
+- One active job at a time per API surface; legacy and v1 job registries are separate, each with bounded in-memory history (100 jobs).
 - Each job writes reports and selection diagnostics under UUID-scoped directories, avoiding collisions with manual CLI runs or other API processes.
 - Subprocess exit codes are checked; a nonzero exit, invalid report, or 15-minute timeout marks the job failed.
 - Job state is in memory and disappears on process restart. Run exactly one Uvicorn worker. This is not a durable multi-user job system.
