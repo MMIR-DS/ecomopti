@@ -128,6 +128,7 @@ def run_pipeline(raw_filename: str = "telco.csv"):
             "churn_rate_val": float(val["E"].mean()),
             "churn_rate_test": float(test["E"].mean()),
             "feature_count": len(preprocessor.get_feature_names_out()),
+            "artifact_layout_version": 2,
             "artifact_names": {
                 "categorical_pipeline": "categorical_pipeline.pkl",
                 "numeric_imputer": "numeric_imputer.pkl",
