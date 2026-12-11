@@ -17,7 +17,7 @@
 
 ## Holdout contamination disclosure
 
-**The Phase 1 test split is not an untouched holdout.** The independent audit identified repeated exploratory evaluation of this split across Phase 3 pilot iterations. The exact contents of every earlier workflow run have not all been independently reconstructed; therefore this report does not claim a one-time test evaluation or a clean test-set estimate. All values below are historical exploratory diagnostics conditional on the fixed Phase 1 rows and must not be used for model selection, confirmatory inference, or a future GO claim.
+**The Phase 1 test split is not an untouched holdout.** The Actions history has now been reconstructed: nine workflow records existed, but only four pilot jobs actually executed (#1, #4, #7, and #9). The exact benchmark source at each executed commit evaluated both validation and test. Therefore the Phase 1 test split was evaluated four times and is contaminated; this report does not claim a one-time evaluation or a clean test-set estimate. All values below are historical exploratory diagnostics conditional on the fixed Phase 1 rows and must not be used for model selection, confirmatory inference, or a future GO claim.
 
 The benchmark runner has been changed to evaluate validation only. The historical test split is deliberately excluded from subsequent benchmark runs. This does not restore its independence.
 
