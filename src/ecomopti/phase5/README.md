@@ -1,6 +1,6 @@
-# Phase 5 — Local Simulation API
+# Phase 5 — Unified Local API
 
-Phase 5 is intentionally a **single-process, loopback-only demonstration API**. It exposes only the Phase 4 six-month synthetic economic simulation. It does not run Phase 1–3, consume uplift model outputs, create campaign recommendations, or expose CRM/customer-level exports.
+Phase 5 is a **single-process, loopback-only demonstration API**. Its versioned v1 surface exposes observed-data analytics, a Phase 2 score-only risk-priority simulation, and a separate Phase 4 known-synthetic-truth benefit simulation. The legacy Phase 4 endpoint remains available for compatibility. It does not run Phase 1–3, consume learned uplift outputs, create campaign recommendations, or expose CRM/customer-level exports.
 
 ## Install and launch
 
@@ -60,7 +60,7 @@ The response reports aggregate engineering-simulation metrics only. Every result
 - Phase 3 remains scientifically NO-GO. The Phase 4 oracle uses known synthetic truth and is an upper-bound diagnostic, not a deployable policy.
 
 
-Readiness validation is cached by the configured artifact's resolved path, modification timestamp, and size. If the artifact changes, the API re-runs the Phase 4 schema and solver checks; repeated dashboard health polls do not repeatedly parse an unchanged CSV.
+Legacy Phase 4 readiness validation is cached by the configured artifact's resolved path, modification timestamp, and size. The v1 readiness endpoint separately validates the Phase 2 classifier artifacts, survival metric files, configured Phase 4 artifact contract, and solver availability. Readiness is technical only, not scientific or production approval.
 
 
 ## Versioned product API (v1)
