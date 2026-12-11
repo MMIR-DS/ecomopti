@@ -184,6 +184,11 @@ jobs:
           path: |
             docs/phase2_results.md
             docs/assets/phase2/*.png
+            artifacts/phase2/classification/models/churn_classification_metrics.json
+            artifacts/phase2/synthetic/classification/manifest.json
+            artifacts/phase2/synthetic/survival_ph/manifest.json
+            artifacts/phase2/synthetic/survival_non_ph/manifest.json
+            artifacts/phase2/synthetic/evaluation/evaluation.json
           if-no-files-found: error
           retention-days: 30
       - name: Build Phase 4 test-only known-synthetic-truth artifact
