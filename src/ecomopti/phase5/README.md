@@ -61,3 +61,20 @@ The response reports aggregate engineering-simulation metrics only. Every result
 
 
 Readiness validation is cached by the configured artifact's resolved path, modification timestamp, and size. If the artifact changes, the API re-runs the Phase 4 schema and solver checks; repeated dashboard health polls do not repeatedly parse an unchanged CSV.
+
+
+## Versioned product API (v1)
+
+The original `/phase4/simulations` and `/jobs/{job_id}` endpoints remain available for compatibility. The versioned API is mounted under `/v1`:
+
+- `GET /v1/health/live` and `GET /v1/health/ready` — liveness and artifact-presence readiness.
+- `GET /v1/analytics/churn/summary?split=val` — aggregate snapshot-classification metrics and provenance.
+- `GET /v1/analytics/churn/candidates?split=val` — local demo IDs and snapshot scores for the cost editor. These are not CRM exports.
+- `GET /v1/analytics/survival/summary` — Cox/RSF aggregate diagnostics with the exploratory-data warning.
+- `POST /v1/simulations/risk-priority` — exact budget/capacity allocation maximizing Phase 2 snapshot score mass.
+- `POST /v1/simulations/synthetic-benefit` — separate Phase 4 workflow using only configured known-synthetic-truth p0/p1 data and explicit user assumptions.
+- `GET /v1/jobs/{job_id}` — isolated in-memory job status/result.
+
+Both simulation requests require a positive budget and nonnegative default intervention cost. Sparse overrides use `cost_overrides` keyed by exact candidate ID. Unknown IDs and non-finite/negative costs are rejected. Synthetic-benefit mode additionally requires an explicit margin-rate assumption. All completed outputs are aggregate-only, carry evidence metadata and limitations, and set `decision_grade: false` / `phase3_policy_status: NO_GO`.
+
+Risk-priority optimizes snapshot score mass only. It does not estimate treatment benefit, saved churn, incremental value, or ROI. Synthetic-benefit remains a hypothetical scenario under known generated effects; its oracle is not a deployable strategy. The v1 routes share the existing loopback-only application boundary and remain single-process/in-memory.
