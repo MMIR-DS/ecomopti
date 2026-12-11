@@ -19,7 +19,7 @@ import uuid
 import hashlib
 import json
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 from sklearn.model_selection import train_test_split
 from .config import ROOT, RAW_DIR, SPLITS_DIR, ARTIFACTS_DIR, RANDOM_STATE, METADATA_COLS, ensure_dirs
 from .preprocess import clean_data, get_feature_preprocessor, transform_split
@@ -27,6 +27,10 @@ from .schemas import validate_cleaned, validate_processed
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("phase1.pipeline")
+
+# Immutable public Telco snapshot contract for the tracked portfolio dataset.
+EXPECTED_RAW_ROW_COUNT = 7043
+EXPECTED_RAW_SHA256 = "16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91"
 
 def _publish_outputs(staged_splits: Path, staged_artifacts: Path) -> None:
     """Publish both Phase 1 output directories with rollback on a failed swap."""
@@ -62,7 +66,7 @@ def run_pipeline(raw_filename: str = "telco.csv"):
         raise ValueError(f"Invalid filename (path traversal detected): {raw_filename}")
 
     manifest = {
-        "run_timestamp": datetime.utcnow().isoformat(),
+        "run_timestamp": datetime.now(timezone.utc).isoformat(),
         "raw_filename": raw_filename,
         "random_state": RANDOM_STATE,
         "survival_target_provenance": {
@@ -89,8 +93,26 @@ def run_pipeline(raw_filename: str = "telco.csv"):
     if not raw_path.exists():
         raise FileNotFoundError(f"Raw data not found: {raw_path}")
     with open(raw_path, "rb") as f:
-        manifest["raw_data_sha256"] = hashlib.sha256(f.read()).hexdigest()
+        raw_sha256 = hashlib.sha256(f.read()).hexdigest()
+    if raw_filename == "telco.csv" and raw_sha256 != EXPECTED_RAW_SHA256:
+        raise ValueError(
+            "Tracked Telco snapshot SHA-256 mismatch. Update the data provenance contract "
+            "deliberately before using a different source snapshot."
+        )
+    manifest["raw_data_sha256"] = raw_sha256
+    manifest["expected_raw_row_count"] = (
+        EXPECTED_RAW_ROW_COUNT if raw_filename == "telco.csv" else None
+    )
+    manifest["expected_raw_sha256"] = (
+        EXPECTED_RAW_SHA256 if raw_filename == "telco.csv" else None
+    )
     df_raw = pd.read_csv(raw_path)
+    if raw_filename == "telco.csv" and len(df_raw) != EXPECTED_RAW_ROW_COUNT:
+        raise ValueError(
+            "Tracked Telco snapshot row count mismatch: expected {}, found {}.".format(
+                EXPECTED_RAW_ROW_COUNT, len(df_raw)
+            )
+        )
 
     # The staging directory is on the same filesystem as final outputs. A failed
     # build leaves the last successful split and artifact directories untouched.
@@ -118,8 +140,8 @@ def run_pipeline(raw_filename: str = "telco.csv"):
             processed.to_csv(staged_splits / f"{split_name}.csv", index=False)
 
         joblib.dump(preprocessor, staged_artifacts / "preprocessor.pkl")
-        joblib.dump(preprocessor.named_transformers_["cat"], staged_artifacts / "encoder.pkl")
-        joblib.dump(preprocessor.named_transformers_["num"], staged_artifacts / "scaler.pkl")
+        joblib.dump(preprocessor.named_transformers_["cat"], staged_artifacts / "categorical_pipeline.pkl")
+        joblib.dump(preprocessor.named_transformers_["num"], staged_artifacts / "numeric_imputer.pkl")
         manifest.update({
             "train_rows": len(train),
             "val_rows": len(val),
@@ -128,6 +150,12 @@ def run_pipeline(raw_filename: str = "telco.csv"):
             "churn_rate_val": float(val["E"].mean()),
             "churn_rate_test": float(test["E"].mean()),
             "feature_count": len(preprocessor.get_feature_names_out()),
+            "artifact_layout_version": 2,
+            "artifact_names": {
+                "categorical_pipeline": "categorical_pipeline.pkl",
+                "numeric_imputer": "numeric_imputer.pkl",
+                "preprocessor": "preprocessor.pkl",
+            },
         })
         (staged_artifacts / "manifest.json").write_text(
             json.dumps(manifest, indent=2), encoding="utf-8"
@@ -135,7 +163,7 @@ def run_pipeline(raw_filename: str = "telco.csv"):
 
         for split_name in ("train", "val", "test"):
             validate_processed(pd.read_csv(staged_splits / f"{split_name}.csv"))
-        required = ("preprocessor.pkl", "encoder.pkl", "scaler.pkl", "manifest.json")
+        required = ("preprocessor.pkl", "categorical_pipeline.pkl", "numeric_imputer.pkl", "manifest.json")
         if not all((staged_artifacts / name).is_file() for name in required):
             raise RuntimeError("Phase 1 staging is incomplete; existing outputs were preserved.")
 

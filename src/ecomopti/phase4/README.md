@@ -8,7 +8,9 @@ Phase 4 is an isolated, contract-first simulation. It does not consume legacy Ph
 
 1. Install the root requirements.
 2. Generate Phase 1 splits.
-3. Prepare a CSV that satisfies [the Phase 4 input contract](../../../docs/phase4_input_contract.md).
+3. Build the clearly synthetic local demo artifact, or prepare another CSV that satisfies [the Phase 4 input contract](../../../docs/phase4_input_contract.md).
+
+The repository includes a deterministic **synthetic example builder** for the validation split. It is not a causal model, not observed intervention data, and not suitable for customer targeting.
 
 The artifact must contain exact customer-ID coverage for the selected split, synthetic baseline and treated churn probabilities, treatment costs, and required provenance metadata.
 
@@ -18,10 +20,11 @@ From the repository root:
 
 ```bash
 PYTHONPATH=src python -m ecomopti.phase1.pipeline
+python scripts/build_phase4_synthetic_example.py
 
 PYTHONPATH=src python -m ecomopti.phase4.build \
   --split val \
-  --predictions-artifact path/to/known_synthetic_truth_val.csv \
+  --predictions-artifact artifacts/phase4/known_synthetic_truth_val.csv \
   --margin-rate 0.25 \
   --budget 2500
 ```
@@ -50,7 +53,7 @@ The oracle uses known synthetic truth. It is an upper-bound diagnostic, not a de
 
 ## Outputs and limitations
 
-The CLI writes a JSON report and local diagnostic selection CSVs keyed by the public dataset's `customerID`. These are synthetic evaluation artifacts, not CRM exports or valid targeting instructions. The API and dashboard expose aggregate metrics only.
+The CLI writes a JSON report and local diagnostic selection CSVs keyed by the public dataset's `customerID`. Optional `--report-dir` and `--selection-dir` arguments isolate outputs; the API uses unique job-scoped directories to avoid shared-path races. These are synthetic evaluation artifacts, not CRM exports or valid targeting instructions. The API and dashboard expose aggregate metrics only.
 
 Every result is marked `decision_grade: false`, `phase3_policy_status: NO_GO`, and uses `synthetic_value_unit`. These values are not currency, realized revenue, profit, observed contribution margin, CLV, or ROI.
 

@@ -54,6 +54,11 @@ def _historical_train(base):
     return train
 
 
+def _evaluation_splits(scenario):
+    """The benchmark contract receives no test split at all."""
+    return {name: scenario["splits"][name] for name in ("train", "val")}
+
+
 def test_benchmark_compares_fixed_suite_and_uses_historical_e_only_for_risk(tmp_path):
     base = _base_splits()
     scenario = generate_scenario_splits(
@@ -62,7 +67,7 @@ def test_benchmark_compares_fixed_suite_and_uses_historical_e_only_for_risk(tmp_
     )
     output_path = tmp_path / "benchmark.json"
     report = run_meta_learner_benchmark(
-        scenario["splits"],
+        _evaluation_splits(scenario),
         _historical_train(base),
         scenario["manifest"]["source_feature_names"],
         capacity_fractions=(0.05, 0.10),
@@ -80,18 +85,20 @@ def test_benchmark_compares_fixed_suite_and_uses_historical_e_only_for_risk(tmp_
     assert report["risk_only_baseline"]["uses_true_p0"] is False
     assert output_path.exists()
     saved = json.loads(output_path.read_text())
-    assert saved["benchmark_status"] == "exploratory_only_not_preregistered"
+    assert saved["benchmark_status"] == "exploratory_validation_only_test_split_contaminated"
+    assert saved["evaluation_split"] == "validation"
+    assert saved["test_split_evaluated"] is False
 
     for learner in report["learners"].values():
-        assert "cate_rmse_pehe" in learner["test"]["effect_metrics"]
-        diagnostics = learner["test"]["effect_metrics"]
+        assert "cate_rmse_pehe" in learner["validation"]["effect_metrics"]
+        diagnostics = learner["validation"]["effect_metrics"]
         assert diagnostics["predicted_effect_std"] >= 0.0
         assert diagnostics["predicted_effect_p01"] <= diagnostics["predicted_effect_p99"]
         assert 0.0 <= diagnostics["predicted_net_value_positive_fraction"] <= 1.0
-        capacity = learner["test"]["policy_comparison"]["0.050000"]
+        capacity = learner["validation"]["policy_comparison"]["0.050000"]
         assert capacity["capacity_count"] >= 1
         assert set(capacity["policies"]) == {
-            "no_action", "random_feasible", "risk_only", "cate_policy",
+            "no_action", "random_capacity_limited", "risk_only", "cate_policy",
             "oracle_upper_bound",
         }
         assert capacity["policies"]["no_action"]["true_incremental_net_value_total"] == 0.0
@@ -104,7 +111,7 @@ def test_exact_null_reports_false_action_rate_and_oracle_no_action(tmp_path):
         base, tmp_path / "null", scenario="exact_null", random_seed=5
     )
     report = run_meta_learner_benchmark(
-        scenario["splits"], _historical_train(base),
+        _evaluation_splits(scenario), _historical_train(base),
         scenario["manifest"]["source_feature_names"],
         capacity_fractions=(0.10,),
         random_seed=3,
@@ -112,12 +119,27 @@ def test_exact_null_reports_false_action_rate_and_oracle_no_action(tmp_path):
         n_splits=3,
     )
     for learner in report["learners"].values():
-        policies = learner["test"]["policy_comparison"]["0.100000"]["policies"]
+        policies = learner["validation"]["policy_comparison"]["0.100000"]["policies"]
         assert policies["oracle_upper_bound"]["selected_count"] == 0
         assert "exact_null_false_action_fraction" in policies["cate_policy"]
-        effect_diagnostics = learner["test"]["effect_metrics"]
+        effect_diagnostics = learner["validation"]["effect_metrics"]
         assert effect_diagnostics["true_effect_std"] == 0.0
         assert effect_diagnostics["predicted_effect_std"] >= 0.0
+
+
+def test_benchmark_rejects_any_test_split_input(tmp_path):
+    base = _base_splits()
+    scenario = generate_scenario_splits(
+        base, tmp_path / "scenario", scenario="constant_benefit", random_seed=12
+    )
+    with pytest.raises(ValueError, match="test is excluded"):
+        run_meta_learner_benchmark(
+            scenario["splits"],
+            _historical_train(base),
+            scenario["manifest"]["source_feature_names"],
+            capacity_fractions=(0.1,),
+            n_splits=3,
+        )
 
 
 def test_benchmark_rejects_truth_features_and_misaligned_risk_training_ids(tmp_path):
@@ -128,7 +150,7 @@ def test_benchmark_rejects_truth_features_and_misaligned_risk_training_ids(tmp_p
     historical = _historical_train(base)
     with pytest.raises(ValueError, match="forbidden"):
         run_meta_learner_benchmark(
-            scenario["splits"], historical,
+            _evaluation_splits(scenario), historical,
             [*scenario["manifest"]["source_feature_names"], "true_p0"],
             capacity_fractions=(0.1,),
             n_splits=3,
@@ -137,7 +159,7 @@ def test_benchmark_rejects_truth_features_and_misaligned_risk_training_ids(tmp_p
     wrong_ids.loc[0, "customerID"] = "not-a-train-customer"
     with pytest.raises(ValueError, match="IDs must exactly match"):
         run_meta_learner_benchmark(
-            scenario["splits"], wrong_ids,
+            _evaluation_splits(scenario), wrong_ids,
             scenario["manifest"]["source_feature_names"],
             capacity_fractions=(0.1,),
             n_splits=3,
@@ -169,5 +191,5 @@ def test_multiseed_suite_keeps_seed_axes_and_writes_replicate_reports(tmp_path):
         assert (tmp_path / "suite" / replicate["benchmark_file"]).exists()
         assert (tmp_path / "suite" / replicate["scenario_manifest_file"]).exists()
     summary = report["summary_across_replicates"]["smooth_heterogeneous"]["s"]
-    assert summary["test_effect_metrics"]["cate_rmse_pehe"]["n"] == 2
+    assert summary["validation_effect_metrics"]["cate_rmse_pehe"]["n"] == 2
     assert (tmp_path / "suite" / "suite_summary.json").exists()

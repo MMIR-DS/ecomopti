@@ -1,6 +1,8 @@
 """Integration and optimizer tests for the contract-first Phase 4 engine."""
 import hashlib
+from itertools import product
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -58,13 +60,62 @@ def test_optimizer_rejects_invalid_budget_and_duplicate_ids():
         greedy_optimize(data, budget=10)
 
 
+def test_optimizer_rejects_inconsistent_gross_and_net_values():
+    data = _population()
+    data.loc[0, EXPECTED_NET_VALUE] += 1.0
+    with pytest.raises(Phase4Error, match="must equal gross_expected_retained_contribution"):
+        greedy_optimize(data, budget=10.0)
+
+
 def test_ilp_proves_optimum_and_respects_constraints():
     pytest.importorskip("pulp")
     selected, metrics = ilp_optimize(_population(), budget=8.0, max_customers=2)
     assert set(selected["customerID"]) == {"A", "D"}
     assert metrics["optimality_proven"] is True
     assert metrics["solver_status"] == "Optimal"
+    assert metrics["solver_solution_status"] == "Optimal Solution Found"
+    assert metrics["relative_gap_tolerance_requested"] == 0.0
     assert metrics["expected_net_value"] == pytest.approx(12.0)
+
+
+def test_ilp_matches_exhaustive_enumeration_on_small_random_instances():
+    pytest.importorskip("pulp")
+    rng = np.random.default_rng(20261211)
+    for n in range(4, 8):
+        for _ in range(3):
+            costs = rng.integers(1, 9, size=n).astype(float)
+            gross_values = rng.integers(0, 20, size=n).astype(float)
+            net_values = gross_values - costs
+            budget = float(rng.integers(4, 18))
+            max_customers = int(rng.integers(1, n + 1))
+            data = pd.DataFrame({
+                "customerID": ["S{}".format(i) for i in range(n)],
+                TREATMENT_COST: costs,
+                GROSS_RETAINED_CONTRIBUTION: gross_values,
+                EXPECTED_NET_VALUE: net_values,
+            })
+
+            selected, exact = ilp_optimize(
+                data, budget=budget, max_customers=max_customers
+            )
+            feasible_values = [
+                float(sum(net_values[i] * choice[i] for i in range(n)))
+                for choice in product((0, 1), repeat=n)
+                if sum(costs[i] * choice[i] for i in range(n)) <= budget + 1e-8
+                and sum(choice) <= max_customers
+            ]
+            exhaustive_optimum = max(feasible_values)
+            assert exact["optimality_proven"] is True
+            assert exact["expected_net_value"] == pytest.approx(exhaustive_optimum)
+            assert exact["budget_feasible"] is True
+            assert len(selected) <= max_customers
+
+            greedy, approximation = greedy_optimize(
+                data, budget=budget, max_customers=max_customers
+            )
+            assert approximation["budget_feasible"] is True
+            assert approximation["expected_net_value"] <= exhaustive_optimum + 1e-8
+            assert len(greedy) <= max_customers
 
 
 def test_random_baseline_is_reproducible_and_feasible():
@@ -189,6 +240,22 @@ def test_ilp_nonoptimal_solver_status_fails_without_greedy_fallback(monkeypatch)
         ilp_optimize(_population(), budget=8.0)
 
 
+def test_ilp_feasible_but_unproven_solution_is_not_reported_as_optimal(monkeypatch):
+    pulp = pytest.importorskip("pulp")
+
+    def feasible_incumbent_without_proof(problem, solver=None):
+        # Reproduce the PuLP 2.x distinction: problem status can say Optimal
+        # while the solution status only identifies an integer-feasible incumbent.
+        problem.sol_status = pulp.LpSolutionIntegerFeasible
+        for variable in problem.variables():
+            variable.varValue = 0
+        return pulp.LpStatusOptimal
+
+    monkeypatch.setattr(pulp.LpProblem, "solve", feasible_incumbent_without_proof)
+    with pytest.raises(Phase4Error, match="did not prove optimality"):
+        ilp_optimize(_population(), budget=8.0)
+
+
 def test_risk_only_baseline_rejects_invalid_baseline_probabilities():
     data = _population()
     data["base_churn_probability"] = [0.1, 1.2, 0.3, 0.4]
@@ -221,6 +288,7 @@ def test_budget_sweep_requires_explicit_budget_values():
 def test_greedy_handles_zero_cost_positive_value_without_division_warning():
     data = _population()
     data.loc[0, TREATMENT_COST] = 0.0
+    data.loc[0, GROSS_RETAINED_CONTRIBUTION] = data.loc[0, EXPECTED_NET_VALUE]
     selected, metrics = greedy_optimize(data, budget=0.0)
     assert selected["customerID"].tolist() == ["A"]
     assert metrics["total_cost"] == 0.0

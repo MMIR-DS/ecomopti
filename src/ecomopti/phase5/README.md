@@ -20,7 +20,13 @@ Set `ECOMOPTI_PHASE4_ARTIFACT_VAL` to a path **inside the repository root** for 
 
 `artifacts/phase4/known_synthetic_truth_val.csv`
 
-The artifact must satisfy the schema and metadata in [the Phase 4 input contract](../../docs/phase4_input_contract.md). A file generated solely for CI is not automatically present in a local checkout. No API request can supply an arbitrary filesystem path.
+The artifact must satisfy the schema and metadata in [the Phase 4 input contract](../../docs/phase4_input_contract.md). Generate the documented local example after Phase 1:
+
+```bash
+python scripts/build_phase4_synthetic_example.py
+```
+
+This creates a deterministic, clearly labelled synthetic artifact. It is only for demonstrating the software workflow; it is not evidence of treatment effects or a customer targeting policy. No API request can supply an arbitrary filesystem path.
 
 ## Endpoints
 
@@ -47,7 +53,11 @@ The response reports aggregate engineering-simulation metrics only. Every result
 
 - Opaque random job IDs; no request-derived IDs or filesystem-based status lookup.
 - One active job at a time; bounded in-memory history (100 jobs).
+- Each job writes reports and selection diagnostics under UUID-scoped directories, avoiding collisions with manual CLI runs or other API processes.
 - Subprocess exit codes are checked; a nonzero exit, invalid report, or 15-minute timeout marks the job failed.
 - Job state is in memory and disappears on process restart. Run exactly one Uvicorn worker. This is not a durable multi-user job system.
 - No authentication, multi-user authorization, distributed locking, durable queue, production deployment, or public-network support.
 - Phase 3 remains scientifically NO-GO. The Phase 4 oracle uses known synthetic truth and is an upper-bound diagnostic, not a deployable policy.
+
+
+Readiness validation is cached by the configured artifact's resolved path, modification timestamp, and size. If the artifact changes, the API re-runs the Phase 4 schema and solver checks; repeated dashboard health polls do not repeatedly parse an unchanged CSV.

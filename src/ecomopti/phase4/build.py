@@ -22,6 +22,8 @@ def run_optimization_workflow(
     prediction_artifact: str = None,
     margin_rate: float = None,
     max_customers: int = None,
+    report_dir: str = None,
+    selection_dir: str = None,
 ):
     """Run the approved synthetic economic workflow.
 
@@ -47,6 +49,8 @@ def run_optimization_workflow(
         budget=budget,
         margin_rate=margin_rate,
         max_customers=max_customers,
+        report_dir=report_dir,
+        selection_dir=selection_dir,
     )
 
 
@@ -57,6 +61,8 @@ def main():
     parser.add_argument("--margin-rate", type=float, required=True)
     parser.add_argument("--budget", type=float, required=True)
     parser.add_argument("--max-customers", type=int, default=None)
+    parser.add_argument("--report-dir", default=None)
+    parser.add_argument("--selection-dir", default=None)
     args = parser.parse_args()
     report = run_optimization_workflow(
         split=args.split,
@@ -64,6 +70,8 @@ def main():
         margin_rate=args.margin_rate,
         budget=args.budget,
         max_customers=args.max_customers,
+        report_dir=args.report_dir,
+        selection_dir=args.selection_dir,
     )
     logger.info("Phase 4 simulation completed; decision_grade=%s", report["decision_grade"])
 

@@ -1,3 +1,5 @@
+> **Holdout warning:** the original Phase 1 test split was evaluated in four actual exploratory pilot runs. It is contaminated and is not a clean holdout. The current benchmark runner evaluates validation only; historical test metrics are retained as descriptive evidence and cannot support confirmatory claims.
+
 # Phase 3 — Causal/Uplift Research Infrastructure
 
 **Status: NO-GO for decision-grade customer targeting.**

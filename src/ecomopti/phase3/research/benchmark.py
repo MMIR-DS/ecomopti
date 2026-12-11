@@ -45,8 +45,8 @@ def _validate_benchmark_inputs(
     feature_names: Sequence[str],
     capacity_fractions: Sequence[float],
 ) -> tuple[str, ...]:
-    if set(splits) != {"train", "val", "test"}:
-        raise ValueError("splits must contain exactly train, val, and test")
+    if set(splits) != {"train", "val"}:
+        raise ValueError("benchmark inputs must contain exactly train and val; test is excluded")
     names = tuple(feature_names)
     if not names or len(set(names)) != len(names):
         raise ValueError("feature_names must be non-empty and unique")
@@ -89,7 +89,7 @@ def _validate_benchmark_inputs(
         raise ValueError("historical_train features do not match scenario train rows by customerID")
 
     seen_ids = set()
-    for split_name in ("train", "val", "test"):
+    for split_name in ("train", "val"):
         frame = splits[split_name]
         required = {
             "customerID", "A", "Y", "true_delta_p",
@@ -267,7 +267,7 @@ def _policy_comparison(
         oracle = _selection_metrics(frame, oracle_weights)
         policies = {
             "no_action": _selection_metrics(frame, np.zeros(n, dtype=float)),
-            "random_feasible": {
+            "random_capacity_limited": {
                 "selected_count": int(round(np.mean([x["selected_count"] for x in random_runs]))),
                 "selection_fraction": float(np.mean([x["selection_fraction"] for x in random_runs])),
                 "true_incremental_net_value_total": float(random_value.mean()),
@@ -330,19 +330,18 @@ def run_meta_learner_benchmark(
     )
     train = scenario_splits["train"]
     val = scenario_splits["val"]
-    test = scenario_splits["test"]
 
     risk_model = _risk_only_model(model_seed)
     risk_model.fit(
         _feature_matrix(historical_train, names, "historical_train"),
         historical_train["E"].to_numpy(dtype=int),
     )
-    risk_scores = {
-        split_name: risk_model.predict_proba(
-            _feature_matrix(scenario_splits[split_name], names, split_name)
-        )[:, 1]
-        for split_name in ("val", "test")
-    }
+    # The historical Phase 1 test split has already been inspected in
+    # exploratory pilot runs. It is contaminated and must never be reused as
+    # a holdout. New exploratory runs are validation-only.
+    risk_scores = risk_model.predict_proba(
+        _feature_matrix(val, names, "val")
+    )[:, 1]
 
     results = {}
     for index, kind in enumerate(SUPPORTED_LEARNERS):
@@ -353,27 +352,27 @@ def run_meta_learner_benchmark(
             train["A"].to_numpy(dtype=int),
             train["Y"].to_numpy(dtype=int),
         )
-        learner_results = {"diagnostics": dict(learner.diagnostics_)}
-        for split_name, frame in (("validation", val), ("test", test)):
-            predictions = learner.effect(
-                _feature_matrix(frame, names, split_name)
-            )
-            split_key = "val" if split_name == "validation" else "test"
-            learner_results[split_name] = {
-                "effect_metrics": _effect_metrics(frame, predictions),
+        predictions = learner.effect(_feature_matrix(val, names, "val"))
+        learner_results = {
+            "diagnostics": dict(learner.diagnostics_),
+            "validation": {
+                "effect_metrics": _effect_metrics(val, predictions),
                 "policy_comparison": _policy_comparison(
-                    frame,
+                    val,
                     predictions,
-                    risk_scores[split_key],
+                    risk_scores,
                     capacity_fractions,
-                    random_seed=random_seed + 100000 + (0 if split_key == "val" else 1),
+                    random_seed=random_seed + 100000,
                     random_policy_replicates=random_policy_replicates,
                 ),
-            }
+            },
+        }
         results[kind] = learner_results
 
     report = {
-        "benchmark_status": "exploratory_only_not_preregistered",
+        "benchmark_status": "exploratory_validation_only_test_split_contaminated",
+        "evaluation_split": "validation",
+        "test_split_evaluated": False,
         "decision_grade": False,
         "confirmatory": False,
         "model_selection_performed": False,
@@ -396,7 +395,8 @@ def run_meta_learner_benchmark(
         "limitations": [
             "All five learners are evaluated as a predeclared fixed suite; this run does not select a winner.",
             "Validation results are diagnostics only; no thresholds or hyperparameters are selected.",
-            "The locked test split is evaluated once for this fixed model suite and must not be reused for post-hoc tuning.",
+            "The original Phase 1 test split was evaluated in multiple exploratory pilot runs and is contaminated; it is never evaluated by this runner.",
+            "This runner evaluates validation only. Validation results are exploratory diagnostics and are not a confirmatory holdout.",
             "Repeated seeds on the same Phase 1 covariate rows do not quantify new-population uncertainty.",
             "All outcomes, treatment effects, and economic values are semi-synthetic; no real campaign impact or ROI is established.",
             "No acceptance thresholds have been frozen; this report cannot produce a scientific GO verdict.",
@@ -497,8 +497,11 @@ def run_meta_learner_benchmark_suite(
                     replicate_count += 1
                     model_dir = data_dir / f"model_seed_{model_seed}"
                     benchmark_path = model_dir / "benchmark.json"
+                    evaluation_splits = {
+                        name: generated["splits"][name] for name in ("train", "val")
+                    }
                     report = run_meta_learner_benchmark(
-                        generated["splits"],
+                        evaluation_splits,
                         historical_train,
                         feature_names,
                         capacity_fractions=capacity_fractions,
@@ -524,14 +527,14 @@ def run_meta_learner_benchmark_suite(
                             "effect_metrics": {},
                             "policy_metrics": {},
                         })
-                        for metric, value in learner_result["test"]["effect_metrics"].items():
+                        for metric, value in learner_result["validation"]["effect_metrics"].items():
                             learner_obs["effect_metrics"].setdefault(metric, []).append(value)
-                        for capacity, capacity_result in learner_result["test"]["policy_comparison"].items():
+                        for capacity, capacity_result in learner_result["validation"]["policy_comparison"].items():
                             capacity_obs = learner_obs["policy_metrics"].setdefault(capacity, {})
                             for policy_name, policy_result in capacity_result["policies"].items():
                                 # These comparators do not depend on model_seed. Count them
                                 # once per generated dataset, not once per fitted learner seed.
-                                if policy_name in {"no_action", "random_feasible", "oracle_upper_bound"} and model_seed != model_values[0]:
+                                if policy_name in {"no_action", "random_capacity_limited", "oracle_upper_bound"} and model_seed != model_values[0]:
                                     continue
                                 policy_obs = capacity_obs.setdefault(policy_name, {})
                                 for metric, value in policy_result.items():
@@ -556,8 +559,8 @@ def run_meta_learner_benchmark_suite(
                     for policy_name, metrics in policies.items()
                 }
             summary[scenario_name][learner_name] = {
-                "test_effect_metrics": effect_summary,
-                "test_policy_metrics": policy_summary,
+                "validation_effect_metrics": effect_summary,
+                "validation_policy_metrics": policy_summary,
             }
 
     suite_report = {
@@ -580,6 +583,8 @@ def run_meta_learner_benchmark_suite(
         "total_replicates": int(replicate_count),
         "replicate_files": replicate_files,
         "summary_across_replicates": summary,
+        "evaluation_split": "validation",
+        "historical_test_split_status": "contaminated_by_repeated_exploratory_evaluation",
         "interpretation": [
             "Means and standard deviations summarize Monte Carlo variation across the explicitly supplied seed grid.",
             "All runs condition on the same fixed Phase 1 covariate rows; these summaries are not new-population uncertainty intervals.",

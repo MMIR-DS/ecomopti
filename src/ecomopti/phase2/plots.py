@@ -7,7 +7,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
-from pathlib import Path
 from lifelines import KaplanMeierFitter
 from .metrics import compute_dynamic_auc, censoring_support_limit
 from sklearn.inspection import PartialDependenceDisplay
@@ -95,31 +94,31 @@ def plot_rsf_feature_importance():
     plt.close()
     logger.info(f"Saved: {PLOTS_DIR / 'rsf_importance.png'}")
 
-def plot_clv_pred_vs_actual():
-    """Compare predictions with the Cox-derived six-month charge proxy."""
+def plot_clv_proxy_reconstruction():
+    """Compare a fitted proxy reconstruction with its Cox-derived target."""
     model = safe_load_model(MODELS_DIR / "clv_model.pkl", "CLV")
     pre = safe_load_model(ARTIFACTS_DIR / "preprocessor_clv.pkl", "CLV Preprocessor")
     df = load_processed("val")
     
     df["survival_prob"] = get_cached_survival("val", HORIZON_MONTHS)
-    df["base_clv"] = df["survival_prob"] * df["MonthlyCharges"] * HORIZON_MONTHS
+    df["proxy_target"] = df["survival_prob"] * df["MonthlyCharges"] * HORIZON_MONTHS
     
     X = pre.transform(df.drop(columns=["E", "T", "customerID"]))
     y_pred = model.predict(X)
     
     from sklearn.metrics import mean_absolute_error
-    mae = mean_absolute_error(df["base_clv"], y_pred)
+    mae = mean_absolute_error(df["proxy_target"], y_pred)
     
     plt.figure(figsize=(10, 6))
-    plt.scatter(df["base_clv"], y_pred, alpha=0.5, s=15, color="purple")
-    plt.plot([df["base_clv"].min(), df["base_clv"].max()], [df["base_clv"].min(), df["base_clv"].max()], "r--")
+    plt.scatter(df["proxy_target"], y_pred, alpha=0.5, s=15, color="purple")
+    plt.plot([df["proxy_target"].min(), df["proxy_target"].max()], [df["proxy_target"].min(), df["proxy_target"].max()], "r--")
     plt.title(f"Six-month charge proxy: prediction vs derived target (MAE={mae:.2f})")
     plt.xlabel("Derived six-month charge proxy")
     plt.ylabel("Predicted six-month charge proxy")
     plt.tight_layout()
-    plt.savefig(PLOTS_DIR / "clv_pred_vs_actual.png", dpi=150, bbox_inches="tight")
+    plt.savefig(PLOTS_DIR / "clv_proxy_reconstruction.png", dpi=150, bbox_inches="tight")
     plt.close()
-    logger.info(f"Saved: {PLOTS_DIR / 'clv_pred_vs_actual.png'}")
+    logger.info(f"Saved: {PLOTS_DIR / 'clv_proxy_reconstruction.png'}")
 
 def plot_clv_distribution():
     """Histogram of the derived proxy target and its prediction."""
@@ -275,20 +274,20 @@ def plot_clv_residuals():
     
     X = pre.transform(df.drop(columns=["E", "T", "customerID", "survival_prob"]))
     fitted = model.predict(X)
-    actual = df["survival_prob"] * df["MonthlyCharges"] * HORIZON_MONTHS
-    residuals = actual - fitted
+    proxy_target = df["survival_prob"] * df["MonthlyCharges"] * HORIZON_MONTHS
+    proxy_residuals = proxy_target - fitted
     
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
     
     # Residuals vs Fitted
-    ax1.scatter(fitted, residuals, alpha=0.3, s=10)
+    ax1.scatter(fitted, proxy_residuals, alpha=0.3, s=10)
     ax1.axhline(y=0, color='r', linestyle='--', alpha=0.5)
     ax1.set_xlabel("Fitted six-month charge proxy")
     ax1.set_ylabel("Proxy residuals")
     ax1.set_title("Proxy residuals vs fitted")
     
     # Residual Distribution
-    ax2.hist(residuals, bins=50, alpha=0.7, color='steelblue', density=True)
+    ax2.hist(proxy_residuals, bins=50, alpha=0.7, color='steelblue', density=True)
     ax2.set_xlabel("Proxy residuals")
     ax2.set_ylabel("Density")
     ax2.set_title("Proxy residual distribution")
@@ -378,7 +377,7 @@ def main():
     plot_cox_km_deciles("val")
     plot_cox_hazard_ratios()
     plot_rsf_feature_importance()
-    plot_clv_pred_vs_actual()
+    plot_clv_proxy_reconstruction()
     # Calibration is omitted until a censoring-aware calibration estimator exists.
     plot_clv_distribution()
     plot_risk_clv_scatter()

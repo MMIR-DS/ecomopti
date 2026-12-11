@@ -7,7 +7,7 @@ EcomOpti is a research and engineering prototype built around the public Telco c
 | Phase | Scope | Current status |
 |---|---|---|
 | 1 | Data preparation, leakage controls, and splits | Implemented; covered by unit and integration tests |
-| 2 | Cox/RSF survival analysis and CLV proxy | Implemented; artifact-dependent tests and metrics available |
+| 2 | Cox/RSF survival analysis and CLV proxy | Implemented; [reproduced metrics and plots](docs/phase2_results.md) committed with CI provenance |
 | 3 | Causal/uplift research | **NO-GO for decision-grade targeting; exploratory research infrastructure retained** |
 | 4 | Six-month synthetic economic optimization | Engineering simulation passes CI; **not decision-grade** |
 | 5 | API | Local-only, single-process interface for Phase 4 synthetic simulations |
@@ -43,7 +43,7 @@ Key observations from [exploratory pilot run #9](https://github.com/MMIR-DS/ecom
 
 The pilot remains exploratory. Its four replicates per scenario are descriptive summaries, not confidence intervals. Because the same customer covariate population is reused, the results do not establish external-population generalization, real campaign effectiveness, or formal false-positive rate/power. The parameter-seed distribution and economic assumptions are exploratory, not a frozen confirmatory protocol. No acceptance thresholds were relaxed or used to manufacture a GO.
 
-The current decision is to **close this line of Phase 3 investigation at NO-GO for deployment and prioritize the engineering portfolio**. Retain the generators, five meta-learners, benchmark runner, diagnostics, reports, and reproducibility workflows as research infrastructure. Do not tune against the pilot test split or promote a learner to deployment. Any future causal-targeting study should be treated as a new research phase, with a materially justified design and preregistered evaluation protocol before confirmatory runs; real treatment-outcome data would materially strengthen the evidence.
+The current decision is to **close this line of Phase 3 investigation at NO-GO for deployment and prioritize the engineering portfolio**. Retain the generators, five meta-learners, benchmark runner, diagnostics, reports, and reproducibility workflows as research infrastructure. The original Phase 1 test split was evaluated four times across actual exploratory pilot runs and is now explicitly contaminated; the benchmark runner evaluates validation only. Do not use the historical test metrics for tuning, confirmatory inference, or a GO decision, and do not promote a learner to deployment. Any future causal-targeting study should be treated as a new research phase, with a materially justified design and preregistered evaluation protocol before confirmatory runs; real treatment-outcome data would materially strengthen the evidence.
 
 - [Expanded OC pilot v0.3](https://github.com/MMIR-DS/ecomopti/actions/runs/48626065238).
 - [Nested cross-fit sensitivity v0.1](https://github.com/MMIR-DS/ecomopti/actions/runs/48633689444).
@@ -77,18 +77,19 @@ Phase 6 — local-only dashboard
 
 ## Installation
 
-Python 3.9+ is supported for the core pipeline. From the repository root:
+The artifact-independent unit suite is tested on Python 3.9 and 3.11. The full Phase 1–6 integration workflow is tested on Python 3.11; Python 3.9 end-to-end support is not currently claimed. From the repository root:
 
 ```bash
 python -m venv .venv
 # Activate the environment using your operating system's instructions.
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+python -m pip install -r src/ecomopti/phase2/requirements.txt
 python -m pip install -r src/ecomopti/phase5/requirements.txt
 python -m pip install -r src/ecomopti/phase6/requirements.txt
 ```
 
-The repository-root `requirements.txt` is the canonical pinned manifest for shared core dependencies. Phase-specific manifests in Phases 1–3 include it and add only phase-specific extras; they do not define alternate versions of shared packages.
+The repository-root `requirements.txt` is the canonical pinned manifest for shared core dependencies. Phase-specific manifests in Phases 1–3 include it and add only phase-specific extras; Phase 2 adds the required pinned LightGBM estimator, with no fallback to another model.
 
 ## Run individual phases
 
@@ -150,7 +151,7 @@ Both services bind to loopback. The API rejects non-loopback clients and the das
 
 ## CI and verification
 
-The latest verified green main-branch CI run at this revision is [run #444](https://github.com/MMIR-DS/ecomopti/actions/runs/48758999554), on commit `a59a7279a171485b8c79182532e06fbcac78bb40`. It passed the Python 3.9 and 3.11 unit suites, Phase 1 → Phase 2 → Phase 4 integration, Phase 5 API tests, and Phase 6 dashboard tests. The commit is the squash merge of [PR #30](https://github.com/MMIR-DS/ecomopti/pull/30).
+The latest verified green main-branch CI baseline before this remediation was [run #461](https://github.com/MMIR-DS/ecomopti/actions/runs/48761836694), on commit `9e1c2c5ba9e471400f38ac55167f2c1c585973dc`. This remediation branch must pass its own exact-head PR checks before merge.
 
 CI success demonstrates software-contract behavior on declared synthetic fixtures; it does not establish causal validity, real campaign impact, production readiness, or external security validation.
 

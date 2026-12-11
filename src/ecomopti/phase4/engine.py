@@ -7,7 +7,7 @@ import hashlib
 import json
 import logging
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict
 
 import numpy as np
 import pandas as pd
@@ -15,7 +15,7 @@ import pandas as pd
 from ecomopti.phase1.config import SPLITS_DIR
 from .economics import (
     CUSTOMER_ID, BASE_CHURN, TREATED_CHURN, MONTHLY_CHARGES, TREATMENT_COST,
-    EXPECTED_NET_VALUE, ABSOLUTE_CHURN_REDUCTION, VALUE_AT_RISK,
+    EXPECTED_NET_VALUE,
     GROSS_RETAINED_CONTRIBUTION, EconomicContractError,
     merge_economic_inputs, compute_synthetic_economics,
 )
@@ -123,6 +123,19 @@ def _validate_optimizer_input(df: pd.DataFrame, budget: float, max_customers=Non
             raise Phase4Error("{} must contain finite numeric values".format(column))
     if (normalized[TREATMENT_COST] < 0).any():
         raise Phase4Error("treatment costs cannot be negative")
+    expected_from_gross = (
+        normalized[GROSS_RETAINED_CONTRIBUTION] - normalized[TREATMENT_COST]
+    )
+    if not np.allclose(
+        normalized[EXPECTED_NET_VALUE].to_numpy(dtype=float),
+        expected_from_gross.to_numpy(dtype=float),
+        rtol=0.0,
+        atol=1e-8,
+    ):
+        raise Phase4Error(
+            "expected_net_value must equal gross_expected_retained_contribution "
+            "minus treatment_cost"
+        )
 
     if max_customers is not None and (
         not isinstance(max_customers, int) or isinstance(max_customers, bool) or max_customers < 0
@@ -204,7 +217,13 @@ def ilp_optimize(df: pd.DataFrame, budget: float, max_customers=None,
     if max_customers is not None:
         problem += pulp.lpSum(x[i] for i in indices) <= max_customers
 
-    solver = pulp.PULP_CBC_CMD(msg=False, timeLimit=time_limit)
+    # A zero relative MIP gap is requested, but a time limit can still leave a
+    # feasible incumbent. In PuLP 2.x, LpStatus alone may not distinguish that
+    # incumbent from a proven optimum: sol_status carries the solution proof.
+    relative_gap_tolerance = 0.0
+    solver = pulp.PULP_CBC_CMD(
+        msg=False, timeLimit=time_limit, gapRel=relative_gap_tolerance
+    )
     try:
         status_code = problem.solve(solver)
     except Exception as exc:
@@ -212,15 +231,32 @@ def ilp_optimize(df: pd.DataFrame, budget: float, max_customers=None,
             "ILP solver execution failed: {}. No fallback was performed.".format(exc)
         )
     status = pulp.LpStatus.get(status_code, "Unknown")
-    if status != "Optimal":
+    solution_status_code = getattr(problem, "sol_status", None)
+    solution_status = pulp.LpSolution.get(solution_status_code, "Unknown")
+    proven_code = getattr(pulp, "LpSolutionOptimal", None)
+    optimality_proven = (
+        status == "Optimal"
+        and proven_code is not None
+        and solution_status_code == proven_code
+    )
+    if not optimality_proven:
         raise Phase4Error(
-            "ILP did not prove optimality (status: {}). No fallback was performed.".format(status)
+            "ILP did not prove optimality (problem_status: {}; solution_status: {}). "
+            "A feasible incumbent is not an exact oracle. No fallback was performed.".format(
+                status, solution_status
+            )
         )
-    selected_indices = [i for i in indices if pulp.value(x[i]) is not None and pulp.value(x[i]) > 0.5]
+    selected_indices = [
+        i for i in indices
+        if pulp.value(x[i]) is not None and pulp.value(x[i]) > 0.5
+    ]
     selected = df.loc[selected_indices].copy() if selected_indices else df.iloc[0:0].copy()
-    return selected, _metrics(
+    metrics = _metrics(
         selected, budget, "ilp", status, True, len(df)
     )
+    metrics["solver_solution_status"] = solution_status
+    metrics["relative_gap_tolerance_requested"] = relative_gap_tolerance
+    return selected, metrics
 
 
 
@@ -296,8 +332,10 @@ def run_phase4(
     random_repetitions: int = 200,
     random_seed: int = 42,
     ilp_time_limit: int = 60,
+    report_dir=None,
+    selection_dir=None,
 ) -> Dict:
-    """Execute the contract-first synthetic Phase 4 workflow."""
+    """Execute the synthetic workflow with isolated, caller-selected output paths."""
     population = load_economic_population(prediction_artifact, split, margin_rate)
     risk_selected, risk_metrics = risk_only_baseline(population, budget, max_customers)
     greedy_selected, greedy_metrics = greedy_optimize(population, budget, max_customers)
@@ -309,11 +347,13 @@ def run_phase4(
         population, budget, random_repetitions, random_seed, max_customers
     )
 
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-    risk_path = DATA_DIR / "selected_{}_risk_only.csv".format(split)
-    greedy_path = DATA_DIR / "selected_{}_greedy.csv".format(split)
-    oracle_path = DATA_DIR / "selected_{}_oracle_upper_bound.csv".format(split)
+    output_selection_dir = Path(selection_dir) if selection_dir is not None else DATA_DIR
+    output_report_dir = Path(report_dir) if report_dir is not None else REPORTS_DIR
+    output_selection_dir.mkdir(parents=True, exist_ok=True)
+    output_report_dir.mkdir(parents=True, exist_ok=True)
+    risk_path = output_selection_dir / "selected_{}_risk_only.csv".format(split)
+    greedy_path = output_selection_dir / "selected_{}_greedy.csv".format(split)
+    oracle_path = output_selection_dir / "selected_{}_oracle_upper_bound.csv".format(split)
     risk_selected.to_csv(risk_path, index=False)
     greedy_selected.to_csv(greedy_path, index=False)
     ilp_selected.to_csv(oracle_path, index=False)
@@ -353,7 +393,7 @@ def run_phase4(
             "oracle_upper_bound_selection": str(oracle_path),
         },
     }
-    report_path = REPORTS_DIR / "economic_optimization_{}.json".format(split)
+    report_path = output_report_dir / "economic_optimization_{}.json".format(split)
     report["artifacts"]["report"] = str(report_path)
     with open(report_path, "w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)

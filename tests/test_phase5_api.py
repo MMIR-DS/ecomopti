@@ -113,6 +113,30 @@ def test_liveness_is_separate_from_readiness(local_client):
     assert ready["decision_grade"] is False
 
 
+def test_readiness_validation_is_cached_until_artifact_changes(tmp_path, monkeypatch):
+    from ecomopti.phase4 import engine
+
+    artifact = tmp_path / "synthetic.csv"
+    artifact.write_text("first", encoding="utf-8")
+    calls = []
+
+    def validate(path, split, margin_rate):
+        calls.append((path, split, margin_rate))
+        return object()
+
+    monkeypatch.setattr(engine, "load_economic_population", validate)
+    api._cached_phase4_artifact_readiness.cache_clear()
+    try:
+        assert api._phase4_artifact_is_ready(artifact) is True
+        assert api._phase4_artifact_is_ready(artifact) is True
+        assert len(calls) == 1
+        artifact.write_text("a different file version", encoding="utf-8")
+        assert api._phase4_artifact_is_ready(artifact) is True
+        assert len(calls) == 2
+    finally:
+        api._cached_phase4_artifact_readiness.cache_clear()
+
+
 def test_readiness_requires_in_repo_artifact(tmp_path, monkeypatch, local_client):
     configure_artifact(tmp_path, monkeypatch)
     assert local_client.get("/health/ready").json()["status"] == "ready"
@@ -139,7 +163,10 @@ def test_simulation_uses_phase4_contract_and_returns_aggregate_only(
         assert "--predictions-artifact" in command
         assert str(artifact) in command
         assert "ecomopti.phase3" not in " ".join(command)
-        report_path = tmp_path / api.REPORT_RELATIVE_PATH
+        assert "--report-dir" in command
+        assert "--selection-dir" in command
+        report_dir = Path(command[command.index("--report-dir") + 1])
+        report_path = report_dir / "economic_optimization_val.json"
         report_path.parent.mkdir(parents=True)
         report_path.write_text(json.dumps(valid_report()), encoding="utf-8")
         return subprocess.CompletedProcess(command, 0, "simulation ok", "")

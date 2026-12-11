@@ -16,8 +16,11 @@ scenario = generate_scenario_splits(
     base["splits"], "artifacts/phase3/scenarios/exact-null",
     scenario="exact_null", random_seed=20261211,
 )
+evaluation_splits = {
+    name: scenario["splits"][name] for name in ("train", "val")
+}
 report = run_meta_learner_benchmark(
-    scenario["splits"],
+    evaluation_splits,
     historical_train=phase1_splits["train"],
     feature_names=scenario["manifest"]["source_feature_names"],
     capacity_fractions=(0.05, 0.10, 0.20),
@@ -35,9 +38,9 @@ For DGP v3, pass the splits returned by generate_v3_splits into the scenario gen
 - S/T/X/R/DR learners are fitted only on the scenario train split's X, A, and Y.
 - IDs, treatment, observed outcomes, historical labels, potential-outcome truth, and synthetic economics are forbidden CATE features.
 - The capacity grid is a required explicit argument. The runner does not silently select a favorable capacity.
-- The runner reports validation diagnostics and test metrics for the predeclared fixed learner suite. It performs no hyperparameter tuning, model selection, threshold selection, or acceptance-gate decision.
+- The runner accepts only train and validation frames and reports validation diagnostics for the predeclared fixed learner suite. The contaminated test split is not passed to the benchmark function. It performs no hyperparameter tuning, model selection, threshold selection, or acceptance-gate decision.
 - CATE policy ranking uses (-tau_hat) * synthetic_value_at_risk - synthetic_treatment_cost. A CATE policy treats only customers with positive estimated net value, subject to the stated capacity.
-- Random-feasible policy results average over the predeclared number of random draws. The same random draws are used across learners for fair comparison.
+- Random-capacity-limited policy results average over the predeclared number of random draws; they are not treatment-budget-constrained. The same random draws are used across learners for fair comparison.
 - Oracle policy is a known-truth upper bound for simulation diagnosis only.
 - Exact-null reports the fraction of customers selected by the CATE policy as a false-action diagnostic.
 - Effect diagnostics include prediction spread and quantiles, benefit/harm sign fractions, predicted positive-net-value fraction, and predicted net-value quantiles.
@@ -78,3 +81,8 @@ suite = run_meta_learner_benchmark_suite(
 ~~~
 
 The example seed values above are illustrative only; they are not an approved confirmatory seed plan. The suite writes one scenario manifest and benchmark report per replicate plus `suite_summary.json`, which reports means and standard deviations across the supplied seed combinations. These are conditional Monte Carlo summaries on the same fixed Phase 1 rows, not population confidence intervals.
+
+
+## Evaluation split policy after the December 2026 audit
+
+The Phase 1 test split was evaluated repeatedly in exploratory pilot iterations and is contaminated. The benchmark runner now accepts exactly `train` and `val`; its input validator rejects any mapping that includes `test`. It records `evaluation_split=validation` and `test_split_evaluated=false`. Historical test-split results are preserved only as descriptive records; they must not be used for tuning, model selection, confirmatory inference, or a GO decision. This code change prevents further reuse but does not restore holdout independence.

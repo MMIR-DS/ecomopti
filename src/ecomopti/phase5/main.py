@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -22,7 +23,6 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_ARTIFACT = "artifacts/phase4/known_synthetic_truth_val.csv"
-REPORT_RELATIVE_PATH = Path("reports/phase4/economic_optimization_val.json")
 JOB_TIMEOUT_SECONDS = 900
 MAX_ACTIVE_JOBS = 1
 MAX_RETAINED_JOBS = 100
@@ -92,14 +92,28 @@ def _configured_artifact(split: str) -> Path:
 
 
 def _phase4_artifact_is_ready(artifact: Path) -> bool:
-    """Validate the actual Phase 4 input contract and required ILP solver."""
+    """Cache contract validation until the configured artifact changes on disk."""
+    try:
+        stat = artifact.stat()
+    except OSError:
+        return False
+    return _cached_phase4_artifact_readiness(
+        str(artifact.resolve()), stat.st_mtime_ns, stat.st_size
+    )
+
+
+@lru_cache(maxsize=8)
+def _cached_phase4_artifact_readiness(
+    artifact_path: str, modified_ns: int, file_size: int
+) -> bool:
+    """Perform expensive CSV/schema/solver validation once per file version."""
     try:
         from ecomopti.phase4.engine import load_economic_population
         import pulp
 
         # A zero synthetic margin validates IDs, metadata, probabilities and costs
         # without introducing a business assumption into the readiness check.
-        load_economic_population(str(artifact), split="val", margin_rate=0.0)
+        load_economic_population(artifact_path, split="val", margin_rate=0.0)
         return bool(pulp.PULP_CBC_CMD(msg=False).available())
     except Exception:
         return False
@@ -126,6 +140,10 @@ def _run_simulation(job_id: str, request_data: Dict[str, Any], artifact: Path) -
             return
         job["status"] = "running"
 
+    # Every job owns its report and selection directories. This prevents a
+    # manual CLI invocation or another API process from racing on shared files.
+    job_report_dir = PROJECT_ROOT / "reports" / "phase4" / "jobs" / job_id
+    job_selection_dir = PROJECT_ROOT / "data" / "phase4" / "jobs" / job_id
     command = [
         sys.executable,
         "-m",
@@ -134,6 +152,8 @@ def _run_simulation(job_id: str, request_data: Dict[str, Any], artifact: Path) -
         "--predictions-artifact", str(artifact),
         "--margin-rate", str(request_data["margin_rate"]),
         "--budget", str(request_data["budget"]),
+        "--report-dir", str(job_report_dir),
+        "--selection-dir", str(job_selection_dir),
     ]
     if request_data.get("max_customers") is not None:
         command.extend(["--max-customers", str(request_data["max_customers"])])
@@ -162,7 +182,7 @@ def _run_simulation(job_id: str, request_data: Dict[str, Any], artifact: Path) -
                 )
             )
 
-        report_path = PROJECT_ROOT / REPORT_RELATIVE_PATH
+        report_path = job_report_dir / "economic_optimization_val.json"
         report = json.loads(report_path.read_text(encoding="utf-8"))
         if (
             report.get("status") != "ENGINEERING_SIMULATION_COMPLETE"
