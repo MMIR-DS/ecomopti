@@ -22,7 +22,7 @@ from ecomopti.phase4.engine import (
     Phase4Error, greedy_optimize, ilp_optimize, risk_only_baseline,
     evaluate_random_baseline,
 )
-from ecomopti.phase3.portfolio.phase4_adapter import (
+from .phase3_adapter import (
     ARTIFACT_TYPE, ESTIMAND, EVIDENCE_STATUS, HORIZON_MONTHS,
 )
 
