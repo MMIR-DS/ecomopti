@@ -129,13 +129,14 @@ jobs:
       - name: Export commit-stamped Phase 2 evidence and plots
         env:
           PYTHONPATH: src
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python scripts/export_phase2_evidence.py
       - name: Run artifact-dependent Phase 2 tests
         env:
           PYTHONPATH: src
         run: python -m pytest -q -rs tests/test_phase2.py
       - name: Upload reproducible Phase 2 evidence bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: phase2-evidence
           path: |
@@ -146,6 +147,7 @@ jobs:
       - name: Build Phase 4 test-only known-synthetic-truth artifact
         env:
           PYTHONPATH: src
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python scripts/build_phase4_synthetic_example.py
       - name: Run Phase 4 synthetic economic workflow
         env:
@@ -173,7 +175,7 @@ jobs:
       - name: Run real API to Phase 4 subprocess integration smoke test
         env:
           PYTHONPATH: src
-          ECOMOPTI_PHASE4_ARTIFACT_VAL: artifacts/phase4/ci_known_synthetic_truth_val.csv
+          ECOMOPTI_PHASE4_ARTIFACT_VAL: artifacts/phase4/known_synthetic_truth_val.csv
         run: python -m pytest -q -rs tests/test_phase5_integration.py
 
   phase5-api:
