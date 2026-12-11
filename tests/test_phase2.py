@@ -253,6 +253,13 @@ class TestCLVModel:
         assert (MODELS_DIR / "clv_model.pkl").exists()
         assert (ARTIFACTS_DIR / "preprocessor_clv.pkl").exists()
     
+    def test_clv_metrics_record_required_lightgbm_estimator(self):
+        metrics_path = MODELS_DIR / "clv_metrics.json"
+        assert metrics_path.is_file()
+        metrics = json.loads(metrics_path.read_text())
+        assert metrics["estimator_contract"] == "lightgbm.LGBMRegressor"
+        assert metrics["estimator"].startswith("lightgbm.")
+
     def test_clv_predictions_exist(self):
         """CLV predictions should exist for all splits."""
         for split in ["train", "val", "test"]:
