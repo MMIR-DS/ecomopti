@@ -13,120 +13,134 @@ import logging
 import joblib
 import pandas as pd
 import shutil
+import os
+import tempfile
+import uuid
 import hashlib
 import json
 from pathlib import Path
 from datetime import datetime
 from sklearn.model_selection import train_test_split
-from .config import RAW_DIR, SPLITS_DIR, ARTIFACTS_DIR, RANDOM_STATE, METADATA_COLS, ensure_dirs
+from .config import ROOT, RAW_DIR, SPLITS_DIR, ARTIFACTS_DIR, RANDOM_STATE, METADATA_COLS, ensure_dirs
 from .preprocess import clean_data, get_feature_preprocessor, transform_split
 from .schemas import validate_cleaned, validate_processed
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("phase1.pipeline")
 
+def _publish_outputs(staged_splits: Path, staged_artifacts: Path) -> None:
+    """Publish both Phase 1 output directories with rollback on a failed swap."""
+    targets = ((staged_splits, SPLITS_DIR), (staged_artifacts, ARTIFACTS_DIR))
+    backups = {}
+    published = []
+    try:
+        for staged, target in targets:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            backup = target.with_name(f".{target.name}.backup-{uuid.uuid4().hex}")
+            if target.exists():
+                os.replace(target, backup)
+                backups[target] = backup
+            os.replace(staged, target)
+            published.append(target)
+    except Exception:
+        for target in reversed(published):
+            if target.exists():
+                shutil.rmtree(target)
+        for target, backup in backups.items():
+            if backup.exists():
+                os.replace(backup, target)
+        raise
+    for backup in backups.values():
+        if backup.exists():
+            shutil.rmtree(backup)
+
+
 def run_pipeline(raw_filename: str = "telco.csv"):
-    """Execute complete Phase 1 pipeline."""
-    # P0 #3: Sanitize filename to prevent directory traversal
+    """Build Phase 1 outputs in isolation and publish only after validation."""
     from pathlib import PurePath
     if PurePath(raw_filename).name != raw_filename:
         raise ValueError(f"Invalid filename (path traversal detected): {raw_filename}")
-    
-    logger.info("=" * 60)
-    logger.info("PHASE 1 PIPELINE STARTED")
-    logger.info("=" * 60)
-    
-    # P1 #4: Initialize manifest for data versioning
+
     manifest = {
         "run_timestamp": datetime.utcnow().isoformat(),
         "raw_filename": raw_filename,
-        "random_state": RANDOM_STATE
+        "random_state": RANDOM_STATE,
+        "survival_target_provenance": {
+            "source": "public Telco churn snapshot",
+            "event_indicator": "Churn == Yes",
+            "duration_months": "reported tenure",
+            "assumed_time_origin": "customer account start; not independently verifiable from this file",
+            "censoring_interpretation": "Churn == No is treated as right-censored at reported tenure",
+            "event_dates_available": False,
+            "account_start_dates_available": False,
+            "snapshot_or_extraction_date_available": False,
+            "cohort_sampling_design_documented": False,
+            "interpretation": (
+                "Exploratory snapshot-derived survival modeling only. The time origin, "
+                "censoring mechanism, and cohort sampling design are not independently "
+                "validated; prevalent-cohort/length bias may affect inference."
+            ),
+        },
     }
-    
-    # P0 #2: Wrap pipeline in try/except for robust error handling
-    try:
-        ensure_dirs()
 
-        # 1. Load raw data
-        raw_path = RAW_DIR / raw_filename
-        logger.info(f"Loading raw data: {raw_path}")
-        
-        if not raw_path.exists():
-            raise FileNotFoundError(f"Raw data not found: {raw_path}")
-        
-        # # Calculate data hash for versioning and lineage tracking
-        with open(raw_path, 'rb') as f:
-            manifest["raw_data_hash"] = hashlib.md5(f.read()).hexdigest()
-            
-        df_raw = pd.read_csv(raw_path)
+    ensure_dirs()
+    raw_path = RAW_DIR / raw_filename
+    if not raw_path.exists():
+        raise FileNotFoundError(f"Raw data not found: {raw_path}")
+    with open(raw_path, "rb") as f:
+        manifest["raw_data_hash"] = hashlib.sha256(f.read()).hexdigest()
+    df_raw = pd.read_csv(raw_path)
 
-         # 2. Clean data (drops TotalCharges, creates E/T targets)
-        logger.info("Cleaning data (converting types, creating E/T targets)")
+    # The staging directory is on the same filesystem as final outputs. A failed
+    # build leaves the last successful split and artifact directories untouched.
+    with tempfile.TemporaryDirectory(prefix=".ecomopti-phase1-", dir=ROOT) as temp_dir:
+        staging_root = Path(temp_dir)
+        staged_splits = staging_root / "splits"
+        staged_artifacts = staging_root / "artifacts"
+        staged_splits.mkdir()
+        staged_artifacts.mkdir()
+
         df = clean_data(df_raw)
-        
-        # 3. Validate cleaned data before splitting
         validate_cleaned(df)
-        
-        # 4. Stratified split on E to preserve churn rate across splits
-        logger.info("Splitting data (70/15/15, stratified on E)")
-        train, temp = train_test_split(df, test_size=0.3, random_state=RANDOM_STATE, stratify=df["E"])
-        val, test = train_test_split(temp, test_size=0.5, random_state=RANDOM_STATE, stratify=temp["E"])
-        
-        logger.info(f"Train: {len(train)} rows | Val: {len(val)} rows | Test: {len(test)} rows")
-        logger.info(f"Churn rate: {train['E'].mean():.2%} (train), {val['E'].mean():.2%} (val), {test['E'].mean():.2%} (test)")
-        
-        # 5. Fit preprocessing on TRAIN only to prevent data leakage
-        logger.info("Fitting feature preprocessor on training data...")
+        train, temp = train_test_split(
+            df, test_size=0.3, random_state=RANDOM_STATE, stratify=df["E"]
+        )
+        val, test = train_test_split(
+            temp, test_size=0.5, random_state=RANDOM_STATE, stratify=temp["E"]
+        )
+
         preprocessor = get_feature_preprocessor()
         preprocessor.fit(train.drop(columns=METADATA_COLS))
-        
-        # 6. Transform all splits consistently using same preprocessor
-        for split_name, df_split in [("train", train), ("val", val), ("test", test)]:
-            logger.info(f"Processing {split_name}...")
-            
+        for split_name, df_split in (("train", train), ("val", val), ("test", test)):
             processed = transform_split(df_split, preprocessor)
             validate_processed(processed)
-            
-            out_path = SPLITS_DIR / f"{split_name}.csv"
-            processed.to_csv(out_path, index=False)
-            
-            logger.info(f"  Saved: {out_path} ({processed.shape[1]} columns)")
-        
-        # 7. Save preprocessing artifacts for downstream phases
-        logger.info("Saving preprocessing artifacts...")
-        ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
-        
-        joblib.dump(preprocessor, ARTIFACTS_DIR / "preprocessor.pkl")
-        joblib.dump(preprocessor.named_transformers_["cat"], ARTIFACTS_DIR / "encoder.pkl")
-        joblib.dump(preprocessor.named_transformers_["num"], ARTIFACTS_DIR / "scaler.pkl")
-        
-        # P1 #4: Save manifest with lineage metadata for reproducibility
+            processed.to_csv(staged_splits / f"{split_name}.csv", index=False)
+
+        joblib.dump(preprocessor, staged_artifacts / "preprocessor.pkl")
+        joblib.dump(preprocessor.named_transformers_["cat"], staged_artifacts / "encoder.pkl")
+        joblib.dump(preprocessor.named_transformers_["num"], staged_artifacts / "scaler.pkl")
         manifest.update({
             "train_rows": len(train),
             "val_rows": len(val),
             "test_rows": len(test),
-            "churn_rate_train": float(train['E'].mean()),
-            "churn_rate_val": float(val['E'].mean()),
-            "churn_rate_test": float(test['E'].mean()),
-            "feature_count": len(preprocessor.get_feature_names_out())
+            "churn_rate_train": float(train["E"].mean()),
+            "churn_rate_val": float(val["E"].mean()),
+            "churn_rate_test": float(test["E"].mean()),
+            "feature_count": len(preprocessor.get_feature_names_out()),
         })
-        
-        manifest_path = ARTIFACTS_DIR / "manifest.json"
-        with open(manifest_path, 'w') as f:
-            json.dump(manifest, f, indent=2)
-        logger.info(f"Manifest saved: {manifest_path}")
-        
-        logger.info("=" * 60)
-        logger.info("✅ PHASE 1 COMPLETE")
-        logger.info("=" * 60)
-        
-    except Exception as e:
-        logger.error(f"Pipeline failed: {e}")
-        # Cleanup partial artifacts on failure
-        if ARTIFACTS_DIR.exists():
-            shutil.rmtree(ARTIFACTS_DIR, ignore_errors=True)
-            logger.info(f"Cleaned up partial artifacts at {ARTIFACTS_DIR}")
-        raise
+        (staged_artifacts / "manifest.json").write_text(
+            json.dumps(manifest, indent=2), encoding="utf-8"
+        )
+
+        for split_name in ("train", "val", "test"):
+            validate_processed(pd.read_csv(staged_splits / f"{split_name}.csv"))
+        required = ("preprocessor.pkl", "encoder.pkl", "scaler.pkl", "manifest.json")
+        if not all((staged_artifacts / name).is_file() for name in required):
+            raise RuntimeError("Phase 1 staging is incomplete; existing outputs were preserved.")
+
+        _publish_outputs(staged_splits, staged_artifacts)
+
+    logger.info("PHASE 1 COMPLETE")
 
 if __name__ == "__main__":
     run_pipeline()
