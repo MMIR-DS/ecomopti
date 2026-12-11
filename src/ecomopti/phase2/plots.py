@@ -126,10 +126,29 @@ def plot_clv_distribution():
     # Load predictions for the derived proxy target and model output
     pred_df = pd.read_csv(ARTIFACTS_DIR / "clv_test_predictions.csv")
     
+    required_columns = {"proxy_target", "predicted_clv_proxy"}
+    missing_columns = required_columns.difference(pred_df.columns)
+    if missing_columns:
+        raise ValueError(
+            "CLV prediction artifact is missing required proxy columns: "
+            f"{sorted(missing_columns)}"
+        )
+
     plt.figure(figsize=(12, 6))
-    target = pred_df["proxy_target"] if "proxy_target" in pred_df.columns else pred_df["actual_clv"]
-    plt.hist(target, bins=50, alpha=0.6, label="Derived proxy target", color="steelblue")
-    plt.hist(pred_df["predicted_clv"], bins=50, alpha=0.6, label="Predicted proxy", color="darkorange")
+    plt.hist(
+        pred_df["proxy_target"],
+        bins=50,
+        alpha=0.6,
+        label="Derived proxy target",
+        color="steelblue",
+    )
+    plt.hist(
+        pred_df["predicted_clv_proxy"],
+        bins=50,
+        alpha=0.6,
+        label="Predicted proxy",
+        color="darkorange",
+    )
     plt.title("Six-month charge proxy: target vs prediction")
     plt.xlabel("Illustrative proxy units (not observed revenue)")
     plt.ylabel("Number of customers")
