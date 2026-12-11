@@ -33,7 +33,7 @@ logger = logging.getLogger("phase2.train_clv")
 def main():
     """Train the leakage-controlled proxy model; this target is not observed CLV."""
     logger.info("=" * 60)
-    logger.info("TRAINING CLV MODEL")
+    logger.info("TRAINING CLV PROXY MODEL")
     logger.info("=" * 60)
     
     # Load fitted Phase 1 preprocessor (only used for reference)
@@ -47,7 +47,7 @@ def main():
     # Compute survival probabilities (cached)
     train["survival_prob"] = get_cached_survival("train", HORIZON_MONTHS)
 
-    # Compute CLV targets
+    # Compute model-derived proxy targets, not observed customer lifetime value.
     train["base_clv_proxy"] = train["survival_prob"] * train["MonthlyCharges"] * HORIZON_MONTHS
     
     # === DROP LEAKAGE COLUMNS DIRECTLY (Surgical Strike) ===
