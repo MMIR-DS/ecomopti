@@ -58,3 +58,6 @@ The response reports aggregate engineering-simulation metrics only. Every result
 - Job state is in memory and disappears on process restart. Run exactly one Uvicorn worker. This is not a durable multi-user job system.
 - No authentication, multi-user authorization, distributed locking, durable queue, production deployment, or public-network support.
 - Phase 3 remains scientifically NO-GO. The Phase 4 oracle uses known synthetic truth and is an upper-bound diagnostic, not a deployable policy.
+
+
+Readiness validation is cached by the configured artifact's resolved path, modification timestamp, and size. If the artifact changes, the API re-runs the Phase 4 schema and solver checks; repeated dashboard health polls do not repeatedly parse an unchanged CSV.
