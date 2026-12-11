@@ -303,3 +303,9 @@ def get_job(job_id: str):
         if job is None:
             raise HTTPException(status_code=404, detail="Job not found.")
         return dict(job)
+
+
+# Versioned product API: analytics, score-only allocation, and synthetic-benefit mode.
+from .v1 import router as v1_router  # noqa: E402
+
+app.include_router(v1_router, prefix="/v1")
