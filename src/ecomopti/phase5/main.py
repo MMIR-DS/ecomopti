@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -91,14 +92,28 @@ def _configured_artifact(split: str) -> Path:
 
 
 def _phase4_artifact_is_ready(artifact: Path) -> bool:
-    """Validate the actual Phase 4 input contract and required ILP solver."""
+    """Cache contract validation until the configured artifact changes on disk."""
+    try:
+        stat = artifact.stat()
+    except OSError:
+        return False
+    return _cached_phase4_artifact_readiness(
+        str(artifact.resolve()), stat.st_mtime_ns, stat.st_size
+    )
+
+
+@lru_cache(maxsize=8)
+def _cached_phase4_artifact_readiness(
+    artifact_path: str, modified_ns: int, file_size: int
+) -> bool:
+    """Perform expensive CSV/schema/solver validation once per file version."""
     try:
         from ecomopti.phase4.engine import load_economic_population
         import pulp
 
         # A zero synthetic margin validates IDs, metadata, probabilities and costs
         # without introducing a business assumption into the readiness check.
-        load_economic_population(str(artifact), split="val", margin_rate=0.0)
+        load_economic_population(artifact_path, split="val", margin_rate=0.0)
         return bool(pulp.PULP_CBC_CMD(msg=False).available())
     except Exception:
         return False
