@@ -5,7 +5,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ecomopti.phase3.research.benchmark import (\n    run_meta_learner_benchmark,\n    run_meta_learner_benchmark_suite,\n)
+from ecomopti.phase3.research.benchmark import (
+    run_meta_learner_benchmark,
+    run_meta_learner_benchmark_suite,
+)
 from ecomopti.phase3.research.scenarios import generate_scenario_splits
 
 
