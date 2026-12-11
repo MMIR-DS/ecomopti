@@ -26,7 +26,7 @@ Phase 3's NO-GO is scoped to the tested estimator/policy procedures and availabl
 - Synthetic value units are not currency, revenue, profit, CLV, or ROI.
 - No deployable customer-targeting list, CRM export, or campaign launch is supported. The Phase 4 CLI does write local diagnostic selection CSVs keyed by the public dataset's `customerID`; these are synthetic evaluation artifacts, not valid targeting instructions. The API and dashboard expose aggregate metrics only.
 
-See [Phase 4 input contract](docs/phase4_input_contract.md) and the [Phase 3 research status and evidence](#phase-3-research-status).
+See [survival-data limitations](docs/survival_data_limitations.md), [Phase 4 input contract](docs/phase4_input_contract.md), and the [Phase 3 research status and evidence](#phase-3-research-status).
 
 ## Phase 3 research status
 
@@ -159,7 +159,7 @@ The current Phase 3 pilot evidence and immutable run/commit/digest references ar
 - Authentication, multi-user access, durable job storage, multi-worker coordination, or cancellation.
 - Real-campaign targeting, CRM export, or campaign execution.
 - Real ROI/profit claims or measured contribution-margin assumptions.
-- Docker deployment: the repository's root Dockerfile is legacy and has not been validated against the current local-only API/dashboard contract.
+- Docker deployment: the root Dockerfile and compose file are retired and intentionally non-buildable/empty; the old configuration is quarantined because it used a public bind address and machine-specific mounts.
 
 ## Repository layout
 
