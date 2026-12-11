@@ -101,6 +101,11 @@ def test_risk_priority_allocation_respects_budget_capacity_and_returns_aggregate
     assert result["budget_used"] <= 2.0
     assert result["selected_count"] <= 2
     assert result["selected_snapshot_score_mass"] == pytest.approx(1.1)
+    assert result["no_action_baseline"]["selected_count"] == 0
+    assert job["report_path"].startswith("reports/phase5/jobs/")
+    report_path = tmp_path / job["report_path"]
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["request_assumptions"]["budget"] == 2.0
     assert "customerID" not in json.dumps(job)
     assert "selected_ids" not in json.dumps(job)
 
@@ -142,6 +147,8 @@ def test_synthetic_benefit_uses_cost_overrides_without_mutating_source(
     assert result["phase3_policy_status"] == "NO_GO"
     assert result["artifact_digest"] == "a" * 64
     assert result["oracle_upper_bound"]["optimality_proven"] is True
+    assert "synthetic_truth_risk_only_baseline" in result
+    assert "risk_only_baseline" not in result
     assert population["treatment_cost"].tolist() == before
 
 
