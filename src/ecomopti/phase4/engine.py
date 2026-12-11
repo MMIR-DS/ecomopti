@@ -204,7 +204,13 @@ def ilp_optimize(df: pd.DataFrame, budget: float, max_customers=None,
     if max_customers is not None:
         problem += pulp.lpSum(x[i] for i in indices) <= max_customers
 
-    solver = pulp.PULP_CBC_CMD(msg=False, timeLimit=time_limit)
+    # A zero relative MIP gap is requested, but a time limit can still leave a
+    # feasible incumbent. In PuLP 2.x, LpStatus alone may not distinguish that
+    # incumbent from a proven optimum: sol_status carries the solution proof.
+    relative_gap_tolerance = 0.0
+    solver = pulp.PULP_CBC_CMD(
+        msg=False, timeLimit=time_limit, gapRel=relative_gap_tolerance
+    )
     try:
         status_code = problem.solve(solver)
     except Exception as exc:
@@ -212,15 +218,32 @@ def ilp_optimize(df: pd.DataFrame, budget: float, max_customers=None,
             "ILP solver execution failed: {}. No fallback was performed.".format(exc)
         )
     status = pulp.LpStatus.get(status_code, "Unknown")
-    if status != "Optimal":
+    solution_status_code = getattr(problem, "sol_status", None)
+    solution_status = pulp.LpSolution.get(solution_status_code, "Unknown")
+    proven_code = getattr(pulp, "LpSolutionOptimal", None)
+    optimality_proven = (
+        status == "Optimal"
+        and proven_code is not None
+        and solution_status_code == proven_code
+    )
+    if not optimality_proven:
         raise Phase4Error(
-            "ILP did not prove optimality (status: {}). No fallback was performed.".format(status)
+            "ILP did not prove optimality (problem_status: {}; solution_status: {}). "
+            "A feasible incumbent is not an exact oracle. No fallback was performed.".format(
+                status, solution_status
+            )
         )
-    selected_indices = [i for i in indices if pulp.value(x[i]) is not None and pulp.value(x[i]) > 0.5]
+    selected_indices = [
+        i for i in indices
+        if pulp.value(x[i]) is not None and pulp.value(x[i]) > 0.5
+    ]
     selected = df.loc[selected_indices].copy() if selected_indices else df.iloc[0:0].copy()
-    return selected, _metrics(
+    metrics = _metrics(
         selected, budget, "ilp", status, True, len(df)
     )
+    metrics["solver_solution_status"] = solution_status
+    metrics["relative_gap_tolerance_requested"] = relative_gap_tolerance
+    return selected, metrics
 
 
 
