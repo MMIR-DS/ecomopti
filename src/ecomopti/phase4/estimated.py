@@ -15,7 +15,6 @@ import pandas as pd
 from ecomopti.phase1.config import SPLITS_DIR
 from ecomopti.phase4.economics import (
     CUSTOMER_ID, BASE_CHURN, TREATED_CHURN, MONTHLY_CHARGES, TREATMENT_COST,
-    EXPECTED_NET_VALUE, GROSS_RETAINED_CONTRIBUTION,
     merge_economic_inputs, compute_synthetic_economics, EconomicContractError,
 )
 from ecomopti.phase4.engine import (
