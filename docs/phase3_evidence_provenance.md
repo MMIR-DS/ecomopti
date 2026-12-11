@@ -11,6 +11,9 @@ Canonical interpretation: [Phase 3 exploratory pilot report](phase3_pilot_report
 
 - Workflow run: [#48735823240](https://github.com/MMIR-DS/ecomopti/actions/runs/48735823240)
 - Experiment: 32 benchmark replicates, eight scenarios, five meta-learners.
+- Source branch: research/phase3-pilot-run-20261211
+- Source commit: 623654bf5e36cd0fc988333baff634d468f30ac6
+- Artifact: phase3-exploratory-pilot (ID 16495799434; created 11 December 2026 07:26 UTC; expires 25 December 2026)
 - Artifact SHA-256: d2d1711aabb1e6da9674e098bcef294ff7788ee6a0877967db26aac857384d13
 - Interpretation: exploratory conditional Monte Carlo on the fixed Phase 1 customer rows. Four replicates per scenario are descriptive summaries, not population confidence intervals or independent-population validation.
 - Decision: NO-GO for decision-grade customer targeting. No learner was selected for deployment.
