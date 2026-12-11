@@ -61,7 +61,7 @@ def main() -> None:
         m = clv_all[split]
         clv_rows.append(
             f"| {split} | {fmt(m.get('r2'))} | {fmt(m.get('mae'), 3)} | "
-            f"{fmt(m.get('mape'), 3)} | {fmt(m.get('mean_proxy_target'), 3)} |"
+            f"{fmt(m.get('mape', 0.0) * 100.0, 2)} | {fmt(m.get('mean_proxy_target'), 3)} |"
         )
 
     ASSETS.mkdir(parents=True, exist_ok=True)
@@ -78,7 +78,8 @@ def main() -> None:
     lines = [
         "# Phase 2 — Reproduced survival and proxy-reconstruction results",
         "",
-        f"- Source commit: `{os.environ.get('GITHUB_SHA', 'local-uncommitted')}`",
+        f"- Source commit: `{os.environ.get('SOURCE_COMMIT', os.environ.get('GITHUB_SHA', 'local-uncommitted'))}`",
+        f"- Workflow SHA: `{os.environ.get('GITHUB_SHA', 'local-uncommitted')}`",
         f"- CI run: `{os.environ.get('GITHUB_RUN_ID', 'local')}`",
         f"- Raw Telco snapshot SHA-256: `{sha}`",
         f"- Phase 1 rows: train {manifest.get('train_rows')}, validation {manifest.get('val_rows')}, test {manifest.get('test_rows')}",
@@ -107,7 +108,7 @@ def main() -> None:
         "",
         "## CLV-proxy reconstruction (not observed CLV)",
         "",
-        "| Split | R² | MAE | MAPE | Mean proxy target |",
+        "| Split | R² | MAE | MAPE (%) | Mean proxy target |",
         "|---|---:|---:|---:|---:|",
         *clv_rows,
         "",
