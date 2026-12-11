@@ -123,6 +123,19 @@ def _validate_optimizer_input(df: pd.DataFrame, budget: float, max_customers=Non
             raise Phase4Error("{} must contain finite numeric values".format(column))
     if (normalized[TREATMENT_COST] < 0).any():
         raise Phase4Error("treatment costs cannot be negative")
+    expected_from_gross = (
+        normalized[GROSS_RETAINED_CONTRIBUTION] - normalized[TREATMENT_COST]
+    )
+    if not np.allclose(
+        normalized[EXPECTED_NET_VALUE].to_numpy(dtype=float),
+        expected_from_gross.to_numpy(dtype=float),
+        rtol=0.0,
+        atol=1e-8,
+    ):
+        raise Phase4Error(
+            "expected_net_value must equal gross_expected_retained_contribution "
+            "minus treatment_cost"
+        )
 
     if max_customers is not None and (
         not isinstance(max_customers, int) or isinstance(max_customers, bool) or max_customers < 0
