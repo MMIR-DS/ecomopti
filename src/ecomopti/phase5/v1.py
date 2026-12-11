@@ -20,16 +20,10 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from ecomopti.phase4 import engine
 from ecomopti.phase4.economics import (
-    BASE_CHURN,
     CUSTOMER_ID,
-    EXPECTED_NET_VALUE,
-    GROSS_RETAINED_CONTRIBUTION,
-    MONTHLY_CHARGES,
-    TREATED_CHURN,
     TREATMENT_COST,
     compute_synthetic_economics,
 )
-from ecomopti.phase1.config import SPLITS_DIR
 
 router = APIRouter()
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -37,7 +31,6 @@ CLASSIFICATION_DIR = PROJECT_ROOT / "artifacts" / "phase2" / "classification"
 PREDICTIONS_DIR = CLASSIFICATION_DIR / "artifacts"
 METRICS_PATH = CLASSIFICATION_DIR / "models" / "churn_classification_metrics.json"
 PHASE4_DEFAULT = PROJECT_ROOT / "artifacts" / "phase4" / "known_synthetic_truth_val.csv"
-JOB_TIMEOUT_UNUSED = None
 MAX_JOBS = 100
 _jobs: Dict[str, Dict] = {}
 _lock = threading.Lock()
