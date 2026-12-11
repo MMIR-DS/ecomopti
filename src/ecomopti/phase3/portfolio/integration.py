@@ -9,6 +9,8 @@ import pandas as pd
 
 from ecomopti.phase3.research.estimators import MetaLearner
 from ecomopti.phase3.research.scenarios import generate_scenario_splits
+from ecomopti.phase4.economics import merge_economic_inputs, compute_synthetic_economics
+from ecomopti.phase4.engine import ilp_optimize
 from .runner import _features
 from .phase4_adapter import (
     build_estimated_prediction_artifact,
@@ -99,6 +101,65 @@ def run_phase3_to_phase4(
         report_dir=root / "phase4_reports",
         selection_dir=root / "phase4_selections",
     )
+
+    # Truth is introduced only after the estimated-input optimizer has finished.
+    # This separate evaluation block measures allocation regret; it cannot affect
+    # the Phase 3 predictions or the Phase 4 estimated-input optimization.
+    truth_predictions = pd.DataFrame({
+        "customerID": validation["customerID"].astype(str),
+        "base_churn_probability": validation["true_p0"].to_numpy(dtype=float),
+        "treated_churn_probability": validation["true_p1"].to_numpy(dtype=float),
+        "treatment_cost": validation["synthetic_treatment_cost"].to_numpy(dtype=float),
+    })
+    truth_customers = validation[["customerID", "MonthlyCharges"]].copy()
+    truth_population = merge_economic_inputs(truth_customers, truth_predictions)
+    truth_population = compute_synthetic_economics(truth_population, margin_rate=margin_rate)
+    truth_oracle_selected, truth_oracle_metrics = ilp_optimize(
+        truth_population, budget, max_customers
+    )
+    truth_oracle_value = float(truth_oracle_metrics["expected_net_value"])
+    truth_by_id = truth_population.assign(
+        customerID=truth_population["customerID"].astype(str)
+    ).set_index("customerID")
+    policy_evaluations = {}
+    for policy_name, selection_path in phase4_report["artifacts"].items():
+        if policy_name == "report":
+            continue
+        selected = pd.read_csv(selection_path)
+        selected_ids = selected["customerID"].astype(str).tolist()
+        selected_truth = truth_by_id.loc[selected_ids] if selected_ids else truth_by_id.iloc[0:0]
+        true_value = float(selected_truth["expected_net_value"].sum())
+        selected_count = len(selected_truth)
+        policy_evaluations[policy_name] = {
+            "selected_count": int(selected_count),
+            "spend": float(selected_truth["treatment_cost"].sum()),
+            "true_expected_net_value": true_value,
+            "harmful_action_share": (
+                float((selected_truth["absolute_churn_reduction"] < 0.0).mean())
+                if selected_count else 0.0
+            ),
+            "regret_vs_synthetic_truth_oracle": float(truth_oracle_value - true_value),
+            "false_action_fraction": (
+                float(selected_count / len(validation)) if scenario == "exact_null" else None
+            ),
+        }
+    policy_evaluations["no_action"] = {
+        "selected_count": 0,
+        "spend": 0.0,
+        "true_expected_net_value": 0.0,
+        "harmful_action_share": 0.0,
+        "regret_vs_synthetic_truth_oracle": truth_oracle_value,
+        "false_action_fraction": 0.0 if scenario == "exact_null" else None,
+    }
+    truth_oracle_summary = {
+        "method": "evaluation_only_synthetic_truth_oracle",
+        "selected_count": int(len(truth_oracle_selected)),
+        "total_cost": float(truth_oracle_metrics["total_cost"]),
+        "true_expected_net_value": truth_oracle_value,
+        "optimality_proven": bool(truth_oracle_metrics["optimality_proven"]),
+        "decision_grade": False,
+        "used_by_phase4_optimizer": False,
+    }
     return {
         "status": "PHASE3_TO_PHASE4_ESTIMATED_SIMULATION_COMPLETE",
         "decision_grade": False,
@@ -116,6 +177,8 @@ def run_phase3_to_phase4(
             "true_tau": "post-hoc evaluation only",
         },
         "phase4": phase4_report,
+        "evaluation_only_synthetic_truth_oracle": truth_oracle_summary,
+        "policy_evaluation_against_synthetic_truth": policy_evaluations,
         "limitations": [
             "The baseline probability is known simulator truth; treatment effect is estimated.",
             "This is a mixed-evidence engineering experiment, not a fully estimated real-world workflow.",
