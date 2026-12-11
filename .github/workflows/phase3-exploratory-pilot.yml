@@ -3,7 +3,6 @@ name: Phase 3 exploratory benchmark pilot
 on:
   push:
     branches:
-      - main
       - research/phase3-pilot-run-20261211
     paths:
       - scripts/run_phase3_exploratory_pilot.py
@@ -25,6 +24,7 @@ concurrency:
 
 jobs:
   exploratory-pilot:
+    if: github.event_name != 'pull_request' || github.event.action == 'opened'
     name: Run Phase 3 exploratory pilot on Phase 1 splits
     runs-on: ubuntu-22.04
     timeout-minutes: 90
