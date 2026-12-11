@@ -23,9 +23,24 @@ def reset_jobs(monkeypatch):
         api._active_jobs = 0
 
 
+class ClientAddressOverride:
+    """ASGI wrapper to test the loopback boundary on older Starlette releases."""
+
+    def __init__(self, app, address):
+        self.app = app
+        self.address = address
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            scope = dict(scope)
+            scope["client"] = self.address
+        await self.app(scope, receive, send)
+
+
 @pytest.fixture
 def local_client():
-    return TestClient(api.app, client=("127.0.0.1", 12345))
+    app = ClientAddressOverride(api.app, ("127.0.0.1", 12345))
+    return TestClient(app)
 
 
 def configure_artifact(tmp_path, monkeypatch):
@@ -179,7 +194,8 @@ def test_invalid_request_fields_and_values_are_rejected(local_client):
 
 
 def test_non_loopback_clients_are_rejected():
-    remote_client = TestClient(api.app, client=("192.0.2.10", 12345))
+    remote_app = ClientAddressOverride(api.app, ("192.0.2.10", 12345))
+    remote_client = TestClient(remote_app)
     assert remote_client.get("/health/live").status_code == 403
 
 
