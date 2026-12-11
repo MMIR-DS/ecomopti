@@ -64,3 +64,8 @@ pytest -q tests/test_phase1.py tests/test_phase1_atomic_publish.py
 ```
 
 The tests cover the cleaned-data schema contract, rejection of missing/non-numeric/fractional tenure, feature preprocessing, metadata preservation, and staged-publication rollback.
+
+
+## Tracked source snapshot contract
+
+The default `data/raw/telco.csv` input is a pinned public snapshot: the pipeline verifies its SHA-256 fingerprint (`16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91`) and expected 7,043 rows before producing splits. A different source snapshot must be introduced deliberately by updating the provenance contract and revalidating the split assumptions; it is not silently accepted as the same dataset.
