@@ -95,14 +95,14 @@ def plot_rsf_feature_importance():
     plt.close()
     logger.info(f"Saved: {PLOTS_DIR / 'rsf_importance.png'}")
 
-def plot_clv_pred_vs_actual():
-    """Compare predictions with the Cox-derived six-month charge proxy."""
+def plot_clv_proxy_reconstruction():
+    """Compare a fitted proxy reconstruction with its Cox-derived target."""
     model = safe_load_model(MODELS_DIR / "clv_model.pkl", "CLV")
     pre = safe_load_model(ARTIFACTS_DIR / "preprocessor_clv.pkl", "CLV Preprocessor")
     df = load_processed("val")
     
     df["survival_prob"] = get_cached_survival("val", HORIZON_MONTHS)
-    df["base_clv"] = df["survival_prob"] * df["MonthlyCharges"] * HORIZON_MONTHS
+    df["proxy_target"] = df["survival_prob"] * df["MonthlyCharges"] * HORIZON_MONTHS
     
     X = pre.transform(df.drop(columns=["E", "T", "customerID"]))
     y_pred = model.predict(X)
@@ -117,7 +117,7 @@ def plot_clv_pred_vs_actual():
     plt.xlabel("Derived six-month charge proxy")
     plt.ylabel("Predicted six-month charge proxy")
     plt.tight_layout()
-    plt.savefig(PLOTS_DIR / "clv_pred_vs_actual.png", dpi=150, bbox_inches="tight")
+    plt.savefig(PLOTS_DIR / "clv_proxy_reconstruction.png", dpi=150, bbox_inches="tight")
     plt.close()
     logger.info(f"Saved: {PLOTS_DIR / 'clv_pred_vs_actual.png'}")
 
@@ -378,7 +378,7 @@ def main():
     plot_cox_km_deciles("val")
     plot_cox_hazard_ratios()
     plot_rsf_feature_importance()
-    plot_clv_pred_vs_actual()
+    plot_clv_proxy_reconstruction()
     # Calibration is omitted until a censoring-aware calibration estimator exists.
     plot_clv_distribution()
     plot_risk_clv_scatter()
