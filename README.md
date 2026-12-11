@@ -17,7 +17,9 @@ Phase 3's NO-GO is scoped to the tested estimator/policy procedures and availabl
 
 ## Scientific and business boundaries
 
-- Phase 2 now has a separate conventional classifier for the current Telco snapshot Churn label. It is not a prospective next-month or next-six-month forecast because the dataset has no prediction timestamp or follow-up. The classifier uses train-only fitting, validation-only model/threshold selection, and one held-out test evaluation. Its scores are not treatment effects or ROI.\n- Phase 2 retains Cox PH and RSF as exploratory survival analyses. Its S(6) × MonthlyCharges × 6 target remains a terminal-survival-weighted charge proxy, not expected recurring contribution, observed customer lifetime value, realized revenue, or a validated CLV estimate. Artifacts use `proxy_target` and `predicted_clv_proxy`; no `actual_clv` alias is emitted.\n- Phase 2 also generates separate synthetic classification, Weibull PH, and time-varying non-PH datasets with known probabilities/survival truth and deterministic split manifests. These validate method behavior under declared DGPs only; they do not establish transfer to Telco or provide treatment effects.
+- Phase 2 now has a separate conventional classifier for the current Telco snapshot Churn label. It is not a prospective next-month or next-six-month forecast because the dataset has no prediction timestamp or follow-up. The classifier uses train-only fitting, validation-only model/threshold selection, and one held-out test evaluation. Its scores are not treatment effects or ROI.
+- Phase 2 retains Cox PH and RSF as exploratory survival analyses. Its S(6) × MonthlyCharges × 6 target remains a terminal-survival-weighted charge proxy, not expected recurring contribution, observed customer lifetime value, realized revenue, or a validated CLV estimate. Artifacts use `proxy_target` and `predicted_clv_proxy`; no `actual_clv` alias is emitted.
+- Phase 2 also generates separate synthetic classification, Weibull PH, and time-varying non-PH datasets with known probabilities/survival truth and deterministic split manifests. These validate method behavior under declared DGPs only; they do not establish transfer to Telco or provide treatment effects.
 - Phase 1 derives E from current Churn status and T from reported tenure in the public snapshot. Event dates, account-start dates, extraction date, and cohort sampling design are not supplied; survival results are exploratory and may be affected by prevalent-cohort/length bias.
 - Phase 4 requires an explicit, customer-ID-keyed artifact containing six-month synthetic churn probabilities with and without intervention, plus synthetic treatment costs and metadata.
 - The synthetic margin rate is an assumption, not a measured company margin.
@@ -52,27 +54,28 @@ The current decision is to **close this line of Phase 3 investigation at NO-GO f
 ## Architecture
 
 ```text
-Public Telco data
+Public Telco snapshot -------------------------------> Phase 2 synthetic DGPs
+    |                                                        |
+    v                                                        v
+Phase 1 — preparation and splits                    Known prediction/survival truth
     |
     v
-Phase 1 — preparation and splits
+Phase 2 — snapshot churn classification + exploratory survival
     |
-    v
-Phase 2 — survival models and CLV proxy
-    |
-    +----> Phase 3 research infrastructure (NO-GO for decision-grade targeting)
-    |
-    v
-Explicit known-synthetic-truth p0/p1 artifact
-    |
-    v
-Phase 4 — synthetic economic simulation
-    |
-    v
-Phase 5 — local-only API
-    |
-    v
-Phase 6 — local-only dashboard
+    +----> Phase 3 causal/uplift research (NO-GO for decision-grade targeting)
+    |                  |
+    |                  v
+    |        Explicit known-synthetic-treatment-truth p0/p1
+    |                  |
+    |                  v
+    |        Phase 4 — synthetic economic optimization
+    |                  |
+    +------------------+
+                       v
+              Phase 5 — unified API (planned v1)
+                       |
+                       v
+              Phase 6 — interactive dashboard (planned two-mode UX)
 ```
 
 ## Installation

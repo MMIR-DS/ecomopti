@@ -129,6 +129,45 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m ecomopti.phase2.build
+      - name: Run observed Telco snapshot churn classification
+        env:
+          PYTHONPATH: src
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: python -m ecomopti.phase2.classification
+      - name: Generate Phase 2 synthetic prediction and survival data
+        env:
+          PYTHONPATH: src
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: python -m ecomopti.phase2.synthetic.build --n 5000 --seed 42
+      - name: Evaluate Phase 2 synthetic models against known truth
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase2.synthetic.evaluate
+      - name: Test Phase 2 predictive and synthetic workflows
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q -rs tests/test_phase2_predictive.py
+      - name: Verify Phase 2 predictive and synthetic artifacts
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("artifacts/phase2")
+          classifier = json.loads((root / "classification/models/churn_classification_metrics.json").read_text())
+          assert classifier["decision_grade"] is False
+          assert classifier["selected_model"] in {"logistic_regression", "hist_gradient_boosting"}
+          assert (root / "classification/artifacts/churn_predictions_val.csv").is_file()
+          assert (root / "classification/artifacts/churn_predictions_test.csv").is_file()
+          for scenario in ("classification", "survival_ph", "survival_non_ph"):
+              manifest = json.loads((root / "synthetic" / scenario / "manifest.json").read_text())
+              assert manifest["files"]["train"]["rows"] > 0
+              assert len(manifest["files"]["train"]["sha256"]) == 64
+          evaluation = json.loads((root / "synthetic/evaluation/evaluation.json").read_text())
+          assert evaluation["classification"]["evidence_class"] == "synthetic_known_truth"
+          assert evaluation["survival_ph"]["evidence_class"] == "synthetic_known_truth"
+          assert evaluation["survival_non_ph"]["evidence_class"] == "synthetic_known_truth"
+          print("Phase 2 predictive and synthetic artifacts verified.")
+          PY
       - name: Export commit-stamped Phase 2 evidence and plots
         env:
           PYTHONPATH: src
