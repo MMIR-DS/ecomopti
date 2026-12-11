@@ -17,6 +17,7 @@ from scipy.stats import spearmanr
 from sklearn.ensemble import HistGradientBoostingClassifier
 
 from .estimators import MetaLearner, SUPPORTED_LEARNERS
+from .scenarios import SCENARIOS, generate_scenario_splits
 
 
 _NONFEATURE_COLUMNS = {
@@ -253,6 +254,7 @@ def run_meta_learner_benchmark(
     *,
     capacity_fractions: Sequence[float],
     random_seed: int = 20261211,
+    model_seed: int | None = None,
     random_policy_replicates: int = 50,
     n_splits: int = 5,
     output_path: Path | str | None = None,
@@ -263,6 +265,10 @@ def run_meta_learner_benchmark(
     historical_train.E is the only label used to fit the risk-only comparator.
     True probabilities/effects/economics are used only for post-fit evaluation.
     """
+    if model_seed is None:
+        model_seed = random_seed
+    if random_seed < 0 or model_seed < 0:
+        raise ValueError("random_seed and model_seed must be non-negative")
     if random_policy_replicates < 1:
         raise ValueError("random_policy_replicates must be at least 1")
     if n_splits < 2:
@@ -274,7 +280,7 @@ def run_meta_learner_benchmark(
     val = scenario_splits["val"]
     test = scenario_splits["test"]
 
-    risk_model = _risk_only_model(random_seed)
+    risk_model = _risk_only_model(model_seed)
     risk_model.fit(
         _feature_matrix(historical_train, names, "historical_train"),
         historical_train["E"].to_numpy(dtype=int),
@@ -289,7 +295,7 @@ def run_meta_learner_benchmark(
     results = {}
     for index, kind in enumerate(SUPPORTED_LEARNERS):
         learner = MetaLearner(
-            kind, random_state=random_seed + index * 101, n_splits=n_splits
+            kind, random_state=model_seed + index * 101, n_splits=n_splits
         ).fit(
             _feature_matrix(train, names, "train"),
             train["A"].to_numpy(dtype=int),
@@ -331,6 +337,7 @@ def run_meta_learner_benchmark(
         "capacity_fractions": [float(x) for x in capacity_fractions],
         "random_policy_replicates": int(random_policy_replicates),
         "random_seed": int(random_seed),
+        "model_seed": int(model_seed),
         "n_splits": int(n_splits),
         "feature_names": list(names),
         "scenario_manifest": dict(scenario_manifest) if scenario_manifest is not None else None,
@@ -352,3 +359,184 @@ def run_meta_learner_benchmark(
             encoding="utf-8",
         )
     return report
+
+
+
+def _summarize_replicate_values(values: Sequence[float]) -> dict:
+    finite = np.asarray([float(x) for x in values if x is not None and np.isfinite(float(x))], dtype=float)
+    if len(finite) == 0:
+        return {"n": 0, "mean": None, "std": None}
+    return {
+        "n": int(len(finite)),
+        "mean": float(finite.mean()),
+        "std": float(finite.std(ddof=1)) if len(finite) > 1 else 0.0,
+    }
+
+
+def run_meta_learner_benchmark_suite(
+    base_splits: Mapping[str, pd.DataFrame],
+    historical_train: pd.DataFrame,
+    feature_names: Sequence[str],
+    *,
+    scenarios: Sequence[str],
+    random_seeds: Sequence[int],
+    parameter_seeds: Sequence[int],
+    model_seeds: Sequence[int],
+    capacity_fractions: Sequence[float],
+    output_dir: Path | str,
+    effect_amplitude: float = 0.02,
+    sparse_quantile: float = 0.70,
+    mechanism_shift: float = 0.50,
+    random_policy_replicates: int = 50,
+    n_splits: int = 5,
+) -> dict:
+    """Run a fully explicit scenario × parameter × assignment × model seed grid.
+
+    The seed axes are kept separate:
+    - parameter_seed perturbs response-function coefficients only;
+    - random_seed redraws treatment assignment and observed outcomes;
+    - model_seed controls learner and risk-model algorithm randomness.
+
+    The suite is exploratory and reports Monte Carlo summaries conditional on
+    the fixed Phase 1 rows. It does not run a confirmatory gate or select a winner.
+    """
+    scenario_values = tuple(scenarios)
+    random_values = tuple(int(x) for x in random_seeds)
+    parameter_values = tuple(int(x) for x in parameter_seeds)
+    model_values = tuple(int(x) for x in model_seeds)
+    if not scenario_values or len(set(scenario_values)) != len(scenario_values):
+        raise ValueError("scenarios must be non-empty and unique")
+    unknown = set(scenario_values) - set(SCENARIOS)
+    if unknown:
+        raise ValueError(f"unknown scenarios: {sorted(unknown)}")
+    for label, values in (
+        ("random_seeds", random_values),
+        ("parameter_seeds", parameter_values),
+        ("model_seeds", model_values),
+    ):
+        if not values or len(set(values)) != len(values) or any(x < 0 for x in values):
+            raise ValueError(f"{label} must be non-empty, unique, and non-negative")
+
+    root = Path(output_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    observations = {}
+    replicate_files = []
+    replicate_count = 0
+
+    for scenario_name in scenario_values:
+        for parameter_seed in parameter_values:
+            for random_seed in random_values:
+                for model_seed in model_values:
+                    replicate_count += 1
+                    replicate_dir = (
+                        root / scenario_name
+                        / f"parameter_seed_{parameter_seed}"
+                        / f"random_seed_{random_seed}"
+                        / f"model_seed_{model_seed}"
+                    )
+                    scenario_dir = replicate_dir / "scenario"
+                    generated = generate_scenario_splits(
+                        base_splits,
+                        scenario_dir,
+                        scenario=scenario_name,
+                        random_seed=random_seed,
+                        parameter_seed=parameter_seed,
+                        effect_amplitude=effect_amplitude,
+                        sparse_quantile=sparse_quantile,
+                        mechanism_shift=mechanism_shift,
+                    )
+                    benchmark_path = replicate_dir / "benchmark.json"
+                    report = run_meta_learner_benchmark(
+                        generated["splits"],
+                        historical_train,
+                        feature_names,
+                        capacity_fractions=capacity_fractions,
+                        random_seed=random_seed,
+                        model_seed=model_seed,
+                        random_policy_replicates=random_policy_replicates,
+                        n_splits=n_splits,
+                        output_path=benchmark_path,
+                        scenario_manifest=generated["manifest"],
+                    )
+                    replicate_files.append({
+                        "scenario": scenario_name,
+                        "parameter_seed": parameter_seed,
+                        "random_seed": random_seed,
+                        "model_seed": model_seed,
+                        "benchmark_file": str(benchmark_path.relative_to(root)),
+                        "scenario_manifest_file": str((scenario_dir / "manifest.json").relative_to(root)),
+                    })
+
+                    scenario_obs = observations.setdefault(scenario_name, {})
+                    for learner_name, learner_result in report["learners"].items():
+                        learner_obs = scenario_obs.setdefault(learner_name, {
+                            "effect_metrics": {},
+                            "policy_metrics": {},
+                        })
+                        for metric, value in learner_result["test"]["effect_metrics"].items():
+                            learner_obs["effect_metrics"].setdefault(metric, []).append(value)
+                        for capacity, capacity_result in learner_result["test"]["policy_comparison"].items():
+                            capacity_obs = learner_obs["policy_metrics"].setdefault(capacity, {})
+                            for policy_name, policy_result in capacity_result["policies"].items():
+                                policy_obs = capacity_obs.setdefault(policy_name, {})
+                                for metric, value in policy_result.items():
+                                    if isinstance(value, (int, float, np.integer, np.floating)):
+                                        policy_obs.setdefault(metric, []).append(float(value))
+
+    summary = {}
+    for scenario_name, learner_values in observations.items():
+        summary[scenario_name] = {}
+        for learner_name, learner_obs in learner_values.items():
+            effect_summary = {
+                metric: _summarize_replicate_values(values)
+                for metric, values in learner_obs["effect_metrics"].items()
+            }
+            policy_summary = {}
+            for capacity, policies in learner_obs["policy_metrics"].items():
+                policy_summary[capacity] = {
+                    policy_name: {
+                        metric: _summarize_replicate_values(values)
+                        for metric, values in metrics.items()
+                    }
+                    for policy_name, metrics in policies.items()
+                }
+            summary[scenario_name][learner_name] = {
+                "test_effect_metrics": effect_summary,
+                "test_policy_metrics": policy_summary,
+            }
+
+    suite_report = {
+        "suite_status": "exploratory_only_not_preregistered",
+        "decision_grade": False,
+        "confirmatory": False,
+        "model_selection_performed": False,
+        "acceptance_thresholds_frozen": False,
+        "scenario_names": list(scenario_values),
+        "seed_design": {
+            "parameter_seeds": list(parameter_values),
+            "random_assignment_outcome_seeds": list(random_values),
+            "model_algorithm_seeds": list(model_values),
+        },
+        "capacity_fractions": [float(x) for x in capacity_fractions],
+        "effect_amplitude": float(effect_amplitude),
+        "sparse_quantile": float(sparse_quantile),
+        "mechanism_shift": float(mechanism_shift),
+        "random_policy_replicates": int(random_policy_replicates),
+        "total_replicates": int(replicate_count),
+        "replicate_files": replicate_files,
+        "summary_across_replicates": summary,
+        "interpretation": [
+            "Means and standard deviations summarize Monte Carlo variation across the explicitly supplied seed grid.",
+            "All runs condition on the same fixed Phase 1 covariate rows; these summaries are not new-population uncertainty intervals.",
+            "The parameter coefficient distribution is exploratory and has not been approved as a confirmatory DGP distribution.",
+            "No model winner, primary operating point, or scientific GO/NO-GO decision is selected by this suite.",
+            "Synthetic policy values do not establish real campaign effects, customer-level ROI, or production readiness.",
+        ],
+    }
+    summary_path = root / "suite_summary.json"
+    summary_path.write_text(
+        json.dumps(suite_report, indent=2, sort_keys=True, allow_nan=False),
+        encoding="utf-8",
+    )
+    suite_report["summary_file"] = str(summary_path)
+    return suite_report
