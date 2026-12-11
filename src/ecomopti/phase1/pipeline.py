@@ -28,6 +28,10 @@ from .schemas import validate_cleaned, validate_processed
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("phase1.pipeline")
 
+# Immutable public Telco snapshot contract for the tracked portfolio dataset.
+EXPECTED_RAW_ROW_COUNT = 7043
+EXPECTED_RAW_SHA256 = "16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91"
+
 def _publish_outputs(staged_splits: Path, staged_artifacts: Path) -> None:
     """Publish both Phase 1 output directories with rollback on a failed swap."""
     targets = ((staged_splits, SPLITS_DIR), (staged_artifacts, ARTIFACTS_DIR))
@@ -89,8 +93,26 @@ def run_pipeline(raw_filename: str = "telco.csv"):
     if not raw_path.exists():
         raise FileNotFoundError(f"Raw data not found: {raw_path}")
     with open(raw_path, "rb") as f:
-        manifest["raw_data_sha256"] = hashlib.sha256(f.read()).hexdigest()
+        raw_sha256 = hashlib.sha256(f.read()).hexdigest()
+    if raw_filename == "telco.csv" and raw_sha256 != EXPECTED_RAW_SHA256:
+        raise ValueError(
+            "Tracked Telco snapshot SHA-256 mismatch. Update the data provenance contract "
+            "deliberately before using a different source snapshot."
+        )
+    manifest["raw_data_sha256"] = raw_sha256
+    manifest["expected_raw_row_count"] = (
+        EXPECTED_RAW_ROW_COUNT if raw_filename == "telco.csv" else None
+    )
+    manifest["expected_raw_sha256"] = (
+        EXPECTED_RAW_SHA256 if raw_filename == "telco.csv" else None
+    )
     df_raw = pd.read_csv(raw_path)
+    if raw_filename == "telco.csv" and len(df_raw) != EXPECTED_RAW_ROW_COUNT:
+        raise ValueError(
+            "Tracked Telco snapshot row count mismatch: expected {}, found {}.".format(
+                EXPECTED_RAW_ROW_COUNT, len(df_raw)
+            )
+        )
 
     # The staging directory is on the same filesystem as final outputs. A failed
     # build leaves the last successful split and artifact directories untouched.
