@@ -48,7 +48,10 @@ def _validate_benchmark_inputs(
     names = tuple(feature_names)
     if not names or len(set(names)) != len(names):
         raise ValueError("feature_names must be non-empty and unique")
-    forbidden = set(names).intersection(_NONFEATURE_COLUMNS)
+    forbidden = {
+        name for name in names
+        if name in _NONFEATURE_COLUMNS or name.startswith(("true_", "synthetic_"))
+    }
     if forbidden:
         raise ValueError(f"forbidden truth, treatment, ID, or outcome features: {sorted(forbidden)}")
     fractions = tuple(float(x) for x in capacity_fractions)
@@ -56,15 +59,34 @@ def _validate_benchmark_inputs(
         raise ValueError("capacity_fractions must be non-empty and unique")
     if any(not 0.0 < x <= 1.0 for x in fractions):
         raise ValueError("each capacity fraction must be in (0, 1]")
+
     if "E" not in historical_train or "customerID" not in historical_train:
         raise ValueError("historical_train must contain customerID and historical churn label E")
-    e = historical_train["E"].to_numpy()
-    if not np.isfinite(e.astype(float)).all() or not set(np.unique(e)).issubset({0, 1}) or set(np.unique(e)) != {0, 1}:
+    if historical_train["customerID"].isna().any() or historical_train["customerID"].astype(str).duplicated().any():
+        raise ValueError("historical_train customerID must be non-null and unique")
+    e = historical_train["E"].to_numpy(dtype=float)
+    if not np.isfinite(e).all() or not set(np.unique(e)).issubset({0.0, 1.0}) or set(np.unique(e)) != {0.0, 1.0}:
         raise ValueError("historical training E must contain both binary classes")
+
+    if "customerID" not in splits["train"]:
+        raise ValueError("scenario train split must contain customerID")
     train_ids = set(splits["train"]["customerID"].astype(str))
     historical_ids = set(historical_train["customerID"].astype(str))
     if train_ids != historical_ids:
         raise ValueError("historical_train IDs must exactly match the scenario train split")
+    ordered_ids = sorted(train_ids)
+    scenario_x = (
+        splits["train"].assign(_id=splits["train"]["customerID"].astype(str))
+        .set_index("_id").loc[ordered_ids, list(names)].to_numpy(dtype=float)
+    )
+    historical_x = (
+        historical_train.assign(_id=historical_train["customerID"].astype(str))
+        .set_index("_id").loc[ordered_ids, list(names)].to_numpy(dtype=float)
+    )
+    if not np.allclose(scenario_x, historical_x, rtol=0.0, atol=1e-10):
+        raise ValueError("historical_train features do not match scenario train rows by customerID")
+
+    seen_ids = set()
     for split_name in ("train", "val", "test"):
         frame = splits[split_name]
         required = {
@@ -75,16 +97,34 @@ def _validate_benchmark_inputs(
         missing = required - set(frame.columns)
         if missing:
             raise ValueError(f"{split_name}: missing required columns {sorted(missing)}")
-        if frame["customerID"].astype(str).duplicated().any():
-            raise ValueError(f"{split_name}: customerID must be unique")
+        if frame["customerID"].isna().any() or frame["customerID"].astype(str).duplicated().any():
+            raise ValueError(f"{split_name}: customerID must be non-null and unique")
+        ids = set(frame["customerID"].astype(str))
+        if seen_ids.intersection(ids):
+            raise ValueError(f"{split_name}: customerID overlaps another split")
+        seen_ids.update(ids)
+
+        treatment = frame["A"].to_numpy()
+        outcome = frame["Y"].to_numpy()
+        if not set(np.unique(treatment)).issubset({0, 1}) or (split_name == "train" and set(np.unique(treatment)) != {0, 1}):
+            raise ValueError(f"{split_name}: A must contain both binary treatment arms in train and be binary elsewhere")
+        if not set(np.unique(outcome)).issubset({0, 1}):
+            raise ValueError(f"{split_name}: Y must be binary")
         _feature_matrix(frame, names, split_name)
-        for column in ("true_delta_p", "true_effect_y1_minus_y0", "true_incremental_net_value",
-                       "synthetic_value_at_risk", "synthetic_treatment_cost"):
-            if not np.isfinite(frame[column].to_numpy(dtype=float)).all():
-                raise ValueError(f"{split_name}: {column} must be finite")
+        delta = frame["true_delta_p"].to_numpy(dtype=float)
+        tau = frame["true_effect_y1_minus_y0"].to_numpy(dtype=float)
+        net_value = frame["true_incremental_net_value"].to_numpy(dtype=float)
+        value_at_risk = frame["synthetic_value_at_risk"].to_numpy(dtype=float)
+        cost = frame["synthetic_treatment_cost"].to_numpy(dtype=float)
+        if not all(np.isfinite(x).all() for x in (delta, tau, net_value, value_at_risk, cost)):
+            raise ValueError(f"{split_name}: truth and synthetic economics must be finite")
+        if not np.allclose(tau, -delta, atol=1e-10):
+            raise ValueError(f"{split_name}: effect sign convention is inconsistent")
+        if not np.allclose(net_value, delta * value_at_risk - cost, atol=1e-8):
+            raise ValueError(f"{split_name}: synthetic net-value identity is inconsistent")
+
     _feature_matrix(historical_train, names, "historical_train")
     return names
-
 
 def _risk_only_model(seed: int) -> HistGradientBoostingClassifier:
     return HistGradientBoostingClassifier(
