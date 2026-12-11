@@ -1,36 +1,37 @@
 # Phase 2 synthetic validation laboratory
 
-This package is reserved for **predictive-model validation**, not causal/uplift simulation.
+This package is for predictive-model validation, not causal/uplift simulation.
 
-## Planned modules
+## Generators
 
-- `classification.py`: reproducible classification DGP with known probability, binary outcome, nonlinear effects/interactions, configurable imbalance/noise, and optional distribution shift.
-- `survival.py`: Weibull PH and non-PH survival DGPs with event time, censoring time, observed time, event indicator, and exact survival truth at declared horizons.
-- `schemas.py`: typed configuration, output schema, and manifest validation.
-- `build.py`: deterministic CLI/orchestration for named scenarios and seeds.
+- Classification: known conditional churn probabilities, linear or nonlinear/interacting covariate effects, configurable intercept/class balance and latent noise.
+- Survival: Weibull proportional-hazards and time-varying non-proportional-hazards scenarios, known event times, right censoring, and exact conditional survival probabilities at declared horizons.
 
-## Required metadata
+Each dataset is split into disjoint stratified 70/15/15 train/validation/test partitions. Each manifest records generator version, scenario, seed, parameters, feature/truth columns, split sizes/rates, source revision when supplied by CI, and SHA-256 checksums.
 
-Every generated artifact must record:
+## Run
 
-- schema and generator version;
-- scenario ID and DGP family;
-- seed and all DGP parameters;
-- sample size, feature names/types, and split assignment;
-- exact target estimand and time horizon (where applicable);
-- event/censoring mechanism for survival data;
-- source commit and artifact checksum.
+Generate the datasets:
 
-## Acceptance criteria
+```bash
+python -m ecomopti.phase2.synthetic.build --n 5000 --seed 42
+```
 
-- Fixed configuration/seed produces byte-stable logical outputs.
-- Probabilities are finite and in [0, 1].
-- Classification labels follow the declared Bernoulli mechanism.
-- Survival event/observed times and censoring indicators are internally consistent.
-- Exact survival truth is available at every evaluation horizon.
-- Train/validation/test rows are disjoint.
-- Tests verify known-truth recovery on simple parameter settings.
+Evaluate predeclared classifiers and survival models against known truth:
 
-Synthetic performance validates code and methods under the specified DGP only. It does not validate transfer to the Telco population.
+```bash
+python -m ecomopti.phase2.synthetic.evaluate
+```
 
-Implementation is intentionally not included in this scaffold.
+Outputs are written beneath artifacts/phase2/synthetic/ by default:
+
+- classification/{train,val,test}.csv and manifest;
+- survival_ph/{train,val,test}.csv and manifest;
+- survival_non_ph/{train,val,test}.csv and manifest;
+- evaluation/evaluation.json with held-out known-truth recovery metrics.
+
+The classification evaluator selects between Logistic Regression and HistGradientBoosting on validation PR-AUC, then reports test metrics and error against the exact conditional churn probability. The survival evaluator compares Cox PH and Random Survival Forest on PH and non-PH scenarios using per-row error against exact conditional survival probabilities at declared horizons.
+
+## Evidence boundary
+
+Synthetic truth validates code and model behavior under the declared DGP only. It does not show that Telco customers follow the synthetic process and does not provide causal treatment effects to Phase 4. Phase 3's causal/uplift DGP remains a separate laboratory.

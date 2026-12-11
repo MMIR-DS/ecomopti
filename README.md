@@ -1,4 +1,4 @@
-# EcomOpti — Churn, Survival CLV Proxy, and Synthetic Economic Simulation
+# EcomOpti — Customer Retention Analytics and Decision Simulation
 
 EcomOpti is a research and engineering prototype built around the public Telco churn dataset. It contains six software phases, but it is **not a validated campaign decision-support system**.
 
@@ -7,17 +7,17 @@ EcomOpti is a research and engineering prototype built around the public Telco c
 | Phase | Scope | Current status |
 |---|---|---|
 | 1 | Data preparation, leakage controls, and splits | Implemented; covered by unit and integration tests |
-| 2 | Cox/RSF survival analysis and CLV proxy | Implemented; [reproduced metrics and plots](docs/phase2_results.md) committed with CI provenance |
+| 2 | Snapshot churn classification, exploratory Cox/RSF survival, synthetic prediction/survival validation | Existing survival pipeline retained; classification and synthetic known-truth workflows added on the feature branch |
 | 3 | Causal/uplift research | **NO-GO for decision-grade targeting; exploratory research infrastructure retained** |
 | 4 | Six-month synthetic economic optimization | Engineering simulation passes CI; **not decision-grade** |
-| 5 | API | Local-only, single-process interface for Phase 4 synthetic simulations |
-| 6 | Dashboard | Local-only interface for aggregate synthetic simulation results |
+| 5 | Unified API | Existing local-only Phase 4 API; v1 analytics/risk/synthetic service contract documented, implementation pending |
+| 6 | Interactive dashboard | Existing local-only aggregate simulator; two-mode product UX documented, implementation pending |
 
 Phase 3's NO-GO is scoped to the tested estimator/policy procedures and available semi-synthetic evidence. It is not a general rejection of uplift modeling. Do not use Phase 3 outputs to select real customers.
 
 ## Scientific and business boundaries
 
-- Phase 2's target is S(6) × MonthlyCharges × 6: a terminal-survival-weighted charge proxy, not expected recurring contribution, observed customer lifetime value, realized revenue, or a validated CLV estimate. Artifacts use `proxy_target` and `predicted_clv_proxy`; no `actual_clv` alias is emitted.
+- Phase 2 now has a separate conventional classifier for the current Telco snapshot Churn label. It is not a prospective next-month or next-six-month forecast because the dataset has no prediction timestamp or follow-up. The classifier uses train-only fitting, validation-only model/threshold selection, and one held-out test evaluation. Its scores are not treatment effects or ROI.\n- Phase 2 retains Cox PH and RSF as exploratory survival analyses. Its S(6) × MonthlyCharges × 6 target remains a terminal-survival-weighted charge proxy, not expected recurring contribution, observed customer lifetime value, realized revenue, or a validated CLV estimate. Artifacts use `proxy_target` and `predicted_clv_proxy`; no `actual_clv` alias is emitted.\n- Phase 2 also generates separate synthetic classification, Weibull PH, and time-varying non-PH datasets with known probabilities/survival truth and deterministic split manifests. These validate method behavior under declared DGPs only; they do not establish transfer to Telco or provide treatment effects.
 - Phase 1 derives E from current Churn status and T from reported tenure in the public snapshot. Event dates, account-start dates, extraction date, and cohort sampling design are not supplied; survival results are exploratory and may be affected by prevalent-cohort/length bias.
 - Phase 4 requires an explicit, customer-ID-keyed artifact containing six-month synthetic churn probabilities with and without intervention, plus synthetic treatment costs and metadata.
 - The synthetic margin rate is an assumption, not a measured company margin.
