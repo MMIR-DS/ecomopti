@@ -104,6 +104,24 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m ecomopti.phase1.pipeline
+      - name: Verify versioned Phase 1 artifact names
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("artifacts/phase1/manifest.json").read_text())
+          assert manifest["artifact_layout_version"] == 2
+          expected = {
+              "preprocessor.pkl",
+              "categorical_pipeline.pkl",
+              "numeric_imputer.pkl",
+              "manifest.json",
+          }
+          actual = {path.name for path in Path("artifacts/phase1").iterdir()}
+          assert expected <= actual
+          assert "encoder.pkl" not in actual
+          assert "scaler.pkl" not in actual
+          PY
       - name: Run Phase 2 training and evaluation
         env:
           PYTHONPATH: src
