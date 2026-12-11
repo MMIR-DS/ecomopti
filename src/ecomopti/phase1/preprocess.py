@@ -21,7 +21,7 @@ logger = logging.getLogger("phase1.preprocess")
 
 def clean_data(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Clean raw data: create targets, convert types, handle missing values.
+    Clean the public snapshot and derive exploratory survival fields. E is current Churn status; T is reported tenure in months. The source has no event dates, account-start dates, or documented extraction date/cohort design, so the time origin and censoring interpretation are assumptions.
     
     Tenure can be missing in raw data due to data entry errors or new customers
     without tenure history. We log a warning and set to 0 for survival analysis.
@@ -34,10 +34,10 @@ def clean_data(df: pd.DataFrame) -> pd.DataFrame:
     # P0 #1: EXPLICITLY drop TotalCharges to prevent CLV leakage (future information)
     df = df.drop(columns=["TotalCharges"])
     
-    # Create survival targets from Churn column
+    # Snapshot-derived fields for exploratory survival analysis, not dated event records.
     df["E"] = (df["Churn"].str.lower() == "yes").astype(int)
     
-    # P1 #7: Log warning for missing tenure (data quality issue)
+    # Reported tenure is used as duration; missing values are not recoverable from this snapshot.
     original_missing_tenure = df["tenure"].isna().sum()
     if original_missing_tenure > 0:
         logger.warning(f"Found {original_missing_tenure} missing tenure values, setting to 0")
