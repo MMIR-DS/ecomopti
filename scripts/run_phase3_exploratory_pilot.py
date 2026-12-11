@@ -1,8 +1,9 @@
 """Run a small real-Phase1-row, semi-synthetic Phase 3 pilot.
 
-This is an engineering/exploratory pilot only. Its seed grid, effect amplitude,
-and capacity grid are illustrative and are not a preregistered confirmatory
-design or approved acceptance thresholds.
+This is an engineering/exploratory pilot only. This rerun includes CATE prediction
+spread and quantile diagnostics. Its seed grid, effect amplitude, and capacity grid
+are illustrative and are not a preregistered confirmatory design or approved
+acceptance thresholds.
 """
 from __future__ import annotations
 
