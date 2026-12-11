@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import run_dashboard as dashboard_launcher
 from ecomopti.phase6 import app as dashboard
 
 
@@ -114,3 +115,40 @@ def test_results_are_labeled_as_synthetic_not_roi_or_profit():
     assert "$" not in rendered
     assert "simulated roi" not in rendered
     assert "net profit" not in rendered
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+        "http://[::1]:8000",
+    ],
+)
+def test_dashboard_launcher_accepts_loopback_origins(url):
+    assert dashboard_launcher.validate_local_api_url(url) == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.com:8000",
+        "https://localhost:8000",
+        "http://localhost:8000/api",
+        "http://user:pass@localhost:8000",
+    ],
+)
+def test_dashboard_launcher_rejects_nonlocal_or_nonorigin_urls(url):
+    with pytest.raises(ValueError):
+        dashboard_launcher.validate_local_api_url(url)
+
+
+def test_dashboard_launcher_rejects_remote_url_before_network_request(monkeypatch):
+    monkeypatch.setenv("ECOMOPTI_API_URL", "http://example.com:8000")
+
+    def unexpected_request(*args, **kwargs):
+        pytest.fail("launcher attempted a network request before URL validation")
+
+    monkeypatch.setattr(dashboard_launcher.requests, "get", unexpected_request)
+    with pytest.raises(SystemExit, match="loopback"):
+        dashboard_launcher.main()
