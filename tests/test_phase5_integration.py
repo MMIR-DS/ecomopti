@@ -65,5 +65,5 @@ def test_real_api_request_runs_phase4_subprocess_and_returns_aggregate_only():
     assert "customerID" not in str(job)
     assert "crm_export" not in str(job).lower()
 
-    report_path = ROOT / api.REPORT_RELATIVE_PATH
+    report_path = ROOT / "reports" / "phase4" / "jobs" / queued["job_id"] / "economic_optimization_val.json"
     assert report_path.is_file()
