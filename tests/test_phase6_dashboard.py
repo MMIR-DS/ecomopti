@@ -210,7 +210,7 @@ def test_dashboard_launcher_rejects_remote_url_before_network_request(monkeypatc
 def test_budget_sensitivity_payload_keeps_scenario_assumptions_fixed():
     endpoint, payload = dashboard.build_budget_sensitivity_payload(
         "risk_priority", 500, 2500, 5, 10, 100, None,
-        "customerID,treatment_cost\\nC1,12.5", ["C1", "C2"],
+        "customerID,treatment_cost\nC1,12.5", ["C1", "C2"],
     )
     assert endpoint == "/v1/simulations/budget-sensitivity"
     assert payload == {
@@ -293,7 +293,7 @@ def test_start_budget_sensitivity_posts_bounded_grid(monkeypatch):
     ]}}
     job, result, poll_disabled, message = dashboard.start_budget_sensitivity(
         1, "risk_priority", 500, 2500, 5, 10, 20, 0.25,
-        "customerID,treatment_cost\\nC1,12.5", analytics,
+        "customerID,treatment_cost\nC1,12.5", analytics,
     )
     assert captured["url"].endswith("/v1/simulations/budget-sensitivity")
     assert captured["payload"]["budget_points"] == 5
