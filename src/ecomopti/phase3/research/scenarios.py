@@ -88,8 +88,11 @@ def _validate_splits(splits: Mapping[str, pd.DataFrame]) -> tuple[str, ...]:
     return feature_names or ()
 
 
-def _feature_scores(splits: Mapping[str, pd.DataFrame], coefficients: np.ndarray) -> tuple[dict, dict]:
-    """Build deterministic train-standardized feature and risk-orthogonal scores."""
+def _feature_scores(
+    splits: Mapping[str, pd.DataFrame],
+    coefficients: np.ndarray,
+) -> tuple[dict, dict]:
+    """Build train-standardized feature and risk-orthogonal scores."""
     train = splits["train"]
     charge_mean = float(train["MonthlyCharges"].mean())
     charge_scale = max(float(train["MonthlyCharges"].std()), 1.0)
@@ -103,14 +106,21 @@ def _feature_scores(splits: Mapping[str, pd.DataFrame], coefficients: np.ndarray
         monthly = frame.get(
             "Contract_Month-to-month", pd.Series(np.zeros(len(frame)), index=frame.index)
         ).to_numpy(dtype=float)
-        scores[name] = (\n            float(coefficients[0]) * z_tenure\n            + float(coefficients[1]) * z_charge\n            + float(coefficients[2]) * monthly\n        )
+        scores[name] = (
+            float(coefficients[0]) * z_tenure
+            + float(coefficients[1]) * z_charge
+            + float(coefficients[2]) * monthly
+        )
 
     train_p0 = train["true_p0"].to_numpy(dtype=float)
     p0_mean = float(train_p0.mean())
     score_mean = float(scores["train"].mean())
     centered_p0 = train_p0 - p0_mean
     denominator = float(np.dot(centered_p0, centered_p0))
-    slope = float(np.dot(centered_p0, scores["train"] - score_mean) / denominator) if denominator > 1e-12 else 0.0
+    slope = (
+        float(np.dot(centered_p0, scores["train"] - score_mean) / denominator)
+        if denominator > 1e-12 else 0.0
+    )
     intercept = score_mean - slope * p0_mean
     residual_train = scores["train"] - (slope * train_p0 + intercept)
     residual_mean = float(residual_train.mean())
@@ -137,7 +147,6 @@ def _feature_scores(splits: Mapping[str, pd.DataFrame], coefficients: np.ndarray
         },
     }
     return scores, params
-
 
 def _scenario_response(
     scenario: str,
@@ -186,6 +195,7 @@ def generate_scenario_splits(
     *,
     scenario: str,
     random_seed: int,
+    parameter_seed: int | None = None,
     effect_amplitude: float = 0.02,
     sparse_quantile: float = 0.70,
     mechanism_shift: float = 0.50,
@@ -199,6 +209,8 @@ def generate_scenario_splits(
         raise ValueError(f"scenario must be one of {SCENARIOS}")
     if random_seed < 0:
         raise ValueError("random_seed must be non-negative")
+    if parameter_seed is not None and parameter_seed < 0:
+        raise ValueError("parameter_seed must be non-negative when supplied")
     if not 0.0 <= effect_amplitude <= 0.10:
         raise ValueError("effect_amplitude must be in [0, 0.10]")
     if not 0.50 < sparse_quantile < 1.0:
@@ -207,7 +219,21 @@ def generate_scenario_splits(
         raise ValueError("mechanism_shift must be non-negative")
 
     feature_names = _validate_splits(base_splits)
-    scores, score_parameters = _feature_scores(base_splits)
+    coefficient_mean = np.array([0.65, -0.45, 0.25], dtype=float)
+    coefficient_sd = np.array([0.06, 0.06, 0.025], dtype=float)
+    if parameter_seed is None:
+        coefficients = coefficient_mean.copy()
+    else:
+        parameter_rng = np.random.default_rng(parameter_seed)
+        coefficients = coefficient_mean + parameter_rng.normal(0.0, coefficient_sd)
+    scores, score_parameters = _feature_scores(base_splits, coefficients)
+    score_parameters["parameter_seed"] = parameter_seed
+    score_parameters["coefficient_distribution"] = {
+        "family": "independent_normal_by_coefficient",
+        "mean": coefficient_mean.tolist(),
+        "standard_deviation": coefficient_sd.tolist(),
+        "note": "exploratory parameter perturbation; not a frozen confirmatory distribution",
+    }
     train_p0 = base_splits["train"]["true_p0"].to_numpy(dtype=float)
     train_p0_mean = float(train_p0.mean())
     train_p0_scale = max(float(train_p0.std()), 1e-8)
@@ -280,6 +306,7 @@ def generate_scenario_splits(
         "scenario_version": SCENARIO_VERSION,
         "scenario": scenario,
         "random_seed": int(random_seed),
+        "parameter_seed": int(parameter_seed) if parameter_seed is not None else None,
         "effect_amplitude": float(effect_amplitude),
         "sparse_quantile": float(sparse_quantile),
         "sparse_threshold_train": sparse_threshold,
