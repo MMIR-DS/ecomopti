@@ -146,11 +146,11 @@ jobs:
       - name: Build Phase 4 test-only known-synthetic-truth artifact
         env:
           PYTHONPATH: src
-        run: python tests/fixtures/build_phase4_synthetic_truth.py
+        run: python scripts/build_phase4_synthetic_example.py
       - name: Run Phase 4 synthetic economic workflow
         env:
           PYTHONPATH: src
-        run: python -m ecomopti.phase4.build --split val --predictions-artifact artifacts/phase4/ci_known_synthetic_truth_val.csv --margin-rate 0.25 --budget 5000
+        run: python -m ecomopti.phase4.build --split val --predictions-artifact artifacts/phase4/known_synthetic_truth_val.csv --margin-rate 0.25 --budget 5000
       - name: Verify Phase 4 outputs and scientific boundary
         run: |
           python - <<'PY'
