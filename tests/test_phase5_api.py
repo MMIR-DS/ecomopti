@@ -1,12 +1,13 @@
 import json
 import subprocess
+import sys
+from pathlib import Path
 
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
 from ecomopti.phase4 import engine
-
 from ecomopti.phase5 import main as api
 
 
@@ -69,6 +70,26 @@ def valid_report():
     }
 
 
+def test_api_launcher_configures_src_package_path(monkeypatch):
+    import run_api
+
+    source_root = str(Path(run_api.__file__).resolve().parent / "src")
+    monkeypatch.setattr(sys, "path", [item for item in sys.path if item != source_root])
+    captured = {}
+    monkeypatch.setattr(
+        run_api.uvicorn,
+        "run",
+        lambda app, **kwargs: captured.update(app=app, **kwargs),
+    )
+
+    run_api.main()
+
+    assert source_root in sys.path
+    assert captured["app"] == "ecomopti.phase5.main:app"
+    assert captured["host"] == "127.0.0.1"
+    assert captured["workers"] == 1
+
+
 def test_liveness_is_separate_from_readiness(local_client):
     assert local_client.get("/health/live").json() == {"status": "alive"}
     ready = local_client.get("/health/ready").json()
@@ -91,8 +112,6 @@ def test_readiness_rejects_existing_but_invalid_artifact(tmp_path, monkeypatch, 
     response = local_client.get("/health/ready")
     assert response.json()["status"] == "not_ready"
     assert response.json()["phase4_artifact_configured"] is False
-
-
 
 
 def test_simulation_uses_phase4_contract_and_returns_aggregate_only(
