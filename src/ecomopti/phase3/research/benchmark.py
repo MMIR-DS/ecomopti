@@ -45,8 +45,8 @@ def _validate_benchmark_inputs(
     feature_names: Sequence[str],
     capacity_fractions: Sequence[float],
 ) -> tuple[str, ...]:
-    if set(splits) != {"train", "val", "test"}:
-        raise ValueError("splits must contain exactly train, val, and test")
+    if set(splits) != {"train", "val"}:
+        raise ValueError("benchmark inputs must contain exactly train and val; test is excluded")
     names = tuple(feature_names)
     if not names or len(set(names)) != len(names):
         raise ValueError("feature_names must be non-empty and unique")
@@ -89,7 +89,7 @@ def _validate_benchmark_inputs(
         raise ValueError("historical_train features do not match scenario train rows by customerID")
 
     seen_ids = set()
-    for split_name in ("train", "val", "test"):
+    for split_name in ("train", "val"):
         frame = splits[split_name]
         required = {
             "customerID", "A", "Y", "true_delta_p",
@@ -497,8 +497,11 @@ def run_meta_learner_benchmark_suite(
                     replicate_count += 1
                     model_dir = data_dir / f"model_seed_{model_seed}"
                     benchmark_path = model_dir / "benchmark.json"
+                    evaluation_splits = {
+                        name: generated["splits"][name] for name in ("train", "val")
+                    }
                     report = run_meta_learner_benchmark(
-                        generated["splits"],
+                        evaluation_splits,
                         historical_train,
                         feature_names,
                         capacity_fractions=capacity_fractions,
