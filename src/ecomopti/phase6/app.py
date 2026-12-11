@@ -5,32 +5,18 @@ real-profit claims are displayed. Phase 3 remains scientifically NO-GO.
 """
 from __future__ import annotations
 
-import ipaddress
 import math
 import os
-from urllib.parse import urlparse
 
 import requests
 import dash
 import dash_bootstrap_components as dbc
 from dash import Input, Output, State, dcc, html, no_update
+from .url_validation import validate_local_api_url
 
 API_BASE_URL = os.getenv("ECOMOPTI_API_URL", "http://127.0.0.1:8000").rstrip("/")
 HEALTH_INTERVAL_MS = 10_000
 JOB_POLL_INTERVAL_MS = 2_000
-
-
-def validate_local_api_url(value: str) -> str:
-    parsed = urlparse(value)
-    if parsed.scheme != "http" or not parsed.hostname:
-        raise ValueError("The dashboard API URL must be an HTTP loopback URL.")
-    try:
-        loopback = ipaddress.ip_address(parsed.hostname).is_loopback
-    except ValueError:
-        loopback = parsed.hostname.lower() == "localhost"
-    if not loopback:
-        raise ValueError("The dashboard only supports a loopback API URL.")
-    return value.rstrip("/")
 
 
 API_BASE_URL = validate_local_api_url(API_BASE_URL)
