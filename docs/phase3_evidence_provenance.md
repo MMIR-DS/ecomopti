@@ -1,5 +1,7 @@
 # Phase 3 evidence and CI provenance
 
+Canonical interpretation: [Phase 3 exploratory pilot report](phase3_pilot_report.md).
+
 **Record date:** 11 December 2026  
 **Repository:** MMIR-DS/ecomopti  
 **Audited main commit:** 43ec3f1a342ae9052725ceb1a63fbaca9890dbf0
