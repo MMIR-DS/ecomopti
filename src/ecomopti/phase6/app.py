@@ -1,39 +1,109 @@
-"""Phase 6: local dashboard for the synthetic Phase 4 engineering simulation.
+"""Phase 6: local dashboard consuming the versioned Phase 5 API.
 
-No customer-level data, CRM exports, uplift policy recommendations, ROI, or
-real-profit claims are displayed. Phase 3 remains scientifically NO-GO.
+The dashboard separates observed snapshot analytics, score-only prioritization,
+and the explicitly synthetic treatment-benefit scenario. It is local-only.
 """
 from __future__ import annotations
 
+import csv
+import io
 import math
 import os
 
-import requests
 import dash
 import dash_bootstrap_components as dbc
+import plotly.graph_objects as go
+import requests
 from dash import Input, Output, State, dcc, html, no_update
+
 from .url_validation import validate_local_api_url
 
-API_BASE_URL = os.getenv("ECOMOPTI_API_URL", "http://127.0.0.1:8000").rstrip("/")
+API_BASE_URL = validate_local_api_url(
+    os.getenv("ECOMOPTI_API_URL", "http://127.0.0.1:8000").rstrip("/")
+)
 HEALTH_INTERVAL_MS = 10_000
 JOB_POLL_INTERVAL_MS = 2_000
 
 
-API_BASE_URL = validate_local_api_url(API_BASE_URL)
+def parse_cost_overrides(csv_text: str, candidate_ids=None) -> dict:
+    """Parse the approved customerID,treatment_cost override format."""
+    if not csv_text or not csv_text.strip():
+        return {}
+    reader = csv.DictReader(io.StringIO(csv_text))
+    if reader.fieldnames != ["customerID", "treatment_cost"]:
+        raise ValueError("CSV headers must be exactly: customerID,treatment_cost")
+    allowed = None if candidate_ids is None else set(candidate_ids)
+    overrides = {}
+    for row in reader:
+        if not row or all(value is None or not str(value).strip() for value in row.values()):
+            continue
+        customer_id = str(row.get("customerID") or "").strip()
+        raw_cost = row.get("treatment_cost")
+        if not customer_id:
+            raise ValueError("Every override row must contain a customerID.")
+        if customer_id in overrides:
+            raise ValueError("Duplicate customerID in cost overrides: {}".format(customer_id))
+        if allowed is not None and customer_id not in allowed:
+            raise ValueError("Unknown customerID in cost overrides: {}".format(customer_id))
+        try:
+            cost = float(raw_cost)
+        except (TypeError, ValueError):
+            raise ValueError("Every treatment_cost must be a finite nonnegative number.")
+        if not math.isfinite(cost) or cost < 0:
+            raise ValueError("Every treatment_cost must be a finite nonnegative number.")
+        overrides[customer_id] = cost
+    return overrides
 
 
-def build_simulation_payload(budget: float, margin_rate: float) -> dict:
-    budget_value = float(budget)
-    margin_value = float(margin_rate)
+def build_simulation_payload(
+    mode: str,
+    budget: float,
+    default_intervention_cost: float,
+    max_customers=None,
+    margin_rate=None,
+    cost_csv: str = "",
+    candidate_ids=None,
+):
+    """Validate UI values and return the v1 endpoint plus typed request body."""
+    if mode not in {"risk_priority", "synthetic_benefit"}:
+        raise ValueError("Choose a supported simulation mode.")
+    try:
+        budget_value = float(budget)
+        default_cost = float(default_intervention_cost)
+    except (TypeError, ValueError):
+        raise ValueError("Budget and default intervention cost must be numeric.")
     if not math.isfinite(budget_value) or budget_value <= 0:
         raise ValueError("Budget must be a finite positive number.")
-    if not math.isfinite(margin_value) or not 0 <= margin_value <= 1:
-        raise ValueError("Margin assumption must be between 0 and 1.")
-    return {
+    if not math.isfinite(default_cost) or default_cost < 0:
+        raise ValueError("Default intervention cost must be finite and nonnegative.")
+
+    payload = {
         "split": "val",
         "budget": budget_value,
-        "margin_rate": margin_value,
+        "default_intervention_cost": default_cost,
+        "cost_overrides": parse_cost_overrides(cost_csv, candidate_ids),
     }
+    if max_customers not in (None, ""):
+        try:
+            capacity = int(max_customers)
+        except (TypeError, ValueError):
+            raise ValueError("Maximum customer count must be a nonnegative integer.")
+        if capacity < 0 or float(max_customers) != capacity:
+            raise ValueError("Maximum customer count must be a nonnegative integer.")
+        payload["max_customers"] = capacity
+
+    if mode == "synthetic_benefit":
+        try:
+            margin = float(margin_rate)
+        except (TypeError, ValueError):
+            raise ValueError("Synthetic benefit mode requires an explicit margin-rate assumption.")
+        if not math.isfinite(margin) or not 0 <= margin <= 1:
+            raise ValueError("Margin-rate assumption must be finite and between 0 and 1.")
+        payload["margin_rate"] = margin
+        endpoint = "/v1/simulations/synthetic-benefit"
+    else:
+        endpoint = "/v1/simulations/risk-priority"
+    return endpoint, payload
 
 
 def _metric_card(label: str, value: str, note: str = ""):
@@ -47,57 +117,164 @@ def _metric_card(label: str, value: str, note: str = ""):
     )
 
 
+def _bar_figure(labels, values, title, y_title):
+    figure = go.Figure(data=[go.Bar(x=labels, y=values)])
+    figure.update_layout(
+        title=title,
+        yaxis_title=y_title,
+        template="plotly_white",
+        height=330,
+        margin={"l": 35, "r": 20, "t": 55, "b": 70},
+    )
+    return figure
+
+
+def render_analytics(data):
+    if not data:
+        return dbc.Alert("Waiting for Phase 5 analytics artifacts.", color="secondary")
+    if data.get("error"):
+        return dbc.Alert(data["error"], color="warning")
+
+    churn = data.get("churn", {})
+    metrics = churn.get("test_metrics", {})
+    survival = data.get("survival", {})
+    cox = survival.get("cox_ph", {})
+    rsf = survival.get("random_survival_forest", {})
+    cards = [
+        _metric_card("Snapshot classifier PR-AUC", "{:.3f}".format(metrics.get("pr_auc", 0.0)),
+                     "Held-out snapshot-label discrimination"),
+        _metric_card("Snapshot classifier ROC-AUC", "{:.3f}".format(metrics.get("roc_auc", 0.0)),
+                     "Not a prospective churn forecast"),
+        _metric_card("Brier score", "{:.3f}".format(metrics.get("brier_score", 0.0)),
+                     "Lower is better; calibration also matters"),
+        _metric_card("Cox validation C-index", "{:.3f}".format(cox.get("c_index", 0.0)),
+                     "Exploratory survival analysis"),
+        _metric_card("RSF validation C-index", "{:.3f}".format(rsf.get("c_index", 0.0)),
+                     "Exploratory survival analysis"),
+    ]
+    candidate_rows = data.get("candidates", {}).get("candidates", [])
+    scores = [row["snapshot_churn_probability"] for row in candidate_rows]
+    histogram = go.Figure(data=[go.Histogram(x=scores, nbinsx=20)])
+    histogram.update_layout(
+        title="Validation cohort — snapshot churn-classification scores",
+        xaxis_title="Snapshot churn-classification score",
+        yaxis_title="Customer count",
+        template="plotly_white",
+        height=330,
+    )
+    return html.Div([
+        dbc.Alert(
+            "Observed-data analytics: scores classify the current Telco snapshot. "
+            "They are not validated future-churn forecasts and do not estimate treatment effects.",
+            color="info",
+        ),
+        dbc.Row([dbc.Col(card, xs=12, md=6, xl=4, className="mb-3") for card in cards]),
+        dcc.Graph(figure=histogram, config={"displayModeBar": False}),
+        html.Small(
+            "Survival metrics are exploratory because event dates, account-start dates, "
+            "extraction cutoff, and cohort design are unavailable.",
+            className="text-muted",
+        ),
+    ])
+
+
 def render_results(result):
     if not result:
-        return dbc.Alert(
-            "No simulation result yet. Run a validation-split synthetic simulation.",
-            color="secondary",
-        )
+        return dbc.Alert("No simulation result yet. Configure the inputs and click Simulate.", color="secondary")
     if result.get("error"):
         return dbc.Alert(result["error"], color="danger")
 
-    methods = [
-        ("Risk-only baseline", result.get("risk_only_baseline", {})),
-        ("Greedy approximation", result.get("greedy_approximation", {})),
-        ("Oracle upper-bound diagnostic", result.get("oracle_upper_bound", {})),
-        ("Random feasible baseline", result.get("random_baseline", {})),
-    ]
-    cards = []
-    for label, metrics in methods:
-        value = metrics.get("expected_net_value", metrics.get("mean_expected_net_value"))
-        value_text = "Unavailable" if value is None else f"{float(value):,.2f}"
-        count = metrics.get("selected_count")
-        cost = metrics.get("total_cost")
-        details = []
-        if count is not None:
-            details.append(f"Selected: {int(count)}")
-        if cost is not None:
-            details.append(f"Cost: {float(cost):,.2f} synthetic units")
-        if metrics.get("optimality_proven"):
-            details.append("Optimality proven for this synthetic candidate set")
-        elif label == "Greedy approximation":
-            details.append("Approximate method")
-        cards.append(
-            dbc.Col(
-                _metric_card(label, value_text, " · ".join(details)),
-                xs=12, md=6, className="mb-3",
-            )
+    mode = result.get("mode")
+    if mode == "risk_priority":
+        selected = result.get("selected_count", 0)
+        candidates = result.get("candidate_count", 0)
+        cards = [
+            _metric_card("Selected", "{:,} / {:,}".format(selected, candidates),
+                         "Feasible under budget and capacity"),
+            _metric_card("Budget used", "{:,.2f}".format(result.get("budget_used", 0.0)),
+                         "Synthetic cost units"),
+            _metric_card("Budget remaining", "{:,.2f}".format(result.get("budget_remaining", 0.0)),
+                         "Unspent budget"),
+            _metric_card("Snapshot score-mass coverage", "{:.1%}".format(
+                result.get("snapshot_score_mass_coverage", 0.0)),
+                "Share of validation score mass selected"),
+        ]
+        figure = _bar_figure(
+            ["No action", "Random feasible average", "Risk-priority"],
+            [
+                0.0,
+                result.get("mean_random_feasible_score_mass", 0.0),
+                result.get("selected_snapshot_score_mass", 0.0),
+            ],
+            "Score-mass comparison — not treatment benefit",
+            "Snapshot score mass",
         )
+        warning = (
+            "RISK-PRIORITY ONLY — maximizes snapshot churn-classification score mass. "
+            "It does not estimate saved churn, treatment benefit, incremental value, or ROI."
+        )
+    elif mode == "synthetic_benefit":
+        comparators = [
+            ("Synthetic-truth risk-only", result.get("synthetic_truth_risk_only_baseline", {})),
+            ("Greedy approximation", result.get("greedy_approximation", {})),
+            ("Synthetic oracle upper bound", result.get("oracle_upper_bound", {})),
+        ]
+        labels = [label for label, _ in comparators] + ["Random feasible average"]
+        values = [
+            metrics.get("expected_net_value", 0.0)
+            for _, metrics in comparators
+        ] + [result.get("random_baseline", {}).get("mean_expected_net_value", 0.0)]
+        cards = [
+            _metric_card("Candidates", "{:,}".format(result.get("candidate_count", 0)),
+                         "Validation cohort"),
+            _metric_card("Budget", "{:,.2f}".format(result.get("budget", 0.0)),
+                         "Synthetic cost units"),
+            _metric_card("Margin-rate assumption", "{:.1%}".format(
+                result.get("margin_rate_assumption", 0.0)),
+                "User-supplied assumption"),
+            _metric_card("Oracle optimality", "Proven" if result.get(
+                "oracle_upper_bound", {}).get("optimality_proven") else "Not proven",
+                "Only for this known synthetic-truth candidate set"),
+        ]
+        figure = _bar_figure(labels, values, "Synthetic scenario strategy comparison",
+                             "Synthetic net value units")
+        warning = (
+            "SYNTHETIC SCENARIO ONLY — p0/p1 are known generated truth and costs/margin "
+            "are assumptions. The oracle is an upper-bound diagnostic, not a deployable policy."
+        )
+    else:
+        return dbc.Alert("The API returned an unknown simulation mode.", color="danger")
 
+    report_path = result.get("report_path")
+    footer = "Reproducible report: {}".format(report_path) if report_path else ""
     return html.Div([
-        dbc.Alert(
-            "ENGINEERING SIMULATION ONLY — not decision-grade. Phase 3 policy status: NO-GO. "
-            "All amounts are synthetic value units, not currency, realized profit, or ROI.",
-            color="warning",
-        ),
-        dbc.Row(cards),
+        dbc.Alert(warning, color="warning"),
+        dbc.Row([dbc.Col(card, xs=12, md=6, className="mb-3") for card in cards]),
+        dcc.Graph(figure=figure, config={"displayModeBar": False}),
+        html.Small(footer, className="text-muted"),
+        html.Div("Decision grade: NO · Phase 3 policy: NO-GO", className="small text-muted mt-2"),
     ])
+
+
+def fetch_analytics():
+    """Load only the aggregate analytics and local-demo score cohort."""
+    churn = requests.get(API_BASE_URL + "/v1/analytics/churn/summary", timeout=5)
+    churn.raise_for_status()
+    candidates = requests.get(API_BASE_URL + "/v1/analytics/churn/candidates", timeout=5)
+    candidates.raise_for_status()
+    survival = requests.get(API_BASE_URL + "/v1/analytics/survival/summary", timeout=5)
+    survival.raise_for_status()
+    return {
+        "churn": churn.json(),
+        "candidates": candidates.json(),
+        "survival": survival.json(),
+    }
 
 
 app = dash.Dash(
     __name__,
     external_stylesheets=[dbc.themes.LUX],
-    title="EcomOpti — Synthetic Simulation",
+    title="EcomOpti — Customer Retention Analytics",
     suppress_callback_exceptions=False,
 )
 server = app.server
@@ -105,11 +282,12 @@ server = app.server
 app.layout = dbc.Container([
     dcc.Interval(id="health-interval", interval=HEALTH_INTERVAL_MS, n_intervals=0),
     dcc.Interval(id="job-poll", interval=JOB_POLL_INTERVAL_MS, n_intervals=0, disabled=True),
+    dcc.Store(id="analytics-store"),
     dcc.Store(id="job-store"),
     dcc.Store(id="result-store"),
     dbc.Navbar(
         dbc.Container([
-            dbc.NavbarBrand("EcomOpti | Engineering Simulation", className="fw-bold"),
+            dbc.NavbarBrand("EcomOpti | Customer Retention Analytics", className="fw-bold"),
             html.Span("Phase 3: NO-GO", className="badge bg-warning text-dark"),
             html.Span(id="health-indicator", className="ms-3"),
         ]),
@@ -118,58 +296,79 @@ app.layout = dbc.Container([
     dbc.Row([
         dbc.Col([
             dbc.Card([
-                dbc.CardHeader("Synthetic economic simulation"),
+                dbc.CardHeader("Budget simulator"),
                 dbc.CardBody([
-                    html.P(
-                        "This interface runs only the approved six-month validation-split "
-                        "simulation using a preconfigured, ID-keyed synthetic-truth artifact.",
-                        className="text-muted",
+                    dbc.Label("Simulation mode"),
+                    dbc.RadioItems(
+                        id="simulation-mode",
+                        options=[
+                            {"label": "Risk-priority", "value": "risk_priority"},
+                            {"label": "Synthetic treatment-benefit", "value": "synthetic_benefit"},
+                        ],
+                        value="risk_priority",
+                        inline=False,
                     ),
-                    dbc.Label("Budget cap (synthetic cost units)"),
-                    dcc.Slider(
-                        id="budget-input", min=100, max=10000, step=100,
-                        value=2500, marks={100: "100", 5000: "5k", 10000: "10k"},
-                        tooltip={"placement": "bottom", "always_visible": True},
+                    html.Hr(),
+                    dbc.Label("Total budget (synthetic cost units)"),
+                    dbc.Input(id="budget-input", type="number", min=0.01, value=2500, step=100),
+                    html.Div(className="my-2"),
+                    dbc.Label("Default intervention cost"),
+                    dbc.Input(id="default-cost-input", type="number", min=0, value=10, step=0.5),
+                    html.Div(className="my-2"),
+                    dbc.Label("Maximum customers (optional)"),
+                    dbc.Input(id="capacity-input", type="number", min=0, step=1, placeholder="No capacity limit"),
+                    html.Div(className="my-2"),
+                    dbc.Label("Per-customer cost overrides (optional CSV)"),
+                    dbc.Textarea(
+                        id="cost-overrides-input",
+                        rows=5,
+                        placeholder="customerID,treatment_cost\nID-001,12.5\nID-002,8.0",
                     ),
+                    html.Div(className="my-2"),
+                    html.Div(id="margin-control", children=[
+                        dbc.Label("Synthetic margin-rate assumption"),
+                        dcc.Slider(
+                            id="margin-input", min=0, max=1, step=0.05, value=0.25,
+                            marks={0: "0%", 0.25: "25%", 0.5: "50%", 0.75: "75%", 1: "100%"},
+                            tooltip={"placement": "bottom", "always_visible": True},
+                        ),
+                    ]),
                     html.Div(className="my-3"),
-                    dbc.Label("Contribution margin assumption (synthetic)"),
-                    dcc.Slider(
-                        id="margin-input", min=0, max=1, step=0.05,
-                        value=0.25,
-                        marks={0: "0%", 0.25: "25%", 0.5: "50%", 0.75: "75%", 1: "100%"},
-                        tooltip={"placement": "bottom", "always_visible": True},
-                    ),
-                    html.Div(className="my-3"),
-                    dbc.Button(
-                        "Run synthetic simulation", id="run-simulation",
-                        color="primary", className="w-100",
-                    ),
-                    html.Div(id="budget-display", className="small text-muted mt-2"),
+                    dbc.Button("Simulate", id="run-simulation", color="primary", className="w-100"),
+                    html.Div(id="input-summary", className="small text-muted mt-2"),
                 ]),
-            ], className="shadow-sm mb-4"),
+            ], className="shadow-sm mb-3"),
             dbc.Alert([
-                html.Strong("Important boundary: "),
-                "No causal/uplift model is approved for targeting. The oracle uses known synthetic "
-                "truth and is an upper-bound diagnostic only. Do not use these outputs for real campaigns.",
+                html.Strong("Evidence boundary: "),
+                "Snapshot scores are not future forecasts or treatment effects. Synthetic p0/p1 "
+                "results are hypothetical. Neither mode is approved for real campaign decisions.",
             ], color="warning"),
         ], lg=4),
         dbc.Col([
-            html.Div(id="status-message"),
-            html.Div(id="simulation-results"),
+            dbc.Card([
+                dbc.CardHeader("Observed-data analytics"),
+                dbc.CardBody(html.Div(id="analytics-content")),
+            ], className="shadow-sm mb-3"),
+            dbc.Card([
+                dbc.CardHeader("Simulation result"),
+                dbc.CardBody([
+                    html.Div(id="status-message"),
+                    html.Div(id="simulation-results"),
+                ]),
+            ], className="shadow-sm mb-3"),
         ], lg=8),
     ]),
     dbc.Card([
         dbc.CardHeader("Scope and limitations"),
-        dbc.CardBody([
-            html.Ul([
-                html.Li("Validation split only; no test-set policy selection."),
-                html.Li("No Phase 3 execution or model/uplift selection."),
-                html.Li("No customer-level target list, CRM export, or campaign launch."),
-                html.Li("Synthetic value units only; no real revenue, margin, profit, or ROI."),
-                html.Li("The API and dashboard are local-only, single-user demonstrations."),
-            ])
-        ]),
-    ], className="mt-3 mb-4"),
+        dbc.CardBody(html.Ul([
+            html.Li("The Telco classifier predicts the current snapshot Churn label, not future churn."),
+            html.Li("Telco survival analysis remains exploratory because the source lacks longitudinal event timing and cohort design."),
+            html.Li("Risk-priority optimizes score mass only; it does not estimate intervention effectiveness."),
+            html.Li("Synthetic-benefit mode uses known generated p0/p1 truth and user-supplied costs/margin assumptions."),
+            html.Li("The synthetic oracle is an upper-bound diagnostic, not a deployable strategy."),
+            html.Li("Local-only, single-user demo; no CRM export, campaign launch, or public deployment."),
+        ])),
+    ], className="mb-4"),
 ], fluid=True)
 
 
@@ -179,26 +378,48 @@ app.layout = dbc.Container([
 )
 def check_health(_n):
     try:
-        live = requests.get(f"{API_BASE_URL}/health/live", timeout=3)
-        ready = requests.get(f"{API_BASE_URL}/health/ready", timeout=3)
+        live = requests.get(API_BASE_URL + "/v1/health/live", timeout=3)
+        ready = requests.get(API_BASE_URL + "/v1/health/ready", timeout=3)
         if live.ok and ready.ok:
-            if ready.json().get("status") == "ready":
-                return html.Span("API ready", className="text-success")
-            return html.Span("API online · artifact not ready", className="text-warning")
+            state = ready.json()
+            if state.get("status") == "ready":
+                return html.Span("API and artifacts ready", className="text-success")
+            return html.Span("API online · readiness: {}".format(state.get("status")),
+                             className="text-warning")
     except requests.RequestException:
         pass
     return html.Span("API offline", className="text-danger")
 
 
 @app.callback(
-    Output("budget-display", "children"),
-    Input("budget-input", "value"),
-    Input("margin-input", "value"),
+    Output("analytics-store", "data"),
+    Output("analytics-content", "children"),
+    Input("health-interval", "n_intervals"),
 )
-def show_assumptions(budget, margin):
-    if budget is None or margin is None:
+def refresh_analytics(_n):
+    try:
+        data = fetch_analytics()
+        return data, render_analytics(data)
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        data = {"error": "Analytics unavailable: {}".format(exc)}
+        return data, render_analytics(data)
+
+
+@app.callback(
+    Output("input-summary", "children"),
+    Input("simulation-mode", "value"),
+    Input("budget-input", "value"),
+    Input("default-cost-input", "value"),
+    Input("capacity-input", "value"),
+)
+def show_assumptions(mode, budget, default_cost, capacity):
+    if budget is None or default_cost is None:
         return ""
-    return f"Budget: {budget:,.0f} synthetic cost units · Margin assumption: {margin:.0%}"
+    mode_label = "Risk-priority" if mode == "risk_priority" else "Synthetic treatment-benefit"
+    capacity_text = "No capacity limit" if capacity in (None, "") else "Capacity: {}".format(capacity)
+    return "{} · Budget: {:,.2f} · Default cost: {:,.2f} · {}".format(
+        mode_label, float(budget), float(default_cost), capacity_text
+    )
 
 
 @app.callback(
@@ -207,35 +428,36 @@ def show_assumptions(budget, margin):
     Output("job-poll", "disabled"),
     Output("status-message", "children"),
     Input("run-simulation", "n_clicks"),
+    State("simulation-mode", "value"),
     State("budget-input", "value"),
+    State("default-cost-input", "value"),
+    State("capacity-input", "value"),
     State("margin-input", "value"),
+    State("cost-overrides-input", "value"),
+    State("analytics-store", "data"),
     prevent_initial_call=True,
 )
-def start_simulation(n_clicks, budget, margin_rate):
+def start_simulation(n_clicks, mode, budget, default_cost, capacity, margin, cost_csv, analytics):
     if not n_clicks:
         return no_update, no_update, no_update, no_update
     try:
-        payload = build_simulation_payload(budget, margin_rate)
-        response = requests.post(
-            f"{API_BASE_URL}/phase4/simulations",
-            json=payload,
-            timeout=10,
+        candidate_ids = [
+            row["customer_id"]
+            for row in (analytics or {}).get("candidates", {}).get("candidates", [])
+        ]
+        endpoint, payload = build_simulation_payload(
+            mode, budget, default_cost, capacity, margin, cost_csv or "", candidate_ids
         )
+        response = requests.post(API_BASE_URL + endpoint, json=payload, timeout=10)
         response.raise_for_status()
         job = response.json()
-        return (
-            job,
-            None,
-            False,
-            dbc.Alert(
-                f"Simulation queued. Job ID: {job['job_id']}",
-                color="info",
-            ),
+        job["status_url"] = API_BASE_URL + job["status_url"]
+        return job, None, False, dbc.Alert(
+            "Simulation queued. Job ID: {}".format(job["job_id"]), color="info"
         )
     except (ValueError, requests.RequestException, KeyError) as exc:
-        return None, {"error": f"Could not start simulation: {exc}"}, True, dbc.Alert(
-            f"Could not start simulation: {exc}", color="danger"
-        )
+        message = "Could not start simulation: {}".format(exc)
+        return None, {"error": message}, True, dbc.Alert(message, color="danger")
 
 
 @app.callback(
@@ -247,35 +469,22 @@ def start_simulation(n_clicks, budget, margin_rate):
     prevent_initial_call=True,
 )
 def poll_simulation(_n_intervals, job):
-    if not job or not job.get("job_id"):
+    if not job or not job.get("status_url"):
         return no_update, True, no_update
     try:
-        response = requests.get(
-            f"{API_BASE_URL}/jobs/{job['job_id']}",
-            timeout=5,
-        )
+        response = requests.get(job["status_url"], timeout=5)
         response.raise_for_status()
         current = response.json()
         status = current.get("status")
         if status in {"queued", "running"}:
-            return no_update, False, dbc.Alert(f"Simulation {status}…", color="info")
+            return no_update, False, dbc.Alert("Simulation {}…".format(status), color="info")
         if status == "completed":
-            return (
-                current.get("result"),
-                True,
-                dbc.Alert("Synthetic simulation completed.", color="success"),
-            )
-        return (
-            {"error": current.get("error", "Simulation failed.")},
-            True,
-            dbc.Alert(current.get("error", "Simulation failed."), color="danger"),
-        )
+            return current.get("result"), True, dbc.Alert("Simulation completed.", color="success")
+        error = current.get("error", "Simulation failed.")
+        return {"error": error}, True, dbc.Alert(error, color="danger")
     except requests.RequestException as exc:
-        return (
-            {"error": f"Could not retrieve job status: {exc}"},
-            True,
-            dbc.Alert(f"Could not retrieve job status: {exc}", color="danger"),
-        )
+        message = "Could not retrieve job status: {}".format(exc)
+        return {"error": message}, True, dbc.Alert(message, color="danger")
 
 
 @app.callback(
@@ -287,5 +496,9 @@ def update_results(result):
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=int(os.getenv("ECOMOPTI_DASHBOARD_PORT", "8050")),
-            debug=False, dev_tools_hot_reload=False)
+    app.run(
+        host="127.0.0.1",
+        port=int(os.getenv("ECOMOPTI_DASHBOARD_PORT", "8050")),
+        debug=False,
+        dev_tools_hot_reload=False,
+    )

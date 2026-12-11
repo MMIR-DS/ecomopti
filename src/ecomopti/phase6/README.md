@@ -1,6 +1,6 @@
-# Phase 6 — Local Synthetic Simulation Dashboard
+# Phase 6 — Customer Retention Analytics Dashboard
 
-The dashboard is a local-only user interface for the Phase 4 synthetic engineering simulation. It is not a live campaign decision tool.
+Phase 6 is a local-only dashboard that consumes the versioned Phase 5 API. It presents observed snapshot analytics and two deliberately separate budget-simulation modes.
 
 ## Install and launch
 
@@ -12,7 +12,7 @@ python -m pip install -r src/ecomopti/phase5/requirements.txt
 python -m pip install -r src/ecomopti/phase6/requirements.txt
 ```
 
-Configure a valid Phase 4 synthetic-truth artifact using `ECOMOPTI_PHASE4_ARTIFACT_VAL` as described in the [Phase 5 API guide](../phase5/README.md), then start:
+Generate the Phase 1/2 artifacts and the documented Phase 4 known-synthetic-truth example, as described in the [Phase 5 API guide](../phase5/README.md). Then start:
 
 ```bash
 python run_api.py
@@ -21,22 +21,56 @@ python run_dashboard.py
 
 Open `http://127.0.0.1:8050`.
 
-Both API and dashboard bind to loopback. Do not expose either service to a public or shared network. The API has no authentication and is a single-process, single-user demonstration.
+Both services bind to loopback. Do not expose either service to a public or shared network. The API has no authentication and is a single-process, single-user demonstration.
 
-## What the dashboard does
+## Dashboard areas
 
-- Displays API liveness and artifact readiness separately.
-- Accepts a synthetic budget cap and an explicit synthetic contribution-margin assumption.
-- Starts a validation-split Phase 4 simulation and polls the in-memory job.
-- Displays aggregate risk-only, greedy, random, and oracle upper-bound diagnostics.
+### Observed-data analytics
 
-## What it intentionally does not do
+- Displays the Phase 2 snapshot classifier's held-out PR-AUC, ROC-AUC, Brier score, and exploratory Cox/RSF diagnostics.
+- Displays the validation-cohort snapshot-score distribution.
+- Repeats the source-data limitations: the Telco file is a cross-sectional snapshot, not a prospective churn cohort; survival analysis is exploratory.
+- No treatment effects, saved churn, incremental value, or ROI are inferred from snapshot scores.
 
-- No Phase 3 execution or uplift model selection (Phase 3 remains NO-GO).
-- No customer-level target lists, CRM export, or campaign launch.
-- No fabricated campaign history.
-- No currency formatting, real profit, ROI, or realized campaign impact.
-- No use of row-position joins, missing-data zero fallbacks, or legacy Phase 3 artifacts.
-- No durable campaign database, multi-user authentication, or production deployment.
+### Risk-priority simulation
 
-All amounts are labeled synthetic value/cost units. The oracle is calculated using known synthetic truth and is an upper-bound diagnostic, not a deployable strategy.
+- Uses Phase 2 validation-split snapshot churn-classification scores.
+- Accepts a total budget, default intervention cost, optional customer capacity, and sparse `customerID,treatment_cost` CSV overrides.
+- Maximizes selected snapshot score mass subject to budget and capacity.
+- Reports budget use, selected count, score-mass coverage, and a random-feasible comparator.
+- It does not estimate treatment benefit, saved churn, incremental value, or ROI.
+
+### Synthetic treatment-benefit simulation
+
+- Uses only the configured Phase 4 known-synthetic-truth six-month p0/p1 artifact.
+- Accepts the same cost schedule and budget inputs plus an explicit synthetic margin-rate assumption.
+- Reports synthetic risk-only, greedy, random, and exact-oracle diagnostics.
+- The oracle is an upper-bound diagnostic using known generated truth, not a deployable strategy.
+
+## Cost override format
+
+Paste a CSV with exactly these columns:
+
+```csv
+customerID,treatment_cost
+ID-001,12.5
+ID-002,8.0
+```
+
+The dashboard validates duplicates, numeric costs, nonnegative values, and membership in the loaded validation cohort. Customers without an override use the default cost. The server repeats validation against its canonical cohort. No customer selection list or CRM export is returned.
+
+## Job and result behavior
+
+- The dashboard submits typed requests to Phase 5 v1 and polls an opaque job ID.
+- Completed jobs have reproducible JSON reports under `reports/phase5/jobs/`.
+- A failed run is displayed as failed; stale results are not presented as a successful new run.
+- All outputs carry `decision_grade: false` and Phase 3 remains NO-GO.
+- The interface is not a durable multi-user job system or a production campaign platform.
+
+## Evidence and limitations
+
+- Telco churn predictions classify the current cross-sectional snapshot; they are not validated next-month or next-six-month forecasts.
+- Telco survival analysis is exploratory because event dates, account-start dates, extraction cutoff, and cohort sampling design are unavailable.
+- Synthetic p0/p1 values are known generated truth; user-entered costs and margin are assumptions.
+- Synthetic value units are not observed currency, contribution, profit, or ROI.
+- No real-customer targeting, CRM export, campaign launch, public deployment, or production security claim is supported.

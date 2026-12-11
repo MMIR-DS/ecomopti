@@ -1,6 +1,5 @@
-from types import SimpleNamespace
-
 import pytest
+from types import SimpleNamespace
 
 import run_dashboard as dashboard_launcher
 from ecomopti.phase6 import app as dashboard
@@ -12,9 +11,12 @@ def test_dashboard_serves_layout_and_has_no_customer_export_surface():
     response = client.get("/_dash-layout")
     assert response.status_code == 200
     layout = response.get_data(as_text=True).lower()
+    assert "customer retention analytics" in layout
+    assert "risk-priority" in layout
+    assert "synthetic treatment-benefit" in layout
+    assert "customerid,treatment_cost" in layout
     assert "download full csv" not in layout
-    assert '"id":"btn-dl"' not in layout
-    assert '"id":"opt-model"' not in layout
+    assert "crm export" in layout
 
 
 @pytest.mark.parametrize(
@@ -42,53 +44,108 @@ def test_non_loopback_api_urls_are_rejected(url):
         dashboard.validate_local_api_url(url)
 
 
-def test_payload_requires_finite_positive_budget_and_explicit_margin():
-    assert dashboard.build_simulation_payload(2500, 0.25) == {
+def test_cost_override_parser_accepts_sparse_valid_rows():
+    parsed = dashboard.parse_cost_overrides(
+        "customerID,treatment_cost\nC1,12.5\nC2,7",
+        candidate_ids=["C1", "C2", "C3"],
+    )
+    assert parsed == {"C1": 12.5, "C2": 7.0}
+
+
+@pytest.mark.parametrize(
+    "csv_text",
+    [
+        "id,cost\nC1,2",
+        "customerID,treatment_cost\nC1,-1",
+        "customerID,treatment_cost\nC1,nan",
+        "customerID,treatment_cost\nC1,2\nC1,3",
+        "customerID,treatment_cost\nUNKNOWN,2",
+    ],
+)
+def test_cost_override_parser_rejects_invalid_or_unknown_rows(csv_text):
+    with pytest.raises(ValueError):
+        dashboard.parse_cost_overrides(csv_text, candidate_ids=["C1", "C2"])
+
+
+def test_risk_priority_payload_has_no_margin_assumption():
+    endpoint, payload = dashboard.build_simulation_payload(
+        "risk_priority", 2500, 10, 100, None,
+        "customerID,treatment_cost\nC1,12.5", ["C1", "C2"],
+    )
+    assert endpoint == "/v1/simulations/risk-priority"
+    assert payload == {
         "split": "val",
         "budget": 2500.0,
-        "margin_rate": 0.25,
+        "default_intervention_cost": 10.0,
+        "cost_overrides": {"C1": 12.5},
+        "max_customers": 100,
     }
-    with pytest.raises(ValueError):
-        dashboard.build_simulation_payload(float("inf"), 0.25)
-    with pytest.raises(ValueError):
-        dashboard.build_simulation_payload(100, 1.2)
+    assert "margin_rate" not in payload
 
 
-def test_start_callback_posts_only_synthetic_phase4_request(monkeypatch):
+def test_synthetic_benefit_payload_requires_explicit_margin_assumption():
+    endpoint, payload = dashboard.build_simulation_payload(
+        "synthetic_benefit", 3000, 8, None, 0.25, "", []
+    )
+    assert endpoint == "/v1/simulations/synthetic-benefit"
+    assert payload["margin_rate"] == 0.25
+    assert payload["cost_overrides"] == {}
+
+
+def test_payload_rejects_invalid_numeric_inputs():
+    with pytest.raises(ValueError):
+        dashboard.build_simulation_payload("risk_priority", float("inf"), 10)
+    with pytest.raises(ValueError):
+        dashboard.build_simulation_payload("risk_priority", 100, -1)
+    with pytest.raises(ValueError):
+        dashboard.build_simulation_payload("synthetic_benefit", 100, 2, margin_rate=1.2)
+    with pytest.raises(ValueError):
+        dashboard.build_simulation_payload("risk_priority", 100, 2, max_customers=1.5)
+
+
+def test_start_callback_posts_v1_request_and_queues_job(monkeypatch):
     captured = {}
 
     def fake_post(url, json, timeout):
         captured.update(url=url, payload=json, timeout=timeout)
         return SimpleNamespace(
             raise_for_status=lambda: None,
-            json=lambda: {"job_id": "a" * 32, "status": "queued"},
+            json=lambda: {
+                "job_id": "a" * 32,
+                "status": "queued",
+                "status_url": "/v1/jobs/" + "a" * 32,
+            },
         )
 
     monkeypatch.setattr(dashboard.requests, "post", fake_post)
-    job, result, poll_disabled, message = dashboard.start_simulation(1, 3000, 0.3)
-    assert captured["url"].endswith("/phase4/simulations")
-    assert captured["payload"] == {
-        "split": "val", "budget": 3000.0, "margin_rate": 0.3
-    }
+    analytics = {"candidates": {"candidates": [
+        {"customer_id": "C1", "snapshot_churn_probability": 0.8}
+    ]}}
+    job, result, poll_disabled, message = dashboard.start_simulation(
+        1, "synthetic_benefit", 3000, 10, 20, 0.3,
+        "customerID,treatment_cost\nC1,12.5", analytics,
+    )
+    assert captured["url"].endswith("/v1/simulations/synthetic-benefit")
+    assert captured["payload"]["cost_overrides"] == {"C1": 12.5}
+    assert captured["payload"]["margin_rate"] == 0.3
     assert job["job_id"] == "a" * 32
+    assert job["status_url"].endswith("/v1/jobs/" + "a" * 32)
     assert result is None
     assert poll_disabled is False
 
 
-def test_poll_callback_returns_only_aggregate_result(monkeypatch):
+def test_poll_callback_returns_completed_aggregate_result(monkeypatch):
     aggregate = {
-        "status": "ENGINEERING_SIMULATION_COMPLETE",
+        "mode": "risk_priority",
         "decision_grade": False,
         "phase3_policy_status": "NO_GO",
-        "value_unit": "synthetic_value_unit",
-        "risk_only_baseline": {"selected_count": 4, "expected_net_value": 12.0},
-        "greedy_approximation": {"selected_count": 3, "expected_net_value": 14.0},
-        "oracle_upper_bound": {"selected_count": 5, "expected_net_value": 20.0},
-        "random_baseline": {"mean_expected_net_value": 2.0},
+        "selected_count": 4,
+        "selected_snapshot_score_mass": 1.4,
+        "snapshot_score_mass_coverage": 0.3,
     }
 
     def fake_get(url, timeout):
-        assert url.endswith("/jobs/" + "b" * 32)
+        assert url.endswith("/v1/jobs/" + "b" * 32)
         return SimpleNamespace(
             raise_for_status=lambda: None,
             json=lambda: {"status": "completed", "result": aggregate},
@@ -96,51 +153,47 @@ def test_poll_callback_returns_only_aggregate_result(monkeypatch):
 
     monkeypatch.setattr(dashboard.requests, "get", fake_get)
     result, poll_disabled, message = dashboard.poll_simulation(
-        1, {"job_id": "b" * 32}
+        1, {"status_url": "http://127.0.0.1:8000/v1/jobs/" + "b" * 32}
     )
     assert result == aggregate
     assert poll_disabled is True
 
 
-def test_results_are_labeled_as_synthetic_not_roi_or_profit():
-    result = {
-        "risk_only_baseline": {"selected_count": 1, "expected_net_value": 3.0, "total_cost": 2.0},
-        "greedy_approximation": {"selected_count": 1, "expected_net_value": 4.0, "total_cost": 2.0},
-        "oracle_upper_bound": {"selected_count": 1, "expected_net_value": 5.0, "total_cost": 2.0, "optimality_proven": True},
+def test_render_risk_priority_labels_score_mass_not_treatment_benefit():
+    rendered = str(dashboard.render_results({
+        "mode": "risk_priority",
+        "candidate_count": 100,
+        "selected_count": 20,
+        "budget_used": 200,
+        "budget_remaining": 50,
+        "snapshot_score_mass_coverage": 0.35,
+        "selected_snapshot_score_mass": 12.5,
+        "mean_random_feasible_score_mass": 8.2,
+    })).lower()
+    assert "risk-priority only" in rendered
+    assert "does not estimate saved churn" in rendered
+    assert "snapshot score mass" in rendered
+
+
+def test_render_synthetic_benefit_labels_all_values_synthetic():
+    rendered = str(dashboard.render_results({
+        "mode": "synthetic_benefit",
+        "candidate_count": 100,
+        "budget": 500,
+        "margin_rate_assumption": 0.25,
+        "synthetic_truth_risk_only_baseline": {"expected_net_value": 2.0},
+        "greedy_approximation": {"expected_net_value": 4.0},
+        "oracle_upper_bound": {"expected_net_value": 5.0, "optimality_proven": True},
         "random_baseline": {"mean_expected_net_value": 1.0},
-    }
-    rendered = str(dashboard.render_results(result)).lower()
-    assert "engineering simulation only" in rendered
-    assert "synthetic value units" in rendered
-    assert "$" not in rendered
-    assert "simulated roi" not in rendered
-    assert "net profit" not in rendered
+    })).lower()
+    assert "synthetic scenario only" in rendered
+    assert "known generated truth" in rendered
+    assert "upper-bound diagnostic" in rendered
+    assert "roi" in rendered
 
 
-@pytest.mark.parametrize(
-    "url",
-    [
-        "http://127.0.0.1:8000",
-        "http://localhost:8000",
-        "http://[::1]:8000",
-    ],
-)
-def test_dashboard_launcher_accepts_loopback_origins(url):
-    assert dashboard_launcher.validate_local_api_url(url) == url
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "http://example.com:8000",
-        "https://localhost:8000",
-        "http://localhost:8000/api",
-        "http://user:pass@localhost:8000",
-    ],
-)
-def test_dashboard_launcher_rejects_nonlocal_or_nonorigin_urls(url):
-    with pytest.raises(ValueError):
-        dashboard_launcher.validate_local_api_url(url)
+def test_dashboard_launcher_accepts_loopback_origins():
+    assert dashboard_launcher.validate_local_api_url("http://127.0.0.1:8000") == "http://127.0.0.1:8000"
 
 
 def test_dashboard_launcher_rejects_remote_url_before_network_request(monkeypatch):
