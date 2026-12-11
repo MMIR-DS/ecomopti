@@ -99,6 +99,9 @@ Set `PYTHONPATH=src` (PowerShell: `$env:PYTHONPATH = "src"`) and run:
 ```bash
 python -m ecomopti.phase1.pipeline
 python -m ecomopti.phase2.build
+python -m ecomopti.phase2.classification
+python -m ecomopti.phase2.synthetic.build --n 5000 --seed 42
+python -m ecomopti.phase2.synthetic.evaluate
 ```
 
 Phase 3's exploratory runner is retained for reproducibility and software exploration only. It is not a validated targeting policy. After Phase 1 splits exist, run:
