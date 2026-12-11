@@ -111,8 +111,8 @@ def plot_clv_proxy_reconstruction():
     mae = mean_absolute_error(df["proxy_target"], y_pred)
     
     plt.figure(figsize=(10, 6))
-    plt.scatter(df["base_clv"], y_pred, alpha=0.5, s=15, color="purple")
-    plt.plot([df["base_clv"].min(), df["base_clv"].max()], [df["base_clv"].min(), df["base_clv"].max()], "r--")
+    plt.scatter(df["proxy_target"], y_pred, alpha=0.5, s=15, color="purple")
+    plt.plot([df["proxy_target"].min(), df["proxy_target"].max()], [df["proxy_target"].min(), df["proxy_target"].max()], "r--")
     plt.title(f"Six-month charge proxy: prediction vs derived target (MAE={mae:.2f})")
     plt.xlabel("Derived six-month charge proxy")
     plt.ylabel("Predicted six-month charge proxy")
