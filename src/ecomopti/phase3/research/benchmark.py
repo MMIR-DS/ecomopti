@@ -330,7 +330,6 @@ def run_meta_learner_benchmark(
     )
     train = scenario_splits["train"]
     val = scenario_splits["val"]
-    test = scenario_splits["test"]
 
     risk_model = _risk_only_model(model_seed)
     risk_model.fit(
