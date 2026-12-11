@@ -2,7 +2,9 @@
 
 - Source commit: `fd262b299bc7a6ca8e5cdfee2f3d8aa6a4fb1e9d`
 - Workflow SHA: `fd262b299bc7a6ca8e5cdfee2f3d8aa6a4fb1e9d`
-- CI run: `48773212041`
+- CI workflow run: [#593](https://github.com/MMIR-DS/ecomopti/actions/runs/48773212041) — the Phase 1→2 integration job passed; the overall workflow failed in the separate unit-test and dashboard jobs.
+- Uploaded evidence artifact: [phase2-evidence](https://github.com/MMIR-DS/ecomopti/actions/runs/48773212041) (artifact ID `16515659322`; SHA-256 `d2dfe71e4d6f41f84109798bd701deb2324d0284c5dbcd65af173eb83f059f14`).
+- Report and plots published in branch commit `1886dbfe4b9ab8213706277195a3cd3e14da1e73`.
 - Raw Telco snapshot SHA-256: `16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91`
 - Phase 1 rows: train 4930, validation 1056, test 1057
 - CLV proxy estimator: `lightgbm.sklearn.LGBMRegressor`
