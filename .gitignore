@@ -10,8 +10,11 @@ venv/
 pip-log.txt
 pip-delete-this-directory.txt
 
-# Data & Artifacts (too large for Git)
+# Data & Artifacts (generated data is ignored; the public Telco source snapshot is tracked)
 data/
+!data/
+!data/raw/
+!data/raw/telco.csv
 artifacts/
 models/
 plots/
