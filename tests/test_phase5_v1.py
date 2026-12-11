@@ -8,20 +8,21 @@ from ecomopti.phase5 import main as api
 from ecomopti.phase5 import v1
 
 
-class LocalClient:
-    def __init__(self, app):
-        self.client = TestClient(app)
+class ClientAddressOverride:
+    def __init__(self, app, address):
+        self.app = app
+        self.address = address
 
-    def get(self, *args, **kwargs):
-        return self.client.get(*args, **kwargs)
-
-    def post(self, *args, **kwargs):
-        return self.client.post(*args, **kwargs)
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            scope = dict(scope)
+            scope["client"] = self.address
+        await self.app(scope, receive, send)
 
 
 @pytest.fixture
 def client():
-    return LocalClient(api.app)
+    return TestClient(ClientAddressOverride(api.app, ("127.0.0.1", 12345)))
 
 
 @pytest.fixture(autouse=True)
