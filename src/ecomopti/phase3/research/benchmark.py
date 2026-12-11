@@ -268,7 +268,7 @@ def run_meta_learner_benchmark(
                     predictions,
                     risk_scores[split_key],
                     capacity_fractions,
-                    random_seed=random_seed + 100000 + index * 1009 + (0 if split_key == "val" else 1),
+                    random_seed=random_seed + 100000 + (0 if split_key == "val" else 1),
                     random_policy_replicates=random_policy_replicates,
                 ),
             }
