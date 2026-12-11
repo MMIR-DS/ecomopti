@@ -77,7 +77,7 @@ Phase 6 — local-only dashboard
 
 ## Installation
 
-Python 3.9+ is supported for the core pipeline. From the repository root:
+The artifact-independent unit suite is tested on Python 3.9 and 3.11. The full Phase 1–6 integration workflow is tested on Python 3.11; Python 3.9 end-to-end support is not currently claimed. From the repository root:
 
 ```bash
 python -m venv .venv
@@ -150,7 +150,7 @@ Both services bind to loopback. The API rejects non-loopback clients and the das
 
 ## CI and verification
 
-The latest verified green main-branch CI run at this revision is [run #444](https://github.com/MMIR-DS/ecomopti/actions/runs/48758999554), on commit `a59a7279a171485b8c79182532e06fbcac78bb40`. It passed the Python 3.9 and 3.11 unit suites, Phase 1 → Phase 2 → Phase 4 integration, Phase 5 API tests, and Phase 6 dashboard tests. The commit is the squash merge of [PR #30](https://github.com/MMIR-DS/ecomopti/pull/30).
+The latest verified green main-branch CI baseline before this remediation was [run #461](https://github.com/MMIR-DS/ecomopti/actions/runs/48761836694), on commit `9e1c2c5ba9e471400f38ac55167f2c1c585973dc`. This remediation branch must pass its own exact-head PR checks before merge.
 
 CI success demonstrates software-contract behavior on declared synthetic fixtures; it does not establish causal validity, real campaign impact, production readiness, or external security validation.
 
