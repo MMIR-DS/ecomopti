@@ -1,104 +1,61 @@
-```markdown
-# Phase 4: Budget-Constrained Treatment Optimization
+# Phase 4 — Synthetic Economic Optimization
 
-**Prerequisites**: Python 3.9+, install dependencies via `pip install -r src/ecomopti/phase4/requirements.txt`
+**Status: GO for an engineering simulation; NO-GO for real campaign decisions.**
 
-**Run Full Pipeline (Recommended):**  
+Phase 4 is an isolated, contract-first simulation. It does not consume legacy Phase 3 uplift arrays or model predictions. It requires an explicit artifact of known synthetic six-month churn probabilities with and without intervention.
+
+## Prerequisites
+
+1. Install the root requirements.
+2. Generate Phase 1 splits.
+3. Prepare a CSV that satisfies [the Phase 4 input contract](../../../docs/phase4_input_contract.md).
+
+The artifact must contain exact customer-ID coverage for the selected split, synthetic baseline and treated churn probabilities, treatment costs, and required provenance metadata.
+
+## Run
+
+From the repository root:
+
 ```bash
-python -m ecomopti.phase4.build --split train --model dr_learner --budget 2500
+PYTHONPATH=src python -m ecomopti.phase1.pipeline
+
+PYTHONPATH=src python -m ecomopti.phase4.build \
+  --split val \
+  --predictions-artifact path/to/known_synthetic_truth_val.csv \
+  --margin-rate 0.25 \
+  --budget 2500
 ```
 
-**Common Options:**
-```bash
-# With budget sweep and scenario analysis
-python -m ecomopti.phase4.build --split val --model ensemble --sweep --scenarios
+Optional customer cap: `--max-customers 250`.
 
-# Method comparison (Greedy vs ILP)
-python -m ecomopti.phase4.build --split test --model dr_learner --comparison
+The margin rate, treatment costs, and probabilities are synthetic assumptions. Example values are illustrative, not business estimates. The CLI rejects legacy model, sweep, and scenario flags rather than silently ignoring them.
 
-# Quick real-time run (Greedy only)
-python -m ecomopti.phase4.build --split test --model ensemble --budget 1000
-```
+## Economic definition
 
-**Prerequisite:** Phases 1–3 must be completed (CLV from Phase 2, uplift predictions from Phase 3).
+- Absolute churn reduction: `p0 - p1`.
+- Synthetic contribution at risk: `MonthlyCharges × 6 × margin_rate`.
+- Gross expected retained contribution: `(p0 - p1) × contribution at risk`.
+- Expected net value: `gross expected retained contribution - treatment cost`.
 
-**Produced Artifacts:**
-- `data/phase4/crm_export_{split}_{model}_{budget}.csv` → CRM-ready target list with priority scores
-- `data/phase4/selected_{split}_greedy.csv`, `selected_{split}_ilp.csv` → raw selected customers
-- `reports/phase4/report_{split}.json` → comprehensive JSON report
-- `reports/phase4/summary_{split}.md` → human-readable Markdown summary
-- `reports/phase4/segment_deep_dive_{split}.json` → detailed segment analysis
-- `plots/phase4/*.png` → cumulative gain, ROI waterfall, CLV-uplift scatter, budget pie, calibration, segment distribution
+Signed effects are preserved and costs are subtracted once.
 
-**Configuration:** `src/ecomopti/phase4/config.py`
+## Comparators
 
-**Tests:** `pytest -q`
+- **Risk-only baseline:** prioritizes baseline churn risk under the budget constraint.
+- **Greedy approximation:** deterministic positive-net-value selection.
+- **Random feasible baseline:** repeated random allocations satisfying constraints.
+- **ILP oracle upper bound:** solves the binary knapsack formulation; it is labeled optimal only when the solver reports `Optimal`.
 
----
+The oracle uses known synthetic truth. It is an upper-bound diagnostic, not a deployable strategy.
 
-## Overview
+## Outputs and limitations
 
-Phase 4 solves the **budget-constrained customer selection problem** to maximize net business value:
+The CLI writes a JSON report and local diagnostic selection CSVs keyed by the public dataset's `customerID`. These are synthetic evaluation artifacts, not CRM exports or valid targeting instructions. The API and dashboard expose aggregate metrics only.
 
-**Objective:**  
-Maximize Σ (Uplift × CLV) − Treatment Cost  
-Subject to total cost ≤ budget
+Every result is marked `decision_grade: false`, `phase3_policy_status: NO_GO`, and uses `synthetic_value_unit`. These values are not currency, realized revenue, profit, observed contribution margin, CLV, or ROI.
 
-Two solvers are available:
-- **Greedy** – near-instant (<1ms), ideal for real-time or large-scale deployment
-- **ILP (Integer Linear Programming)** – globally optimal, used for batch reporting (PuLP + CBC)
+See [the input contract](../../../docs/phase4_input_contract.md) for the required schema, equations, provenance checks, and scientific boundary.
 
----
+## Historical note
 
-## Example Results (Run: 2025-12-29)
-
-### Train Split – DR-Learner – Budget $2,500
-| Method | Customers | Net Value   | Runtime  |
-|--------|-----------|-------------|----------|
-| Greedy | 465       | $3,395.53   | 0.004s   |
-| ILP    | **485**   | **$3,441.89** | 0.367s   |
-
-- **Data Loaded:** 4,930 customers with positive uplift
-- **CLV Range:** $92.19 - $689.75
-- **Incremental Value Range:** $0.46 - $61.91
-- **ILP Advantage:** +$46.36 net value (+20 customers) vs Greedy
-
-### Test Split – Ensemble – Budget $500
-| Method | Customers | Net Value   | Runtime  |
-|--------|-----------|-------------|----------|
-| Greedy | 80        | $641.12     | ~0s      |
-| ILP    | 80        | $641.12     | 0.14s    |
-
-→ Greedy and ILP converge on small-to-medium budgets; ILP finds slightly better solutions on larger budgets.
-
----
-
-## Key Design Decisions
-
-### Business Logic
-- **Incremental Value** = Uplift × Predicted 6-month CLV (from Phase 2)
-- **Variable Treatment Cost** by customer segment (new/mid/long)
-- **Profitability Filter** – only target customers where incremental value > cost
-- **Fairness Constraints** – minimum customers per segment (optional in ILP)
-- **Risk Adjustment** – conservative uplift using uncertainty estimates (fallback 20% SE)
-
-### Optimization Strategy
-- Greedy ranks by **value per dollar** → selects until budget exhausted
-- ILP solves exact knapsack with optional fairness and time limits
-- Automatic fallback to Greedy if ILP fails or times out
-
-### Reproducibility & Robustness
-- Strict Phase 2/3 compatibility checks
-- Safe loading with fallbacks and clear error messages
-- Comprehensive logging and file verification
-- Headless-compatible plotting (Agg backend)
-
-### Directory Structure Created
-```
-data/phase4/                    ← CRM exports & raw selections
-reports/phase4/                 ← JSON reports, Markdown summaries, segment deep-dives
-plots/phase4/                   ← ROI waterfall, cumulative gain, CLV-uplift scatter, budget pie, calibration
-```
-
-Run Phase 4 to generate actionable customer target lists, financial projections, and stakeholder-ready reports. The CRM export is ready for direct upload to marketing platforms.
-```
+The previous Phase 4 README documented an older uplift × CLV optimizer, CRM exports, automatic solver fallback, and CLI options that are no longer supported. This README supersedes those instructions.

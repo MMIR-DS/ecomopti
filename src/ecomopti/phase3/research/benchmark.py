@@ -1,6 +1,6 @@
 """Exploratory benchmark runner for the Phase 3 CATE meta-learner suite.
 
-This compares a predeclared fixed set of S/T/X/R/DR learners. It performs no
+This compares a predeclared fixed set of S/T/X/R/DR learners. Ties at a top-k cutoff use fractional inclusion weights, so policy metrics do not depend on row order. It performs no
 hyperparameter tuning, model selection, or acceptance-gate decision. The
 risk-only comparator is fitted only on historical training label E; simulator
 truth fields are used only after prediction for evaluation.
@@ -17,6 +17,7 @@ from scipy.stats import spearmanr
 from sklearn.ensemble import HistGradientBoostingClassifier
 
 from .estimators import MetaLearner, SUPPORTED_LEARNERS
+from .policy import fractional_top_k_weights
 from .scenarios import SCENARIOS, generate_scenario_splits
 
 
@@ -181,22 +182,44 @@ def _effect_metrics(frame: pd.DataFrame, predicted_tau: np.ndarray) -> dict:
         )
     return result
 
-def _top_indices(scores: np.ndarray, count: int, *, positive_only: bool = False) -> np.ndarray:
-    order = np.argsort(-np.asarray(scores, dtype=float), kind="mergesort")
-    if positive_only:
-        order = order[np.asarray(scores, dtype=float)[order] > 0.0]
-    return order[:count]
+def _top_weights(scores: np.ndarray, count: int, *, positive_only: bool = False) -> np.ndarray:
+    """Return row-order-invariant expected inclusion weights for top-k selection."""
+    values = np.asarray(scores, dtype=float).reshape(-1)
+    if values.size == 0 or not np.isfinite(values).all():
+        raise ValueError("policy scores must be non-empty and finite")
+    if isinstance(count, bool) or not isinstance(count, (int, np.integer)) or count < 1:
+        raise ValueError("count must be a positive integer")
+    eligible = values > 0.0 if positive_only else np.ones(len(values), dtype=bool)
+    eligible_indices = np.flatnonzero(eligible)
+    weights = np.zeros(len(values), dtype=float)
+    if len(eligible_indices) == 0:
+        return weights
+    selected_count = min(int(count), len(eligible_indices))
+    weights[eligible_indices] = fractional_top_k_weights(
+        values[eligible_indices], selected_count, largest=True
+    )
+    return weights
 
 
-def _selection_metrics(frame: pd.DataFrame, selected: np.ndarray) -> dict:
+def _selection_metrics(frame: pd.DataFrame, weights: np.ndarray) -> dict:
+    """Evaluate a deterministic/fractional policy as expected inclusion."""
     n = len(frame)
+    inclusion = np.asarray(weights, dtype=float).reshape(-1)
+    if inclusion.shape != (n,) or not np.isfinite(inclusion).all():
+        raise ValueError("selection weights must be finite and aligned to the frame")
+    if ((inclusion < 0.0) | (inclusion > 1.0)).any():
+        raise ValueError("selection weights must be within [0, 1]")
     true_value = frame["true_incremental_net_value"].to_numpy(dtype=float)
     true_delta = frame["true_delta_p"].to_numpy(dtype=float)
-    value = float(true_value[selected].sum()) if len(selected) else 0.0
-    harmful = float((true_delta[selected] < 0.0).mean()) if len(selected) else 0.0
+    expected_count = float(inclusion.sum())
+    value = float(np.dot(inclusion, true_value))
+    harmful = (
+        float(np.dot(inclusion, (true_delta < 0.0).astype(float)) / expected_count)
+        if expected_count > 0.0 else 0.0
+    )
     return {
-        "selected_count": int(len(selected)),
-        "selection_fraction": float(len(selected) / n),
+        "selected_count": expected_count,
+        "selection_fraction": float(expected_count / n),
         "true_incremental_net_value_total": value,
         "true_incremental_net_value_per_eligible": float(value / n),
         "harmful_treatment_fraction_selected": harmful,
@@ -222,14 +245,16 @@ def _policy_comparison(
 
     for fraction in capacity_fractions:
         capacity = min(n, max(1, int(np.floor(n * float(fraction)))))
-        cate_idx = _top_indices(estimated_net_value, capacity, positive_only=True)
-        risk_idx = _top_indices(risk_score, capacity)
-        oracle_idx = _top_indices(oracle_net_value, capacity, positive_only=True)
+        cate_weights = _top_weights(estimated_net_value, capacity, positive_only=True)
+        risk_weights = _top_weights(risk_score, capacity)
+        oracle_weights = _top_weights(oracle_net_value, capacity, positive_only=True)
 
         random_runs = []
         for _ in range(random_policy_replicates):
             random_idx = rng.choice(n, size=capacity, replace=False)
-            random_runs.append(_selection_metrics(frame, random_idx))
+            random_weights = np.zeros(n, dtype=float)
+            random_weights[random_idx] = 1.0
+            random_runs.append(_selection_metrics(frame, random_weights))
         random_value = np.array(
             [run["true_incremental_net_value_total"] for run in random_runs],
             dtype=float,
@@ -239,9 +264,9 @@ def _policy_comparison(
             dtype=float,
         )
 
-        oracle = _selection_metrics(frame, oracle_idx)
+        oracle = _selection_metrics(frame, oracle_weights)
         policies = {
-            "no_action": _selection_metrics(frame, np.array([], dtype=int)),
+            "no_action": _selection_metrics(frame, np.zeros(n, dtype=float)),
             "random_feasible": {
                 "selected_count": int(round(np.mean([x["selected_count"] for x in random_runs]))),
                 "selection_fraction": float(np.mean([x["selection_fraction"] for x in random_runs])),
@@ -250,8 +275,8 @@ def _policy_comparison(
                 "true_incremental_net_value_per_eligible": float(random_value.mean() / n),
                 "harmful_treatment_fraction_selected": float(random_harm.mean()),
             },
-            "risk_only": _selection_metrics(frame, risk_idx),
-            "cate_policy": _selection_metrics(frame, cate_idx),
+            "risk_only": _selection_metrics(frame, risk_weights),
+            "cate_policy": _selection_metrics(frame, cate_weights),
             "oracle_upper_bound": oracle,
         }
         for policy_name, metrics in policies.items():
@@ -260,10 +285,13 @@ def _policy_comparison(
                 - metrics["true_incremental_net_value_total"]
             )
         policies["cate_policy"]["estimated_net_value_selected_min"] = (
-            float(estimated_net_value[cate_idx].min()) if len(cate_idx) else None
+            float(estimated_net_value[cate_weights > 0.0].min())
+            if np.any(cate_weights > 0.0) else None
         )
         if np.all(frame["true_delta_p"].to_numpy(dtype=float) == 0.0):
-            policies["cate_policy"]["exact_null_false_action_fraction"] = float(len(cate_idx) / n)
+            policies["cate_policy"]["exact_null_false_action_fraction"] = float(
+                cate_weights.sum() / n
+            )
         results[f"{float(fraction):.6f}"] = {
             "capacity_count": int(capacity),
             "policies": policies,

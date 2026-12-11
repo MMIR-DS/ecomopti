@@ -8,12 +8,12 @@ EcomOpti is a research and engineering prototype built around the public Telco c
 |---|---|---|
 | 1 | Data preparation, leakage controls, and splits | Implemented; covered by unit and integration tests |
 | 2 | Cox/RSF survival analysis and CLV proxy | Implemented; artifact-dependent tests and metrics available |
-| 3 | Causal/uplift research | **NO-GO for the tested S-Learner / LCB targeting policy** |
+| 3 | Causal/uplift research | **NO-GO for decision-grade targeting; exploratory research infrastructure retained** |
 | 4 | Six-month synthetic economic optimization | Engineering simulation passes CI; **not decision-grade** |
 | 5 | API | Local-only, single-process interface for Phase 4 synthetic simulations |
 | 6 | Dashboard | Local-only interface for aggregate synthetic simulation results |
 
-Phase 3's NO-GO is scoped to the tested estimator/policy procedure and evidence. It is not a general rejection of uplift modeling. Do not use its current outputs to select real customers.
+Phase 3's NO-GO is scoped to the tested estimator/policy procedures and available semi-synthetic evidence. It is not a general rejection of uplift modeling. Do not use Phase 3 outputs to select real customers.
 
 ## Scientific and business boundaries
 
@@ -29,12 +29,24 @@ See [Phase 4 input contract](docs/phase4_input_contract.md) and the [Phase 3 res
 
 ## Phase 3 research status
 
-**NO-GO for the current S-Learner / lower-confidence-bound (LCB) policy-selection procedure.** The tested procedure did not establish reliable superiority over the risk-priority baseline. This verdict is specific to the declared estimand, semi-synthetic mechanisms, estimator, policy rule, and comparator.
+**Current verdict: NO-GO for decision-grade targeting.** The original S-Learner / lower-confidence-bound (LCB) policy-selection procedure did not establish reliable superiority over its risk-priority comparator. Subsequent exploratory work expanded the research infrastructure to S-, T-, X-, R-, and DR-Learners, multiple semi-synthetic effect scenarios, and repeated seed combinations. It did not identify a reliable learner/policy suitable for real-customer decisions.
 
-Evidence includes the expanded operating-characteristic pilot and nested cross-fit sensitivity work. These were exploratory semi-synthetic experiments conditional on the Telco covariates and specified mechanisms; they do not establish formal confirmatory false-positive rate, power, external-population generalization, or real campaign effectiveness.
+The expanded exploratory pilot used 32 benchmark replicates across eight scenarios, conditional on the same Phase 1 Telco customer rows. It varied parameter and assignment/outcome seeds while holding the model seed fixed. These are conditional Monte Carlo experiments, not independent-population validation, population confidence intervals, or formal confirmatory tests.
 
-- [Expanded OC pilot v0.3](https://github.com/MMIR-DS/ecomopti/actions/runs/48626065238) — artifact SHA-256: `f42fb673a4c1ef0660f9a512132aa1e3b7eefeb94d772d3bee401adecfe6c4af`.
-- [Nested cross-fit sensitivity v0.1](https://github.com/MMIR-DS/ecomopti/actions/runs/48633689444) — artifact SHA-256: `64cc8abad452b35f6c5144b4da40610012e6f271cc7a48b6d660239ba531b9af`.
+Key observations from [exploratory pilot run #9](https://github.com/MMIR-DS/ecomopti/actions/runs/48735823240):
+
+- Under the exact-null scenario, the true treatment effect is zero. S-Learner predicted little effect variation and selected no customers at the 10% capacity setting. T-, X-, R-, and DR-Learners produced apparent effect variation and selected customers despite the null; their simulated policy value was negative.
+- Across heterogeneous, sparse, risk-orthogonalized, mixed benefit/harm, and mechanism-shift scenarios, no learner consistently established safe and reliable policy value. No-action was at least as good as most learned policies in six of eight scenarios.
+- The risk-only comparator in this pilot was trained on historical churn labels from training data; it did not use the synthetic oracle baseline risk as a deployable predictor.
+- Lower CATE prediction error alone did not establish good customer ranking or useful policy value. No learner winner was selected.
+
+The pilot remains exploratory. Its four replicates per scenario are descriptive summaries, not confidence intervals. Because the same customer covariate population is reused, the results do not establish external-population generalization, real campaign effectiveness, or formal false-positive rate/power. The parameter-seed distribution and economic assumptions are exploratory, not a frozen confirmatory protocol. No acceptance thresholds were relaxed or used to manufacture a GO.
+
+The current decision is to **close this line of Phase 3 investigation at NO-GO for deployment and prioritize the engineering portfolio**. Retain the generators, five meta-learners, benchmark runner, diagnostics, reports, and reproducibility workflows as research infrastructure. Do not tune against the pilot test split or promote a learner to deployment. Any future causal-targeting study should be treated as a new research phase, with a materially justified design and preregistered evaluation protocol before confirmatory runs; real treatment-outcome data would materially strengthen the evidence.
+
+- [Expanded OC pilot v0.3](https://github.com/MMIR-DS/ecomopti/actions/runs/48626065238).
+- [Nested cross-fit sensitivity v0.1](https://github.com/MMIR-DS/ecomopti/actions/runs/48633689444).
+- [32-replicate, five-meta-learner exploratory pilot #9](https://github.com/MMIR-DS/ecomopti/actions/runs/48735823240) — artifact SHA-256: `d2d1711aabb1e6da9674e098bcef294ff7788ee6a0877967db26aac857384d13` (artifact retained until 25 December 2026).
 
 ## Architecture
 
@@ -47,7 +59,7 @@ Phase 1 — preparation and splits
     v
 Phase 2 — survival models and CLV proxy
     |
-    +----> Phase 3 research (current policy NO-GO; not used downstream)
+    +----> Phase 3 research infrastructure (NO-GO for decision-grade targeting)
     |
     v
 Explicit known-synthetic-truth p0/p1 artifact
@@ -84,10 +96,10 @@ python -m ecomopti.phase1.pipeline
 python -m ecomopti.phase2.build
 ```
 
-Phase 3's research build is retained for reproducibility and software exploration only. It is not a validated targeting policy:
+Phase 3's exploratory runner is retained for reproducibility and software exploration only. It is not a validated targeting policy. After Phase 1 splits exist, run:
 
 ```bash
-python -m ecomopti.phase3.build --model ensemble
+PYTHONPATH=src python scripts/run_phase3_exploratory_pilot.py
 ```
 
 Phase 4 requires a separately constructed artifact that follows the exact schema and metadata contract. No legacy Phase 3 uplift array is accepted:
@@ -134,13 +146,9 @@ Both services bind to loopback. The API rejects non-loopback clients and the das
 
 ## CI and verification
 
-[Latest full PR CI run #273](https://github.com/MMIR-DS/ecomopti/actions/runs/48726211735) passed all five jobs on PR head `41abe6096e4a7a4ca4a8e26e4cd67268f53430d2`:
-- Python 3.9 and Python 3.11 unit-test suites.
-- Phase 1 → Phase 2 artifact integration and Phase 4 known-synthetic-truth workflow/output-boundary assertions.
-- Phase 5 API safety/lifecycle tests, including the regression test for the local API launcher's `src/` import path.
-- Phase 6 dashboard contract tests.
+The last fully green main-branch baseline checked during this review is [CI run #377](https://github.com/MMIR-DS/ecomopti/actions/runs/48735710556), on commit `1fc6ef82e4841a6ce2b1127c7ba434f1674ce4de`. It passed the Python 3.9 and 3.11 unit suites, Phase 1 → Phase 2 → Phase 4 integration, Phase 5 API tests, and Phase 6 dashboard tests.
 
-The CI-generated Phase 4 fixture is test-only. CI success demonstrates code-contract and integration behavior on the synthetic fixture; it is not scientific validation or live runtime/security testing.
+The documentation/portfolio update is tracked in [PR #29](https://github.com/MMIR-DS/ecomopti/pull/29). Its [CI run #48749960648](https://github.com/MMIR-DS/ecomopti/actions/runs/48749960648) passed all five jobs on PR head `737acb4b4471f3cd7d224846117e07a14082314a`. CI success demonstrates software-contract behavior on declared synthetic fixtures; it does not establish causal validity, real campaign impact, production readiness, or external security validation.
 
 ## Not supported
 
