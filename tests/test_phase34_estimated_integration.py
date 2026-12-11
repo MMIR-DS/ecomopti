@@ -42,7 +42,7 @@ def test_adapter_converts_effect_sign_to_treated_probability_and_excludes_truth(
 @pytest.mark.parametrize(
     "tau, message",
     [
-        ([-0.50, 0.05, 0.00], "outside [0, 1]"),
+        ([-0.50, 0.05, 0.00], r"outside \\[0, 1\\]"),
         ([0.0, 0.0], "align exactly"),
         ([0.0, np.nan, 0.0], "must be finite"),
     ],
