@@ -37,12 +37,12 @@ Each scenario must be generated from a declared mathematical function, not selec
 | Constant benefit | Same positive absolute churn reduction for all customers | Test recovery without heterogeneity |
 | Smooth heterogeneous benefit | Benefit varies continuously with pre-treatment covariates | Test CATE recovery |
 | Risk-correlated benefit | Treatment effect is associated with baseline churn risk | Test whether risk-only ranking is competitive or misleading |
-| Risk-independent benefit | Treatment effect varies on covariates independently of baseline risk | Separate risk prediction from treatment-effect ranking |
+| Risk-orthogonalized effect | A predeclared feature-based response score is projected off train-set baseline risk; the resulting train-set effect has zero linear covariance with baseline risk | Stress-test separation between risk ranking and treatment-effect ranking without claiming statistical independence |
 | Sparse benefit | Only a predeclared subset has non-zero benefit | Test concentration and false-positive targeting |
 | Mixed benefit and harm | Some customers benefit and some are harmed | Test harmful-treatment avoidance |
 | Mechanism-shift sensitivity | Declared response-function parameters differ across train/validation/test generation according to a fixed rule | Probe sensitivity to response-function shift; not new-population generalization |
 
-The scenario layer must validate all potential-outcome probabilities, retain exact truth columns for evaluation only, and reject any use of truth fields as model features. The fixed Phase 1 covariate population remains a limitation: repeated seeds quantify simulation variability conditional on these source rows, not uncertainty over a new customer population.
+The risk-orthogonalized scenario is not statistically independent of baseline risk: it enforces zero linear covariance with train-set baseline risk by construction only. Nonlinear dependence and out-of-split covariance may remain. The scenario layer must validate all potential-outcome probabilities, retain exact truth columns for evaluation only, and reject any use of truth fields as model features. The fixed Phase 1 covariate population remains a limitation: repeated seeds quantify simulation variability conditional on these source rows, not uncertainty over a new customer population.
 
 ## 4. Data separation and leakage controls
 
