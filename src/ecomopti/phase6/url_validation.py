@@ -1,4 +1,5 @@
 """Shared validation for the local-only Phase 6 API origin."""
+
 import ipaddress
 from urllib.parse import urlparse
 
