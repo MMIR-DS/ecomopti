@@ -140,6 +140,9 @@ The API remains local-only and single-user in this scaffold. No public bind, aut
 
 The dashboard has three primary work areas:
 
+**Budget sensitivity:** Phase 5 accepts a bounded 3–11 point budget grid. For each point it solves the selected mode independently to proven optimality while holding the candidate cohort, per-customer costs, optional capacity, and synthetic margin assumption fixed. Risk-priority plots selected snapshot score mass; synthetic-benefit plots hypothetical expected net value in synthetic value units. The API returns aggregate points only. If any point lacks a proven optimum, the whole sensitivity job fails; no approximate point is silently mixed into the curve.
+
+
 1. **Churn analytics:** model performance, calibration, snapshot churn-score distribution, and segment summaries.
 2. **Survival exploration:** Cox/RSF/Kaplan–Meier diagnostics with persistent exploratory-data warnings.
 3. **Budget simulator:** user-configurable cost schedule, budget, optional capacity, and simulation mode.
