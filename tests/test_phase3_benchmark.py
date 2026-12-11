@@ -83,7 +83,7 @@ def test_benchmark_compares_fixed_suite_and_uses_historical_e_only_for_risk(tmp_
     assert saved["benchmark_status"] == "exploratory_only_not_preregistered"
 
     for learner in report["learners"].values():
-        assert "cate_rmse_pehe" in learner["test"]["effect_metrics"]
+        assert "cate_rmse_pehe" in learner["test"]["effect_metrics"]\n        diagnostics = learner["test"]["effect_metrics"]\n        assert diagnostics["predicted_effect_std"] >= 0.0\n        assert diagnostics["predicted_effect_p01"] <= diagnostics["predicted_effect_p99"]\n        assert 0.0 <= diagnostics["predicted_net_value_positive_fraction"] <= 1.0
         capacity = learner["test"]["policy_comparison"]["0.050000"]
         assert capacity["capacity_count"] >= 1
         assert set(capacity["policies"]) == {
@@ -110,7 +110,7 @@ def test_exact_null_reports_false_action_rate_and_oracle_no_action(tmp_path):
     for learner in report["learners"].values():
         policies = learner["test"]["policy_comparison"]["0.100000"]["policies"]
         assert policies["oracle_upper_bound"]["selected_count"] == 0
-        assert "exact_null_false_action_fraction" in policies["cate_policy"]
+        assert "exact_null_false_action_fraction" in policies["cate_policy"]\n        effect_diagnostics = learner["test"]["effect_metrics"]\n        assert effect_diagnostics["true_effect_std"] == 0.0\n        assert effect_diagnostics["predicted_effect_std"] >= 0.0
 
 
 def test_benchmark_rejects_truth_features_and_misaligned_risk_training_ids(tmp_path):
