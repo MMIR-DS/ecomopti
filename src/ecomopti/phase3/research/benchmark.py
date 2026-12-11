@@ -390,15 +390,13 @@ def run_meta_learner_benchmark_suite(
     random_policy_replicates: int = 50,
     n_splits: int = 5,
 ) -> dict:
-    """Run a fully explicit scenario × parameter × assignment × model seed grid.
+    """Run an explicit scenario × parameter × assignment × model seed grid.
 
-    The seed axes are kept separate:
-    - parameter_seed perturbs response-function coefficients only;
-    - random_seed redraws treatment assignment and observed outcomes;
-    - model_seed controls learner and risk-model algorithm randomness.
-
-    The suite is exploratory and reports Monte Carlo summaries conditional on
-    the fixed Phase 1 rows. It does not run a confirmatory gate or select a winner.
+    parameter_seed perturbs response-function coefficients only; random_seed
+    redraws treatment/outcome; model_seed controls estimator randomness. The
+    scenario data are generated once per parameter/assignment seed pair and
+    reused across model seeds. Results are exploratory and conditional on the
+    fixed Phase 1 rows; no confirmatory gate or winner selection is performed.
     """
     scenario_values = tuple(scenarios)
     random_values = tuple(int(x) for x in random_seeds)
@@ -426,26 +424,27 @@ def run_meta_learner_benchmark_suite(
     for scenario_name in scenario_values:
         for parameter_seed in parameter_values:
             for random_seed in random_values:
+                data_dir = (
+                    root / scenario_name
+                    / f"parameter_seed_{parameter_seed}"
+                    / f"random_seed_{random_seed}"
+                )
+                scenario_dir = data_dir / "scenario"
+                generated = generate_scenario_splits(
+                    base_splits,
+                    scenario_dir,
+                    scenario=scenario_name,
+                    random_seed=random_seed,
+                    parameter_seed=parameter_seed,
+                    effect_amplitude=effect_amplitude,
+                    sparse_quantile=sparse_quantile,
+                    mechanism_shift=mechanism_shift,
+                )
+
                 for model_seed in model_values:
                     replicate_count += 1
-                    replicate_dir = (
-                        root / scenario_name
-                        / f"parameter_seed_{parameter_seed}"
-                        / f"random_seed_{random_seed}"
-                        / f"model_seed_{model_seed}"
-                    )
-                    scenario_dir = replicate_dir / "scenario"
-                    generated = generate_scenario_splits(
-                        base_splits,
-                        scenario_dir,
-                        scenario=scenario_name,
-                        random_seed=random_seed,
-                        parameter_seed=parameter_seed,
-                        effect_amplitude=effect_amplitude,
-                        sparse_quantile=sparse_quantile,
-                        mechanism_shift=mechanism_shift,
-                    )
-                    benchmark_path = replicate_dir / "benchmark.json"
+                    model_dir = data_dir / f"model_seed_{model_seed}"
+                    benchmark_path = model_dir / "benchmark.json"
                     report = run_meta_learner_benchmark(
                         generated["splits"],
                         historical_train,
@@ -478,6 +477,10 @@ def run_meta_learner_benchmark_suite(
                         for capacity, capacity_result in learner_result["test"]["policy_comparison"].items():
                             capacity_obs = learner_obs["policy_metrics"].setdefault(capacity, {})
                             for policy_name, policy_result in capacity_result["policies"].items():
+                                # These comparators do not depend on model_seed. Count them
+                                # once per generated dataset, not once per fitted learner seed.
+                                if policy_name in {"no_action", "random_feasible", "oracle_upper_bound"} and model_seed != model_values[0]:
+                                    continue
                                 policy_obs = capacity_obs.setdefault(policy_name, {})
                                 for metric, value in policy_result.items():
                                     if isinstance(value, (int, float, np.integer, np.floating)):
