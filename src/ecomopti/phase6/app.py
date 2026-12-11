@@ -688,9 +688,9 @@ def start_budget_sensitivity(
 
 
 @app.callback(
-    Output("sensitivity-result-store", "data"),
-    Output("sensitivity-job-poll", "disabled"),
-    Output("sensitivity-status-message", "children"),
+    Output("sensitivity-result-store", "data", allow_duplicate=True),
+    Output("sensitivity-job-poll", "disabled", allow_duplicate=True),
+    Output("sensitivity-status-message", "children", allow_duplicate=True),
     Input("sensitivity-job-poll", "n_intervals"),
     State("sensitivity-job-store", "data"),
     prevent_initial_call=True,
