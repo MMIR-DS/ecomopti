@@ -103,7 +103,7 @@ def _effect_metrics(frame: pd.DataFrame, predicted_tau: np.ndarray) -> dict:
     error = predicted_tau - truth
     rank_correlation = None
     if np.ptp(truth) > 1e-12 and np.ptp(predicted_tau) > 1e-12:
-        value = float(spearmanr(truth, predicted_tau).statistic)
+        value = float(spearmanr(truth, predicted_tau)[0])
         if np.isfinite(value):
             rank_correlation = value
     return {
