@@ -54,6 +54,11 @@ def _historical_train(base):
     return train
 
 
+def _evaluation_splits(scenario):
+    """The benchmark contract receives no test split at all."""
+    return {name: scenario["splits"][name] for name in ("train", "val")}
+
+
 def test_benchmark_compares_fixed_suite_and_uses_historical_e_only_for_risk(tmp_path):
     base = _base_splits()
     scenario = generate_scenario_splits(
@@ -62,7 +67,7 @@ def test_benchmark_compares_fixed_suite_and_uses_historical_e_only_for_risk(tmp_
     )
     output_path = tmp_path / "benchmark.json"
     report = run_meta_learner_benchmark(
-        scenario["splits"],
+        _evaluation_splits(scenario),
         _historical_train(base),
         scenario["manifest"]["source_feature_names"],
         capacity_fractions=(0.05, 0.10),
@@ -106,7 +111,7 @@ def test_exact_null_reports_false_action_rate_and_oracle_no_action(tmp_path):
         base, tmp_path / "null", scenario="exact_null", random_seed=5
     )
     report = run_meta_learner_benchmark(
-        scenario["splits"], _historical_train(base),
+        _evaluation_splits(scenario), _historical_train(base),
         scenario["manifest"]["source_feature_names"],
         capacity_fractions=(0.10,),
         random_seed=3,
@@ -122,6 +127,21 @@ def test_exact_null_reports_false_action_rate_and_oracle_no_action(tmp_path):
         assert effect_diagnostics["predicted_effect_std"] >= 0.0
 
 
+def test_benchmark_rejects_any_test_split_input(tmp_path):
+    base = _base_splits()
+    scenario = generate_scenario_splits(
+        base, tmp_path / "scenario", scenario="constant_benefit", random_seed=12
+    )
+    with pytest.raises(ValueError, match="test is excluded"):
+        run_meta_learner_benchmark(
+            scenario["splits"],
+            _historical_train(base),
+            scenario["manifest"]["source_feature_names"],
+            capacity_fractions=(0.1,),
+            n_splits=3,
+        )
+
+
 def test_benchmark_rejects_truth_features_and_misaligned_risk_training_ids(tmp_path):
     base = _base_splits()
     scenario = generate_scenario_splits(
@@ -130,7 +150,7 @@ def test_benchmark_rejects_truth_features_and_misaligned_risk_training_ids(tmp_p
     historical = _historical_train(base)
     with pytest.raises(ValueError, match="forbidden"):
         run_meta_learner_benchmark(
-            scenario["splits"], historical,
+            _evaluation_splits(scenario), historical,
             [*scenario["manifest"]["source_feature_names"], "true_p0"],
             capacity_fractions=(0.1,),
             n_splits=3,
@@ -139,7 +159,7 @@ def test_benchmark_rejects_truth_features_and_misaligned_risk_training_ids(tmp_p
     wrong_ids.loc[0, "customerID"] = "not-a-train-customer"
     with pytest.raises(ValueError, match="IDs must exactly match"):
         run_meta_learner_benchmark(
-            scenario["splits"], wrong_ids,
+            _evaluation_splits(scenario), wrong_ids,
             scenario["manifest"]["source_feature_names"],
             capacity_fractions=(0.1,),
             n_splits=3,
