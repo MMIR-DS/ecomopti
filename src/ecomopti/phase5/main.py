@@ -91,6 +91,20 @@ def _configured_artifact(split: str) -> Path:
     return resolved
 
 
+def _phase4_artifact_is_ready(artifact: Path) -> bool:
+    """Validate the actual Phase 4 input contract and required ILP solver."""
+    try:
+        from ecomopti.phase4.engine import load_economic_population
+        import pulp
+
+        # A zero synthetic margin validates IDs, metadata, probabilities and costs
+        # without introducing a business assumption into the readiness check.
+        load_economic_population(str(artifact), split="val", margin_rate=0.0)
+        return bool(pulp.PULP_CBC_CMD(msg=False).available())
+    except Exception:
+        return False
+
+
 def _prune_jobs() -> None:
     terminal = [
         (job_id, job.get("updated_order", 0))
@@ -214,7 +228,9 @@ def liveness():
 def readiness():
     artifact = None
     try:
-        artifact = _configured_artifact("val")
+        candidate = _configured_artifact("val")
+        if _phase4_artifact_is_ready(candidate):
+            artifact = candidate
     except HTTPException:
         pass
     return {
