@@ -16,7 +16,8 @@ import pandas as pd
 import numpy as np
 from unittest.mock import patch
 import json
-\n# Import Phase 2 modules
+
+# Import Phase 2 modules
 from ecomopti.phase2.config import (
     MODELS_DIR,
     ARTIFACTS_DIR,
