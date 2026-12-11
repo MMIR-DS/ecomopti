@@ -267,7 +267,7 @@ def _policy_comparison(
         oracle = _selection_metrics(frame, oracle_weights)
         policies = {
             "no_action": _selection_metrics(frame, np.zeros(n, dtype=float)),
-            "random_feasible": {
+            "random_capacity_limited": {
                 "selected_count": int(round(np.mean([x["selected_count"] for x in random_runs]))),
                 "selection_fraction": float(np.mean([x["selection_fraction"] for x in random_runs])),
                 "true_incremental_net_value_total": float(random_value.mean()),
@@ -531,7 +531,7 @@ def run_meta_learner_benchmark_suite(
                             for policy_name, policy_result in capacity_result["policies"].items():
                                 # These comparators do not depend on model_seed. Count them
                                 # once per generated dataset, not once per fitted learner seed.
-                                if policy_name in {"no_action", "random_feasible", "oracle_upper_bound"} and model_seed != model_values[0]:
+                                if policy_name in {"no_action", "random_capacity_limited", "oracle_upper_bound"} and model_seed != model_values[0]:
                                     continue
                                 policy_obs = capacity_obs.setdefault(policy_name, {})
                                 for metric, value in policy_result.items():
