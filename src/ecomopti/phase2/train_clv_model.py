@@ -5,7 +5,6 @@ IMPORTANT: MonthlyCharges and tenure are EXCLUDED from features to prevent leaka
 
 import logging
 import joblib
-import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 import warnings
@@ -14,13 +13,11 @@ warnings.filterwarnings(action='ignore', category=DataConversionWarning)
 # Suppress feature name warnings from sklearn/LightGBM
 warnings.filterwarnings(action='ignore', category=UserWarning, message="X does not have valid feature names")
 
-from pathlib import Path
 from .config import (
     MODELS_DIR, ARTIFACTS_DIR, HORIZON_MONTHS, RANDOM_STATE,
     PHASE1_ARTIFACTS_DIR
 )
 from .data_loader import load_processed, get_cached_survival
-from .utils import safe_load_model
 
 import lightgbm as lgb
 
