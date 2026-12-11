@@ -93,7 +93,7 @@ def test_benchmark_compares_fixed_suite_and_uses_historical_e_only_for_risk(tmp_
         capacity = learner["validation"]["policy_comparison"]["0.050000"]
         assert capacity["capacity_count"] >= 1
         assert set(capacity["policies"]) == {
-            "no_action", "random_feasible", "risk_only", "cate_policy",
+            "no_action", "random_capacity_limited", "risk_only", "cate_policy",
             "oracle_upper_bound",
         }
         assert capacity["policies"]["no_action"]["true_incremental_net_value_total"] == 0.0
