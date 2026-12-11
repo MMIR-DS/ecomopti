@@ -1,13 +1,23 @@
 """Phase 4 synthetic economic optimization.
 
-Keep the CLI module lazily imported so `python -m ecomopti.phase4.build`
-does not preload its own target module.
+Keep workflow modules lazily imported to avoid package cycles and preserve
+`python -m ecomopti.phase4.build` behavior.
 """
 
 
 def run_optimization_workflow(*args, **kwargs):
     from .build import run_optimization_workflow as run
     return run(*args, **kwargs)
+
+
+def run_estimated_phase4(*args, **kwargs):
+    from .estimated import run_estimated_phase4 as run
+    return run(*args, **kwargs)
+
+
+def load_estimated_economic_population(*args, **kwargs):
+    from .estimated import load_estimated_economic_population as load
+    return load(*args, **kwargs)
 
 
 from .engine import (
@@ -19,7 +29,6 @@ from .engine import (
     evaluate_random_baseline,
     run_phase4,
 )
-from .estimated import load_estimated_economic_population, run_estimated_phase4
 from .config import DATA_DIR, REPORTS_DIR
 
 __all__ = [
