@@ -2,4 +2,4 @@
 -r ../../../requirements.txt
 
 # Required Phase 2 estimator; the model pipeline does not silently substitute another estimator.
-lightgbm==4.1.0
+lightgbm==4.6.0
