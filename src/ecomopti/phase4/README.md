@@ -2,7 +2,10 @@
 
 **Status: GO for an engineering simulation; NO-GO for real campaign decisions.**
 
-Phase 4 is an isolated, contract-first simulation. It does not consume legacy Phase 3 uplift arrays or model predictions. It requires an explicit artifact of known synthetic six-month churn probabilities with and without intervention.
+Phase 4 has two deliberately separate engineering-simulation paths:
+
+1. The original CLI and known-truth benchmark require an explicit artifact of known synthetic six-month churn probabilities with and without intervention. They do not consume legacy positional Phase 3 uplift arrays.
+2. The separate Version A adapter accepts a Phase 3 estimated treatment effect plus known synthetic baseline risk and creates a validated estimated-input artifact. This is not a change to the original CLI contract and is not decision-grade.
 
 ## Prerequisites
 
@@ -47,9 +50,28 @@ Signed effects are preserved and costs are subtracted once.
 - **Risk-only baseline:** prioritizes baseline churn risk under the budget constraint.
 - **Greedy approximation:** deterministic positive-net-value selection.
 - **Random feasible baseline:** repeated random allocations satisfying constraints.
-- **ILP oracle upper bound:** solves the binary knapsack formulation; it is labeled optimal only when the solver reports `Optimal`.
+- **Known-truth ILP oracle upper bound:** solves the binary knapsack formulation using known synthetic truth; it is labelled optimal only when the solver reports `Optimal`.
+- **Version A estimated-input ILP:** solves the binary knapsack formulation using Phase 3 estimated effects and known synthetic baseline risk. Its label is `estimated_input_ilp_optimum`; it is exact conditional on the supplied estimates, not an oracle or true upper bound.
 
-The oracle uses known synthetic truth. It is an upper-bound diagnostic, not a deployable strategy.
+Only the known-truth path has a synthetic-truth oracle. Neither optimization path is a deployable strategy.
+
+## Version A — Phase 3 estimated effects + known synthetic baseline
+
+This separate workflow is available from the repository root after Phase 1 splits exist:
+
+```bash
+PYTHONPATH=src python scripts/run_phase3_phase4_integration.py \
+  --scenario smooth_heterogeneous \
+  --learner t \
+  --budget 2500 \
+  --margin-rate 0.25
+```
+
+The adapter combines known synthetic baseline probability `p0` with Phase 3's estimated treatment effect `tau_hat = E[Y(1)-Y(0)|X]` and computes `p1_hat = p0 + tau_hat`. Negative effects reduce churn. Invalid probabilities are rejected; they are never silently clipped.
+
+The estimated-input ILP is exact conditional on the estimates, not an oracle. The workflow evaluates its allocation separately against known synthetic truth after optimization; truth is not passed to the Phase 4 optimizer. It writes an estimated artifact, Phase 4 report, and integration report under `reports/phase3/phase4_integration/`.
+
+This mixed-evidence experiment remains synthetic, `decision_grade: false`, and NO-GO for real-customer targeting. It is not part of the Phase 5 API or Phase 6 dashboard. Version B (both potential outcomes estimated) remains out of scope.
 
 ## Outputs and limitations
 
