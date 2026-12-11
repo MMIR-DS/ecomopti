@@ -7,7 +7,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
-from pathlib import Path
 from lifelines import KaplanMeierFitter
 from .metrics import compute_dynamic_auc, censoring_support_limit
 from sklearn.inspection import PartialDependenceDisplay
