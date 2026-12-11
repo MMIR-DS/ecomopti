@@ -28,7 +28,7 @@ SCENARIOS = (
 )
 _SPLIT_ORDER = ("train", "val", "test")
 _NONFEATURE_COLUMNS = {
-    "customerID", "A", "Y", "true_propensity", "true_p0", "true_p1",
+    "customerID", "E", "T", "Churn", "A", "Y", "true_propensity", "true_p0", "true_p1",
     "true_delta_p", "true_effect_y1_minus_y0", "true_incremental_net_value",
     "synthetic_value_at_risk", "synthetic_treatment_cost",
 }
@@ -106,7 +106,12 @@ def _feature_scores(splits: Mapping[str, pd.DataFrame]) -> tuple[dict, dict]:
         scores[name] = 0.65 * z_tenure - 0.45 * z_charge + 0.25 * monthly
 
     train_p0 = train["true_p0"].to_numpy(dtype=float)
-    slope, intercept = np.polyfit(train_p0, scores["train"], deg=1)
+    p0_mean = float(train_p0.mean())
+    score_mean = float(scores["train"].mean())
+    centered_p0 = train_p0 - p0_mean
+    denominator = float(np.dot(centered_p0, centered_p0))
+    slope = float(np.dot(centered_p0, scores["train"] - score_mean) / denominator) if denominator > 1e-12 else 0.0
+    intercept = score_mean - slope * p0_mean
     residual_train = scores["train"] - (slope * train_p0 + intercept)
     residual_mean = float(residual_train.mean())
     residual_scale = max(float(residual_train.std()), 1e-8)
