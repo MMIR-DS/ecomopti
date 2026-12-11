@@ -7,7 +7,7 @@ Execution Order:
 2. Train Random Survival Forest
 3. Run leakage audit (verifies CLV features exclude charges/tenure)
 4. Warm survival probability cache
-5. Train CLV model (leakage-free)
+5. Train LightGBM model to reconstruct the derived CLV proxy (not observed CLV)
 6. Evaluate all models (Cox, RSF, CLV)
 7. Generate plots and diagnostics
 """
