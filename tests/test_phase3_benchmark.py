@@ -86,7 +86,7 @@ def test_benchmark_compares_fixed_suite_and_uses_historical_e_only_for_risk(tmp_
 
     for learner in report["learners"].values():
         assert "cate_rmse_pehe" in learner["validation"]["effect_metrics"]
-        diagnostics = learner["test"]["effect_metrics"]
+        diagnostics = learner["validation"]["effect_metrics"]
         assert diagnostics["predicted_effect_std"] >= 0.0
         assert diagnostics["predicted_effect_p01"] <= diagnostics["predicted_effect_p99"]
         assert 0.0 <= diagnostics["predicted_net_value_positive_fraction"] <= 1.0
@@ -114,10 +114,10 @@ def test_exact_null_reports_false_action_rate_and_oracle_no_action(tmp_path):
         n_splits=3,
     )
     for learner in report["learners"].values():
-        policies = learner["test"]["policy_comparison"]["0.100000"]["policies"]
+        policies = learner["validation"]["policy_comparison"]["0.100000"]["policies"]
         assert policies["oracle_upper_bound"]["selected_count"] == 0
         assert "exact_null_false_action_fraction" in policies["cate_policy"]
-        effect_diagnostics = learner["test"]["effect_metrics"]
+        effect_diagnostics = learner["validation"]["effect_metrics"]
         assert effect_diagnostics["true_effect_std"] == 0.0
         assert effect_diagnostics["predicted_effect_std"] >= 0.0
 
