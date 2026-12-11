@@ -50,8 +50,11 @@ The numeric `tenure` feature and survival duration `T` both originate from the s
 
 - `data/splits/train.csv`, `val.csv`, `test.csv`: processed splits with `E`, `T`, `customerID`, and encoded features.
 - `artifacts/phase1/preprocessor.pkl`: fitted feature `ColumnTransformer`.
-- `artifacts/phase1/encoder.pkl`: fitted categorical pipeline.
-- `artifacts/phase1/scaler.pkl`: historical filename for the numeric median imputer; no scaling is performed.
+- `artifacts/phase1/categorical_pipeline.pkl`: fitted categorical imputation and one-hot-encoding pipeline.
+- `artifacts/phase1/numeric_imputer.pkl`: fitted numeric median imputer; no scaling is performed.
+- `artifacts/phase1/preprocessor.pkl`: complete fitted column transformer.
+
+The manifest records these artifact names. The old ambiguous `encoder.pkl` and `scaler.pkl` filenames are no longer emitted.
 - `artifacts/phase1/manifest.json`: input provenance, split sizes, churn rates, and feature count.
 
 ## Tests
