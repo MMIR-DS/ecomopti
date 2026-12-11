@@ -78,3 +78,10 @@ The original `/phase4/simulations` and `/jobs/{job_id}` endpoints remain availab
 Both simulation requests require a positive budget and nonnegative default intervention cost. Sparse overrides use `cost_overrides` keyed by exact candidate ID. Unknown IDs and non-finite/negative costs are rejected. Synthetic-benefit mode additionally requires an explicit margin-rate assumption. All completed outputs are aggregate-only, carry evidence metadata and limitations, and set `decision_grade: false` / `phase3_policy_status: NO_GO`.
 
 Risk-priority optimizes snapshot score mass only. It does not estimate treatment benefit, saved churn, incremental value, or ROI. Synthetic-benefit remains a hypothetical scenario under known generated effects; its oracle is not a deployable strategy. The v1 routes share the existing loopback-only application boundary and remain single-process/in-memory.
+
+
+## Budget-sensitivity analysis
+
+`POST /v1/simulations/budget-sensitivity` queues a bounded sensitivity job. Supply `mode` (`risk_priority` or `synthetic_benefit`), `budget_min`, `budget_max`, and `budget_points` (3–11), plus the same default cost, sparse cost overrides, and optional customer capacity used by the selected simulation. Synthetic-benefit mode additionally requires an explicit `margin_rate`.
+
+Each budget point is independently solved to proven optimality. Candidate cohort, customer costs, capacity, and (for synthetic mode) margin assumption remain fixed; only budget varies. The API returns aggregate points and never customer selections. Risk-priority reports selected snapshot score mass, not treatment benefit. Synthetic-benefit reports hypothetical expected net value in synthetic value units, not observed profit or ROI. If any point cannot prove optimality, the sensitivity job fails rather than mixing exact and approximate points.

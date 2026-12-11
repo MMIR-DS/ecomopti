@@ -205,3 +205,100 @@ def test_dashboard_launcher_rejects_remote_url_before_network_request(monkeypatc
     monkeypatch.setattr(dashboard_launcher.requests, "get", unexpected_request)
     with pytest.raises(SystemExit, match="loopback"):
         dashboard_launcher.main()
+
+
+def test_budget_sensitivity_payload_keeps_scenario_assumptions_fixed():
+    endpoint, payload = dashboard.build_budget_sensitivity_payload(
+        "risk_priority", 500, 2500, 5, 10, 100, None,
+        "customerID,treatment_cost\\nC1,12.5", ["C1", "C2"],
+    )
+    assert endpoint == "/v1/simulations/budget-sensitivity"
+    assert payload == {
+        "mode": "risk_priority",
+        "budget_min": 500.0,
+        "budget_max": 2500.0,
+        "budget_points": 5,
+        "default_intervention_cost": 10.0,
+        "cost_overrides": {"C1": 12.5},
+        "max_customers": 100,
+    }
+
+
+def test_synthetic_budget_sensitivity_payload_includes_margin_assumption():
+    endpoint, payload = dashboard.build_budget_sensitivity_payload(
+        "synthetic_benefit", 500, 2500, 7, 10, None, 0.25, "", [],
+    )
+    assert endpoint == "/v1/simulations/budget-sensitivity"
+    assert payload["margin_rate"] == 0.25
+    assert payload["mode"] == "synthetic_benefit"
+
+
+@pytest.mark.parametrize(
+    "minimum,maximum,points",
+    [(0, 100, 5), (200, 100, 5), (100, 200, 2), (100, 200, 12), (100, 200, 3.5)],
+)
+def test_budget_sensitivity_payload_rejects_invalid_ranges(minimum, maximum, points):
+    with pytest.raises(ValueError):
+        dashboard.build_budget_sensitivity_payload(
+            "risk_priority", minimum, maximum, points, 10,
+        )
+
+
+def test_render_budget_sensitivity_uses_correct_evidence_labels():
+    risk = str(dashboard.render_budget_sensitivity({
+        "mode": "risk_priority",
+        "points": [
+            {"budget": 100, "selected_snapshot_score_mass": 2.0},
+            {"budget": 200, "selected_snapshot_score_mass": 3.0},
+        ],
+    })).lower()
+    assert "snapshot score mass only" in risk
+    assert "not saved churn" in risk
+
+    synthetic = str(dashboard.render_budget_sensitivity({
+        "mode": "synthetic_benefit",
+        "points": [
+            {"budget": 100, "expected_net_value": 2.0},
+            {"budget": 200, "expected_net_value": 3.0},
+        ],
+    })).lower()
+    assert "synthetic scenario only" in synthetic
+    assert "not observed profit" in synthetic
+
+
+def test_dashboard_layout_exposes_budget_sensitivity_controls():
+    response = dashboard.server.test_client().get("/_dash-layout")
+    layout = response.get_data(as_text=True).lower()
+    assert "budget sensitivity" in layout
+    assert "run budget sensitivity" in layout
+
+
+def test_start_budget_sensitivity_posts_bounded_grid(monkeypatch):
+    captured = {}
+
+    def fake_post(url, json, timeout):
+        captured.update(url=url, payload=json, timeout=timeout)
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {
+                "job_id": "c" * 32,
+                "status": "queued",
+                "status_url": "/v1/jobs/" + "c" * 32,
+            },
+        )
+
+    monkeypatch.setattr(dashboard.requests, "post", fake_post)
+    analytics = {"candidates": {"candidates": [
+        {"customer_id": "C1", "snapshot_churn_probability": 0.8}
+    ]}}
+    job, result, poll_disabled, message = dashboard.start_budget_sensitivity(
+        1, "risk_priority", 500, 2500, 5, 10, 20, 0.25,
+        "customerID,treatment_cost\\nC1,12.5", analytics,
+    )
+    assert captured["url"].endswith("/v1/simulations/budget-sensitivity")
+    assert captured["payload"]["budget_points"] == 5
+    assert captured["payload"]["cost_overrides"] == {"C1": 12.5}
+    assert captured["payload"]["mode"] == "risk_priority"
+    assert job["job_id"] == "c" * 32
+    assert result is None
+    assert poll_disabled is False

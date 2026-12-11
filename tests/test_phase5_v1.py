@@ -185,3 +185,88 @@ def test_survival_summary_is_explicitly_exploratory(tmp_path, monkeypatch, clien
     assert body["mode"] == "exploratory_survival_analysis"
     assert body["decision_grade"] is False
     assert "exploratory" in body["limitations"][1].lower()
+
+
+def test_risk_priority_budget_sensitivity_is_monotone_and_aggregate_only(tmp_path, monkeypatch):
+    configure_classifier(tmp_path, monkeypatch)
+    result = v1._budget_sensitivity_result({
+        "mode": "risk_priority",
+        "budget_min": 1.0,
+        "budget_max": 3.0,
+        "budget_points": 3,
+        "default_intervention_cost": 1.0,
+        "cost_overrides": {},
+        "max_customers": None,
+    })
+    assert result["mode"] == "risk_priority"
+    assert len(result["points"]) == 3
+    masses = [point["selected_snapshot_score_mass"] for point in result["points"]]
+    assert masses == sorted(masses)
+    assert all(point["optimality_proven"] for point in result["points"])
+    assert result["decision_grade"] is False
+    assert "customerID" not in json.dumps(result)
+    assert "saved churn" in " ".join(result["limitations"]).lower()
+
+
+def test_synthetic_budget_sensitivity_uses_fixed_costs_and_known_truth(
+    tmp_path, monkeypatch
+):
+    configure_classifier(tmp_path, monkeypatch)
+    artifact = tmp_path / "artifacts/phase4/truth.csv"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text("synthetic truth fixture", encoding="utf-8")
+    monkeypatch.setenv("ECOMOPTI_PHASE4_ARTIFACT_VAL", str(artifact))
+    population = pd.DataFrame({
+        "customerID": ["S1", "S2", "S3"],
+        "base_churn_probability": [0.6, 0.4, 0.5],
+        "treated_churn_probability": [0.3, 0.5, 0.2],
+        "MonthlyCharges": [100.0, 80.0, 60.0],
+        "treatment_cost": [1.0, 1.0, 1.0],
+    })
+    population.attrs["source_commit"] = "synthetic-source"
+    population.attrs["prediction_artifact_sha256"] = "b" * 64
+    monkeypatch.setattr(v1.engine, "load_economic_population", lambda *args: population.copy())
+    result = v1._budget_sensitivity_result({
+        "mode": "synthetic_benefit",
+        "budget_min": 1.0,
+        "budget_max": 3.0,
+        "budget_points": 3,
+        "default_intervention_cost": 1.0,
+        "cost_overrides": {"S1": 2.0},
+        "margin_rate": 0.25,
+        "max_customers": None,
+    })
+    values = [point["expected_net_value"] for point in result["points"]]
+    assert values == sorted(values)
+    assert all(point["optimality_proven"] for point in result["points"])
+    assert result["artifact_digest"] == "b" * 64
+    assert result["value_unit"] == "synthetic_value_unit"
+    assert result["decision_grade"] is False
+
+
+def test_budget_sensitivity_endpoint_rejects_invalid_range(client):
+    response = client.post("/v1/simulations/budget-sensitivity", json={
+        "mode": "risk_priority",
+        "budget_min": 100,
+        "budget_max": 100,
+        "budget_points": 5,
+        "default_intervention_cost": 10.0,
+    })
+    assert response.status_code == 422
+
+
+def test_budget_sensitivity_endpoint_runs_as_opaque_job(tmp_path, monkeypatch, client):
+    configure_classifier(tmp_path, monkeypatch)
+    response = client.post("/v1/simulations/budget-sensitivity", json={
+        "mode": "risk_priority",
+        "budget_min": 1.0,
+        "budget_max": 3.0,
+        "budget_points": 3,
+        "default_intervention_cost": 1.0,
+    })
+    assert response.status_code == 202
+    job = client.get(response.json()["status_url"]).json()
+    assert job["status"] == "completed", job
+    assert len(job["result"]["points"]) == 3
+    assert job["result"]["decision_grade"] is False
+    assert job["report_path"].startswith("reports/phase5/jobs/")

@@ -140,3 +140,30 @@ def test_v1_real_phase2_analytics_and_both_simulation_modes():
     synthetic_report = ROOT / synthetic_job["report_path"]
     assert synthetic_report.is_file()
     assert "customerID" not in str(synthetic_job)
+
+
+def test_v1_budget_sensitivity_runs_against_real_phase2_artifacts():
+    """Verify the sensitivity API with the actual CI-generated snapshot scores."""
+    client = TestClient(ClientAddressOverride(api.app, ("127.0.0.1", 12345)))
+    response = client.post(
+        "/v1/simulations/budget-sensitivity",
+        json={
+            "mode": "risk_priority",
+            "budget_min": 100,
+            "budget_max": 500,
+            "budget_points": 3,
+            "default_intervention_cost": 10.0,
+            "max_customers": 20,
+        },
+    )
+    assert response.status_code == 202
+    job = client.get(response.json()["status_url"]).json()
+    assert job["status"] == "completed", job
+    points = job["result"]["points"]
+    assert len(points) == 3
+    assert all(point["optimality_proven"] for point in points)
+    assert [point["selected_snapshot_score_mass"] for point in points] == sorted(
+        point["selected_snapshot_score_mass"] for point in points
+    )
+    assert job["result"]["decision_grade"] is False
+    assert "customerID" not in str(job)

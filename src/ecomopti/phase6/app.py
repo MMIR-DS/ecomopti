@@ -106,6 +106,50 @@ def build_simulation_payload(
     return endpoint, payload
 
 
+def build_budget_sensitivity_payload(
+    mode: str,
+    budget_min: float,
+    budget_max: float,
+    budget_points: int,
+    default_intervention_cost: float,
+    max_customers=None,
+    margin_rate=None,
+    cost_csv: str = "",
+    candidate_ids=None,
+):
+    """Build a bounded budget-grid request while holding other assumptions fixed."""
+    try:
+        minimum = float(budget_min)
+        maximum = float(budget_max)
+        points = int(budget_points)
+    except (TypeError, ValueError):
+        raise ValueError("Budget range and point count must be numeric.")
+    if not math.isfinite(minimum) or minimum <= 0:
+        raise ValueError("Minimum budget must be finite and positive.")
+    if not math.isfinite(maximum) or maximum <= minimum:
+        raise ValueError("Maximum budget must be finite and greater than minimum budget.")
+    if points < 3 or points > 11 or float(budget_points) != points:
+        raise ValueError("Budget sensitivity must use between 3 and 11 integer points.")
+
+    _endpoint, base_payload = build_simulation_payload(
+        mode, maximum, default_intervention_cost, max_customers,
+        margin_rate, cost_csv, candidate_ids,
+    )
+    payload = {
+        "mode": mode,
+        "budget_min": minimum,
+        "budget_max": maximum,
+        "budget_points": points,
+        "default_intervention_cost": base_payload["default_intervention_cost"],
+        "cost_overrides": base_payload["cost_overrides"],
+    }
+    if "max_customers" in base_payload:
+        payload["max_customers"] = base_payload["max_customers"]
+    if mode == "synthetic_benefit":
+        payload["margin_rate"] = base_payload["margin_rate"]
+    return "/v1/simulations/budget-sensitivity", payload
+
+
 def _metric_card(label: str, value: str, note: str = ""):
     return dbc.Card(
         dbc.CardBody([
@@ -256,6 +300,59 @@ def render_results(result):
     ])
 
 
+def render_budget_sensitivity(result):
+    if not result:
+        return dbc.Alert("Choose a budget range and run the sensitivity analysis.", color="secondary")
+    if result.get("error"):
+        return dbc.Alert(result["error"], color="danger")
+    points = result.get("points", [])
+    if not points:
+        return dbc.Alert("The API returned no budget-sensitivity points.", color="warning")
+    mode = result.get("mode")
+    if mode == "risk_priority":
+        metric = "selected_snapshot_score_mass"
+        y_title = "Selected snapshot score mass"
+        title = "Risk-priority budget sensitivity"
+        warning = (
+            "SNAPSHOT SCORE MASS ONLY — this curve is not saved churn, treatment benefit, "
+            "incremental value, or ROI."
+        )
+    elif mode == "synthetic_benefit":
+        metric = "expected_net_value"
+        y_title = "Synthetic net value units"
+        title = "Synthetic scenario budget sensitivity"
+        warning = (
+            "SYNTHETIC SCENARIO ONLY — p0/p1 are generated truth and margin/costs are assumptions. "
+            "These values are not observed profit or campaign ROI."
+        )
+    else:
+        return dbc.Alert("The API returned an unknown sensitivity mode.", color="danger")
+    figure = go.Figure(data=[go.Scatter(
+        x=[point["budget"] for point in points],
+        y=[point[metric] for point in points],
+        mode="lines+markers",
+        name=y_title,
+    )])
+    figure.update_layout(
+        title=title,
+        xaxis_title="Total budget (synthetic cost units)",
+        yaxis_title=y_title,
+        template="plotly_white",
+        height=360,
+        margin={"l": 45, "r": 20, "t": 55, "b": 55},
+    )
+    return html.Div([
+        dbc.Alert(warning, color="warning"),
+        dcc.Graph(figure=figure, config={"displayModeBar": False}),
+        html.Small(
+            "Each point is an independently optimized allocation. Costs, cohort, capacity, "
+            "and other scenario assumptions are held fixed; only budget changes. "
+            "Every solver point must be proven optimal.",
+            className="text-muted",
+        ),
+    ])
+
+
 def fetch_analytics():
     """Load only the aggregate analytics and local-demo score cohort."""
     churn = requests.get(API_BASE_URL + "/v1/analytics/churn/summary", timeout=5)
@@ -282,9 +379,12 @@ server = app.server
 app.layout = dbc.Container([
     dcc.Interval(id="health-interval", interval=HEALTH_INTERVAL_MS, n_intervals=0),
     dcc.Interval(id="job-poll", interval=JOB_POLL_INTERVAL_MS, n_intervals=0, disabled=True),
+    dcc.Interval(id="sensitivity-job-poll", interval=JOB_POLL_INTERVAL_MS, n_intervals=0, disabled=True),
     dcc.Store(id="analytics-store"),
     dcc.Store(id="job-store"),
     dcc.Store(id="result-store"),
+    dcc.Store(id="sensitivity-job-store"),
+    dcc.Store(id="sensitivity-result-store"),
     dbc.Navbar(
         dbc.Container([
             dbc.NavbarBrand("EcomOpti | Customer Retention Analytics", className="fw-bold"),
@@ -336,6 +436,24 @@ app.layout = dbc.Container([
                     html.Div(className="my-3"),
                     dbc.Button("Simulate", id="run-simulation", color="primary", className="w-100"),
                     html.Div(id="input-summary", className="small text-muted mt-2"),
+                    html.Hr(),
+                    html.H6("Budget sensitivity"),
+                    dbc.Label("Minimum budget"),
+                    dbc.Input(id="sensitivity-min-budget", type="number", min=0.01, value=500, step=100),
+                    html.Div(className="my-2"),
+                    dbc.Label("Maximum budget"),
+                    dbc.Input(id="sensitivity-max-budget", type="number", min=0.02, value=5000, step=100),
+                    html.Div(className="my-2"),
+                    dbc.Label("Number of budget points (3–11)"),
+                    dbc.Input(id="sensitivity-points", type="number", min=3, max=11, step=1, value=7),
+                    dbc.Button(
+                        "Run budget sensitivity",
+                        id="run-budget-sensitivity",
+                        color="secondary",
+                        outline=True,
+                        className="w-100 mt-3",
+                    ),
+                    html.Div(id="sensitivity-input-summary", className="small text-muted mt-2"),
                 ]),
             ], className="shadow-sm mb-3"),
             dbc.Alert([
@@ -354,6 +472,13 @@ app.layout = dbc.Container([
                 dbc.CardBody([
                     html.Div(id="status-message"),
                     html.Div(id="simulation-results"),
+                ]),
+            ], className="shadow-sm mb-3"),
+            dbc.Card([
+                dbc.CardHeader("Budget sensitivity"),
+                dbc.CardBody([
+                    html.Div(id="sensitivity-status-message"),
+                    html.Div(id="budget-sensitivity-results"),
                 ]),
             ], className="shadow-sm mb-3"),
         ], lg=8),
@@ -501,6 +626,104 @@ def poll_simulation(_n_intervals, job):
 )
 def update_results(result):
     return render_results(result)
+
+
+@app.callback(
+    Output("sensitivity-input-summary", "children"),
+    Input("sensitivity-min-budget", "value"),
+    Input("sensitivity-max-budget", "value"),
+    Input("sensitivity-points", "value"),
+)
+def show_sensitivity_assumptions(minimum, maximum, points):
+    if minimum is None or maximum is None or points is None:
+        return ""
+    return "Budget range: {:,.2f}–{:,.2f} · {} optimization points".format(
+        float(minimum), float(maximum), points
+    )
+
+
+@app.callback(
+    Output("sensitivity-job-store", "data"),
+    Output("sensitivity-result-store", "data"),
+    Output("sensitivity-job-poll", "disabled"),
+    Output("sensitivity-status-message", "children"),
+    Input("run-budget-sensitivity", "n_clicks"),
+    State("simulation-mode", "value"),
+    State("sensitivity-min-budget", "value"),
+    State("sensitivity-max-budget", "value"),
+    State("sensitivity-points", "value"),
+    State("default-cost-input", "value"),
+    State("capacity-input", "value"),
+    State("margin-input", "value"),
+    State("cost-overrides-input", "value"),
+    State("analytics-store", "data"),
+    prevent_initial_call=True,
+)
+def start_budget_sensitivity(
+    n_clicks, mode, minimum, maximum, points, default_cost,
+    capacity, margin, cost_csv, analytics,
+):
+    if not n_clicks:
+        return no_update, no_update, no_update, no_update
+    try:
+        candidate_ids = [
+            row["customer_id"]
+            for row in (analytics or {}).get("candidates", {}).get("candidates", [])
+        ]
+        endpoint, payload = build_budget_sensitivity_payload(
+            mode, minimum, maximum, points, default_cost, capacity,
+            margin, cost_csv or "", candidate_ids,
+        )
+        response = requests.post(API_BASE_URL + endpoint, json=payload, timeout=10)
+        response.raise_for_status()
+        job = response.json()
+        job["status_url"] = API_BASE_URL + job["status_url"]
+        return job, None, False, dbc.Alert(
+            "Budget-sensitivity job queued. Job ID: {}".format(job["job_id"]),
+            color="info",
+        )
+    except (ValueError, requests.RequestException, KeyError) as exc:
+        message = "Could not start budget sensitivity: {}".format(exc)
+        return None, {"error": message}, True, dbc.Alert(message, color="danger")
+
+
+@app.callback(
+    Output("sensitivity-result-store", "data"),
+    Output("sensitivity-job-poll", "disabled"),
+    Output("sensitivity-status-message", "children"),
+    Input("sensitivity-job-poll", "n_intervals"),
+    State("sensitivity-job-store", "data"),
+    prevent_initial_call=True,
+)
+def poll_budget_sensitivity(_n_intervals, job):
+    if not job or not job.get("status_url"):
+        return no_update, True, no_update
+    try:
+        response = requests.get(job["status_url"], timeout=5)
+        response.raise_for_status()
+        current = response.json()
+        status = current.get("status")
+        if status in {"queued", "running"}:
+            return no_update, False, dbc.Alert(
+                "Budget sensitivity {}…".format(status), color="info"
+            )
+        if status == "completed":
+            return current.get("result"), True, dbc.Alert(
+                "Budget sensitivity completed.", color="success"
+            )
+        error = current.get("error", "Budget-sensitivity analysis failed.")
+        return {"error": error}, True, dbc.Alert(error, color="danger")
+    except requests.RequestException as exc:
+        message = "Could not retrieve budget-sensitivity status: {}".format(exc)
+        return {"error": message}, True, dbc.Alert(message, color="danger")
+
+
+@app.callback(
+    Output("budget-sensitivity-results", "children"),
+    Input("sensitivity-result-store", "data"),
+)
+def update_budget_sensitivity(result):
+    return render_budget_sensitivity(result)
 
 
 if __name__ == "__main__":

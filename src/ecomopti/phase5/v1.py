@@ -57,6 +57,15 @@ class SyntheticBenefitRequest(CostSchedule):
     max_customers: Optional[StrictInt] = Field(default=None, ge=0, le=100_000)
 
 
+class BudgetSensitivityRequest(CostSchedule):
+    mode: str = Field(pattern="^(risk_priority|synthetic_benefit)$")
+    budget_min: float = Field(gt=0, le=1_000_000, allow_inf_nan=False)
+    budget_max: float = Field(gt=0, le=1_000_000, allow_inf_nan=False)
+    budget_points: StrictInt = Field(default=7, ge=3, le=11)
+    margin_rate: Optional[float] = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    max_customers: Optional[StrictInt] = Field(default=None, ge=0, le=100_000)
+
+
 def _load_classifier(split: str):
     if split != "val":
         raise HTTPException(status_code=422, detail="Only the predeclared validation cohort is enabled.")
@@ -315,6 +324,137 @@ def _synthetic_benefit_result(data: dict):
     }
 
 
+def _budget_sensitivity_result(data: dict):
+    """Evaluate a fixed scenario over a bounded budget grid; return aggregates only."""
+    budget_min = float(data["budget_min"])
+    budget_max = float(data["budget_max"])
+    if budget_max <= budget_min:
+        raise HTTPException(status_code=422, detail="budget_max must be greater than budget_min.")
+    budgets = np.linspace(budget_min, budget_max, int(data["budget_points"]))
+
+    if data["mode"] == "risk_priority":
+        frame, metadata, path = _load_classifier("val")
+        costs = _resolve_costs(frame["customerID"].tolist(), CostSchedule(
+            default_intervention_cost=data["default_intervention_cost"],
+            cost_overrides=data.get("cost_overrides", {}),
+        ))
+        scores = frame["snapshot_churn_probability"].to_numpy(dtype=float)
+        try:
+            import pulp
+        except ImportError as exc:
+            raise RuntimeError("PuLP is required for exact risk-priority budget sensitivity.") from exc
+
+        points = []
+        for budget in budgets:
+            problem = pulp.LpProblem("EcomOpti_Risk_Sensitivity", pulp.LpMaximize)
+            variables = [pulp.LpVariable("select_{}".format(i), cat="Binary")
+                         for i in range(len(frame))]
+            problem += pulp.lpSum(float(scores[i]) * variables[i] for i in range(len(frame)))
+            problem += pulp.lpSum(float(costs[i]) * variables[i] for i in range(len(frame))) <= float(budget)
+            if data.get("max_customers") is not None:
+                problem += pulp.lpSum(variables) <= int(data["max_customers"])
+            status_code = problem.solve(pulp.PULP_CBC_CMD(msg=False, timeLimit=60, gapRel=0.0))
+            status = pulp.LpStatus.get(status_code, "Unknown")
+            solution_code = getattr(problem, "sol_status", None)
+            proven = status == "Optimal" and solution_code == getattr(pulp, "LpSolutionOptimal", object())
+            if not proven:
+                raise RuntimeError("Risk-priority sensitivity did not prove optimality at budget {}.".format(budget))
+            selected = [i for i, variable in enumerate(variables)
+                        if pulp.value(variable) is not None and pulp.value(variable) > 0.5]
+            used = float(costs[selected].sum()) if selected else 0.0
+            mass = float(scores[selected].sum()) if selected else 0.0
+            total_mass = float(scores.sum())
+            points.append({
+                "budget": float(budget),
+                "budget_used": used,
+                "budget_remaining": max(0.0, float(budget) - used),
+                "selected_count": int(len(selected)),
+                "selected_snapshot_score_mass": mass,
+                "snapshot_score_mass_coverage": mass / total_mass if total_mass else 0.0,
+                "optimality_proven": True,
+            })
+        return {
+            "schema_version": "ecomopti.phase5.budget_sensitivity.v1",
+            "mode": "risk_priority",
+            "evidence_class": "estimated_from_observed_snapshot",
+            "metric": "selected_snapshot_score_mass",
+            "points": points,
+            "candidate_count": int(len(frame)),
+            "model": metadata.get("selected_model"),
+            "prediction_artifact_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "fixed_assumptions": {
+                "default_intervention_cost": float(data["default_intervention_cost"]),
+                "cost_override_count": int(len(data.get("cost_overrides", {}))),
+                "max_customers": data.get("max_customers"),
+            },
+            "decision_grade": False,
+            "phase3_policy_status": "NO_GO",
+            "limitations": [
+                "The curve maximizes snapshot churn-classification score mass, not saved churn or treatment benefit.",
+                "Only the budget varies; candidate cohort, costs, and capacity are held fixed.",
+                "The source scores classify the current Telco snapshot and are not prospective churn forecasts.",
+            ],
+        }
+
+    if data["mode"] == "synthetic_benefit":
+        margin_rate = data.get("margin_rate")
+        if margin_rate is None:
+            raise HTTPException(status_code=422, detail="Synthetic-benefit sensitivity requires an explicit margin_rate.")
+        artifact_value = os.getenv("ECOMOPTI_PHASE4_ARTIFACT_VAL", str(PHASE4_DEFAULT))
+        artifact = Path(artifact_value)
+        if not artifact.is_absolute():
+            artifact = PROJECT_ROOT / artifact
+        try:
+            resolved = artifact.resolve(strict=True)
+            resolved.relative_to(PROJECT_ROOT.resolve(strict=True))
+        except (OSError, ValueError) as exc:
+            raise RuntimeError("A valid Phase 4 known-synthetic-truth artifact inside the repository is required.") from exc
+        population = engine.load_economic_population(str(resolved), "val", float(margin_rate))
+        ids = population[CUSTOMER_ID].astype(str).tolist()
+        costs = _resolve_costs(ids, CostSchedule(
+            default_intervention_cost=data["default_intervention_cost"],
+            cost_overrides=data.get("cost_overrides", {}),
+        ))
+        population[TREATMENT_COST] = costs
+        population = compute_synthetic_economics(population, margin_rate=float(margin_rate))
+        points = []
+        for budget in budgets:
+            _, metrics = engine.ilp_optimize(population, float(budget), data.get("max_customers"))
+            points.append({
+                "budget": float(budget),
+                "budget_used": float(metrics["total_cost"]),
+                "budget_remaining": max(0.0, float(budget) - float(metrics["total_cost"])),
+                "selected_count": int(metrics["selected_count"]),
+                "expected_net_value": float(metrics["expected_net_value"]),
+                "gross_expected_retained_contribution": float(metrics["gross_expected_retained_contribution"]),
+                "optimality_proven": bool(metrics["optimality_proven"]),
+            })
+        return {
+            "schema_version": "ecomopti.phase5.budget_sensitivity.v1",
+            "mode": "synthetic_benefit",
+            "evidence_class": "synthetic_truth_and_user_assumptions",
+            "metric": "expected_net_value",
+            "points": points,
+            "candidate_count": int(len(population)),
+            "artifact_digest": population.attrs.get("prediction_artifact_sha256"),
+            "margin_rate_assumption": float(margin_rate),
+            "value_unit": "synthetic_value_unit",
+            "fixed_assumptions": {
+                "default_intervention_cost": float(data["default_intervention_cost"]),
+                "cost_override_count": int(len(data.get("cost_overrides", {}))),
+                "max_customers": data.get("max_customers"),
+            },
+            "decision_grade": False,
+            "phase3_policy_status": "NO_GO",
+            "limitations": [
+                "p0/p1 are known generated truth; margin and intervention costs are user assumptions.",
+                "Only budget varies; cohort, costs, margin rate, and capacity are held fixed.",
+                "Synthetic value units are not observed currency, profit, or real campaign ROI.",
+            ],
+        }
+    raise HTTPException(status_code=422, detail="Unsupported budget-sensitivity mode.")
+
+
 @router.get("/health/live")
 def v1_liveness():
     return {"status": "alive", "schema_version": "ecomopti.phase5.health.v1"}
@@ -467,6 +607,19 @@ def start_risk_priority(request: RiskPriorityRequest, background_tasks: Backgrou
 def start_synthetic_benefit(request: SyntheticBenefitRequest, background_tasks: BackgroundTasks):
     job_id = _new_job("synthetic_benefit", request.model_dump())
     background_tasks.add_task(_finish_job, job_id, _synthetic_benefit_result, request.model_dump())
+    return {"job_id": job_id, "status": "queued", "status_url": "/v1/jobs/{}".format(job_id),
+            "decision_grade": False, "phase3_policy_status": "NO_GO"}
+
+
+@router.post("/simulations/budget-sensitivity", status_code=202)
+def start_budget_sensitivity(request: BudgetSensitivityRequest, background_tasks: BackgroundTasks):
+    request_data = request.model_dump()
+    if request_data["budget_max"] <= request_data["budget_min"]:
+        raise HTTPException(status_code=422, detail="budget_max must be greater than budget_min.")
+    if request_data["mode"] == "synthetic_benefit" and request_data.get("margin_rate") is None:
+        raise HTTPException(status_code=422, detail="Synthetic-benefit sensitivity requires an explicit margin_rate.")
+    job_id = _new_job("budget_sensitivity", request_data)
+    background_tasks.add_task(_finish_job, job_id, _budget_sensitivity_result, request_data)
     return {"job_id": job_id, "status": "queued", "status_url": "/v1/jobs/{}".format(job_id),
             "decision_grade": False, "phase3_policy_status": "NO_GO"}
 

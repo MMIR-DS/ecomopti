@@ -148,3 +148,12 @@ Every completed analytics/simulation response should include:
 - Do not silently change the meaning of the existing Phase 4 report fields.
 - Migrate the dashboard to v1 only after endpoint and integration tests pass.
 - Remove or deprecate legacy endpoints only in a separately reviewed change.
+
+
+### Budget-sensitivity analysis
+
+- `POST /v1/simulations/budget-sensitivity`
+- Request fields: `mode` (`risk_priority` or `synthetic_benefit`), positive `budget_min`, `budget_max` greater than the minimum, `budget_points` from 3 to 11, default cost, sparse cost overrides, and optional capacity. Synthetic-benefit mode also requires an explicit `margin_rate`.
+- Each point is independently solved to proven optimality. Candidate cohort, cost schedule, capacity, and margin assumption remain fixed; only budget varies.
+- Risk-priority output is selected snapshot score mass. Synthetic-benefit output is expected net value in synthetic value units. Neither is a real-world treatment-effect or campaign-ROI estimate.
+- Responses contain aggregate points only, never customer selections. Any unproven point fails the job; no approximate points are silently mixed into the curve.

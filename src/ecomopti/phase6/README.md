@@ -74,3 +74,13 @@ The dashboard validates duplicates, numeric costs, nonnegative values, and membe
 - Synthetic p0/p1 values are known generated truth; user-entered costs and margin are assumptions.
 - Synthetic value units are not observed currency, contribution, profit, or ROI.
 - No real-customer targeting, CRM export, campaign launch, public deployment, or production security claim is supported.
+
+
+## Budget-sensitivity view
+
+The dashboard provides a separate budget-sensitivity action. It evaluates 3–11 budgets over a user-defined positive range while holding the selected mode, candidate cohort, default/per-customer costs, optional capacity, and synthetic margin assumption fixed. The line chart shows:
+
+- Risk-priority: selected snapshot churn-classification score mass (not saved churn or treatment benefit).
+- Synthetic treatment-benefit: expected net value in synthetic value units (not observed profit or campaign ROI).
+
+Every point is an independently optimized allocation; the API fails the job if any point lacks a proven optimum. This is a what-if sensitivity view, not an optimizer policy recommendation.
