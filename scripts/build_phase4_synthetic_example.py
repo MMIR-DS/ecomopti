@@ -46,7 +46,7 @@ def main() -> None:
         "estimand": "six_month_churn_probability",
         "horizon_months": 6,
         "split": SPLIT,
-        "source_commit": os.environ.get("GITHUB_SHA", "local-synthetic-example"),
+        "source_commit": os.environ.get("SOURCE_COMMIT", os.environ.get("GITHUB_SHA", "local-synthetic-example")),
         "truth_status": "known_synthetic_truth",
     })
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
