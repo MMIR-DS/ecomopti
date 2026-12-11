@@ -69,6 +69,7 @@ def run_pipeline(raw_filename: str = "telco.csv"):
             "source": "public Telco churn snapshot",
             "event_indicator": "Churn == Yes",
             "duration_months": "reported tenure",
+            "missing_tenure_handling": "missing values are set to zero; this is a data-quality imputation, not an observed zero-duration record",
             "assumed_time_origin": "customer account start; not independently verifiable from this file",
             "censoring_interpretation": "Churn == No is treated as right-censored at reported tenure",
             "event_dates_available": False,
