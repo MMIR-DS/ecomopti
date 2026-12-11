@@ -1,3 +1,5 @@
+> **SUPERSEDED HISTORICAL EVIDENCE — NOT A CLEAN HOLDOUT.** This report is retained for provenance only. Its pilot evaluations used the Phase 1 test split, which has since been identified as repeatedly evaluated across exploratory iterations. Treat all reported values as historical descriptive diagnostics, not confirmatory test metrics or a basis for model selection. See [the canonical pilot report](phase3_pilot_report.md) and [test-split provenance](phase3_evidence_provenance.md).
+
 # Phase 3 exploratory pilot — results and interpretation
 
 **Run date:** 2026-12-11  
