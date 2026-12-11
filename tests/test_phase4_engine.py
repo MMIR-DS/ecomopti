@@ -288,6 +288,7 @@ def test_budget_sweep_requires_explicit_budget_values():
 def test_greedy_handles_zero_cost_positive_value_without_division_warning():
     data = _population()
     data.loc[0, TREATMENT_COST] = 0.0
+    data.loc[0, GROSS_RETAINED_CONTRIBUTION] = data.loc[0, EXPECTED_NET_VALUE]
     selected, metrics = greedy_optimize(data, budget=0.0)
     assert selected["customerID"].tolist() == ["A"]
     assert metrics["total_cost"] == 0.0
