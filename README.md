@@ -8,8 +8,8 @@ EcomOpti is a research and engineering prototype built around the public Telco c
 |---|---|---|
 | 1 | Data preparation, leakage controls, and splits | Implemented; covered by unit and integration tests |
 | 2 | Snapshot churn classification, exploratory Cox/RSF survival, synthetic prediction/survival validation | Implemented, numerically reviewed, and CI-verified on the feature branch |
-| 3 | Causal/uplift research | **NO-GO for decision-grade targeting; exploratory research infrastructure retained** |
-| 4 | Six-month synthetic economic optimization | Engineering simulation passes CI; **not decision-grade** |
+| 3 | Causal/uplift research and Version A engineering bridge | **NO-GO for decision-grade targeting; synthetic Phase 3 → Phase 4 integration verified separately** |
+| 4 | Six-month synthetic economic optimization | Known-truth benchmark plus estimated-input ILP experiment pass CI; **not decision-grade** |
 | 5 | Unified API | v1 analytics, risk-priority, synthetic-benefit, and budget-sensitivity job endpoints implemented and CI-verified |
 | 6 | Interactive dashboard | Two-mode dashboard with editable costs, budget-sensitivity curves, job polling, and evidence labels implemented and CI-verified |
 
@@ -21,9 +21,9 @@ Phase 3's NO-GO is scoped to the tested estimator/policy procedures and availabl
 - Phase 2 retains Cox PH and RSF as exploratory survival analyses. Its S(6) × MonthlyCharges × 6 target remains a terminal-survival-weighted charge proxy, not expected recurring contribution, observed customer lifetime value, realized revenue, or a validated CLV estimate. Artifacts use `proxy_target` and `predicted_clv_proxy`; no `actual_clv` alias is emitted.
 - Phase 2 also generates separate synthetic classification, Weibull PH, and time-varying non-PH datasets with known probabilities/survival truth and deterministic split manifests. These validate method behavior under declared DGPs only; they do not establish transfer to Telco or provide treatment effects.
 - Phase 1 derives E from current Churn status and T from reported tenure in the public snapshot. Event dates, account-start dates, extraction date, and cohort sampling design are not supplied; survival results are exploratory and may be affected by prevalent-cohort/length bias.
-- Phase 4 requires an explicit, customer-ID-keyed artifact containing six-month synthetic churn probabilities with and without intervention, plus synthetic treatment costs and metadata.
+- The original Phase 4 CLI requires an explicit, customer-ID-keyed known-synthetic-truth artifact containing six-month churn probabilities with and without intervention, plus synthetic treatment costs and metadata. A separate Version A experiment connects Phase 3 estimated treatment effects to Phase 4 using known synthetic baseline risk; it does not change the CLI contract.
 - The synthetic margin rate is an assumption, not a measured company margin.
-- Phase 4 compares a risk-only baseline, greedy approximation, random feasible allocations, and an exact ILP oracle upper-bound using known synthetic truth.
+- The known-truth Phase 4 path compares a risk-only baseline, greedy approximation, random feasible allocations, and an exact ILP synthetic-truth oracle. Version A's estimated-input ILP is an exact optimum conditional on estimated values, not an oracle.
 - The oracle is not a deployable policy. The tested Phase 4 output is always marked `decision_grade: false` and `phase3_policy_status: NO_GO`.
 - Synthetic value units are not currency, revenue, profit, CLV, or ROI.
 - No deployable customer-targeting list, CRM export, or campaign launch is supported. The Phase 4 CLI does write local diagnostic selection CSVs keyed by the public dataset's `customerID`; these are synthetic evaluation artifacts, not valid targeting instructions. The API and dashboard expose aggregate metrics only.
@@ -63,16 +63,20 @@ Phase 1 — preparation and splits                    Known prediction/survival 
 Phase 2 — snapshot churn classification + exploratory survival
     |
     +----> Phase 3 causal/uplift research (NO-GO for decision-grade targeting)
-    |                  |
-    |                  v
-    |        Explicit known-synthetic-treatment-truth p0/p1
-    |                  |
-    |                  v
-    |        Phase 4 — synthetic economic optimization
-    |                  |
-    +------------------+
+    |                         |
+    |                         v
+    |                Version A adapter:
+    |                known synthetic p0 + estimated tau
+    |                         |
+    |                         v
+    |                Phase 4 estimated-input ILP
+    |                (exact conditional optimum; not oracle)
+    |
+    +----> Phase 4 known-synthetic-truth benchmark
+                       |
                        v
               Phase 5 — unified v1 API
+              (separate risk and known-truth simulations)
                        |
                        v
               Phase 6 — two-mode interactive dashboard with budget sensitivity
@@ -112,6 +116,24 @@ Phase 3's exploratory runner is retained for reproducibility and software explor
 ```bash
 PYTHONPATH=src python scripts/run_phase3_exploratory_pilot.py
 ```
+
+The applied Phase 3 portfolio workflow is also available for synthetic comparison. It remains exploratory and is not a validated targeting policy:
+
+```bash
+PYTHONPATH=src python scripts/run_phase3_portfolio.py
+```
+
+**Version A Phase 3 → Phase 4 engineering experiment:** after Phase 1 splits exist, run the separate end-to-end workflow:
+
+```bash
+PYTHONPATH=src python scripts/run_phase3_phase4_integration.py \
+  --scenario smooth_heterogeneous \
+  --learner t \
+  --budget 2500 \
+  --margin-rate 0.25
+```
+
+This combines known synthetic baseline churn probability with a Phase 3 estimated treatment effect. The estimated-input ILP is exact only conditional on those estimates. A separate post-hoc synthetic-truth evaluation measures regret and false actions; truth is not supplied to the Phase 4 optimizer. All values remain synthetic and the result remains `decision_grade: false`. This runner is not exposed through Phase 5 or Phase 6.
 
 Phase 4 requires a separately constructed artifact that follows the exact schema and metadata contract. No legacy Phase 3 uplift array is accepted:
 
