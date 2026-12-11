@@ -7,7 +7,7 @@ EcomOpti is a research and engineering prototype built around the public Telco c
 | Phase | Scope | Current status |
 |---|---|---|
 | 1 | Data preparation, leakage controls, and splits | Implemented; covered by unit and integration tests |
-| 2 | Cox/RSF survival analysis and CLV proxy | Implemented; artifact-dependent tests and metrics available |
+| 2 | Cox/RSF survival analysis and CLV proxy | Implemented; [reproduced metrics and plots](docs/phase2_results.md) committed with CI provenance |
 | 3 | Causal/uplift research | **NO-GO for decision-grade targeting; exploratory research infrastructure retained** |
 | 4 | Six-month synthetic economic optimization | Engineering simulation passes CI; **not decision-grade** |
 | 5 | API | Local-only, single-process interface for Phase 4 synthetic simulations |
