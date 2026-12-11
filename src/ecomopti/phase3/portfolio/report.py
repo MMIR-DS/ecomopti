@@ -18,7 +18,8 @@ def write_portfolio_report(report: dict, output_dir: str | Path) -> dict:
                 rows.append({"scenario": scenario, "learner": learner, "policy": policy, **metrics})
     if rows:
         with csv_path.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+            fieldnames = list(dict.fromkeys(key for row in rows for key in row))
+            writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
             writer.writeheader()
             writer.writerows(rows)
     lines = [
