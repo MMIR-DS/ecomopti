@@ -319,8 +319,8 @@ def run_phase4(
     random_repetitions: int = 200,
     random_seed: int = 42,
     ilp_time_limit: int = 60,
-    report_dir: str | Path | None = None,
-    selection_dir: str | Path | None = None,
+    report_dir=None,
+    selection_dir=None,
 ) -> Dict:
     """Execute the synthetic workflow with isolated, caller-selected output paths."""
     population = load_economic_population(prediction_artifact, split, margin_rate)
