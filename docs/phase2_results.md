@@ -1,8 +1,8 @@
 # Phase 2 — Reproduced survival and proxy-reconstruction results
 
-- Source commit: `935fe2c9eba8d119b4ddf749a4503669eab2bf71`
-- Workflow SHA: `935fe2c9eba8d119b4ddf749a4503669eab2bf71`
-- CI run: `48770368313`
+- Source commit: `d3ca8d0aa25c7895d2f555d3ff9ef644aa988302`
+- Workflow SHA: `d3ca8d0aa25c7895d2f555d3ff9ef644aa988302`
+- CI run: `48771068704`
 - Raw Telco snapshot SHA-256: `16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91`
 - Phase 1 rows: train 4930, validation 1056, test 1057
 - CLV proxy estimator: `lightgbm.sklearn.LGBMRegressor`
