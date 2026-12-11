@@ -36,7 +36,7 @@ def sample_raw_data():
             "gender": ["Male", "Female", "Male", "Female"],
             "SeniorCitizen": [0, 1, 0, 1],
             "Partner": ["Yes", "No", "Yes", "No"],
-            "Dependents": ["No", "Yes", "No", np.nan],
+            "Dependents": ["No", "Yes", "No", "Yes"],
             "tenure": [1, 12, 24, 36],
             "PhoneService": ["Yes", "Yes", "No", "Yes"],
             "MultipleLines": ["No", "Yes", np.nan, "No"],
