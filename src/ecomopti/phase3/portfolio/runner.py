@@ -64,12 +64,16 @@ def _policy_set(frame, predicted_tau, risk_score, budget, capacity, seed, random
     policies = {
         "no_action": evaluate_policy(no_action, costs, budget, true_net, true_delta),
         "random_budget_and_capacity": {
-            key: float(np.mean([item[key] for item in random_metrics]))
-            for key in ("selected_count", "spend", "budget_utilization", "true_expected_incremental_net_value", "harmful_action_share")
+            **{
+                key: float(np.mean([item[key] for item in random_metrics]))
+                for key in ("selected_count", "spend", "budget_utilization", "true_expected_incremental_net_value", "harmful_action_share")
+            },
+            "budget_feasible": all(item["budget_feasible"] for item in random_metrics),
+            "estimated_selected_net_value": None,
         },
         "historical_snapshot_churn_risk": evaluate_policy(risk, costs, budget, true_net, true_delta),
         "estimated_uplift_value_greedy": evaluate_policy(uplift, costs, budget, true_net, true_delta, estimated_net),
-        "synthetic_oracle_upper_bound": evaluate_policy(oracle, costs, budget, true_net, true_delta, true_net),
+        "synthetic_oracle_upper_bound": evaluate_policy(oracle, costs, budget, true_net, true_delta),
     }
     oracle_value = policies["synthetic_oracle_upper_bound"]["true_expected_incremental_net_value"]
     for metrics in policies.values():
@@ -168,5 +172,10 @@ def run_portfolio_workflow(
             "Phase 4 remains isolated and receives no estimated Phase 3 effects.",
         ],
     }
-    report["artifacts"] = write_portfolio_report(report, root)
+    report["artifacts"] = {
+        "json": str(root / "portfolio_report.json"),
+        "csv": str(root / "policy_comparison.csv"),
+        "markdown": str(root / "README.md"),
+    }
+    write_portfolio_report(report, root)
     return report

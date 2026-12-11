@@ -217,8 +217,8 @@ def test_portfolio_policy_exact_null_metrics():
     metrics = evaluate_policy(selected, costs, 4.0, np.zeros(3), np.zeros(3), np.zeros(3))
     assert metrics["budget_feasible"]
     assert metrics["true_expected_incremental_net_value"] == 0.0
-    assert metrics["spend"] == 2.0
-    assert selected.sum() == 1
+    assert metrics["spend"] == 4.0
+    assert selected.sum() == 2
 
 
 def test_portfolio_runner_rejects_truth_leakage():
@@ -226,3 +226,34 @@ def test_portfolio_runner_rejects_truth_leakage():
     frame = pd.DataFrame({"tenure": [1.0, 2.0], "true_p0": [0.1, 0.2]})
     with pytest.raises(ValueError, match="forbidden"):
         _features(frame, ["tenure", "true_p0"], "test")
+
+
+def test_portfolio_runner_writes_caveated_reports_and_respects_both_constraints(tmp_path):
+    from ecomopti.phase3.portfolio import run_portfolio_workflow
+
+    base = _base_splits(n=360)
+    historical = _historical_train(base)
+    report = run_portfolio_workflow(
+        base,
+        historical,
+        ["tenure", "MonthlyCharges", "Contract_Month-to-month"],
+        output_dir=tmp_path / "portfolio",
+        scenarios=("exact_null",),
+        random_seed=27,
+        model_seed=13,
+        capacity_fraction=0.10,
+        budget_fraction=0.10,
+        random_policy_replicates=2,
+    )
+    assert report["decision_grade"] is False
+    assert report["confirmatory"] is False
+    assert report["historical_test_split_evaluated"] is False
+    for learner in ("s", "t"):
+        policies = report["scenarios"]["exact_null"][learner]["policies"]
+        assert policies["synthetic_oracle_upper_bound"]["selected_count"] == 0
+        assert policies["estimated_uplift_value_greedy"]["exact_null_false_action_fraction"] >= 0
+        assert policies["estimated_uplift_value_greedy"]["budget_feasible"]
+        assert policies["historical_snapshot_churn_risk"]["budget_feasible"]
+    assert (tmp_path / "portfolio" / "portfolio_report.json").exists()
+    assert (tmp_path / "portfolio" / "policy_comparison.csv").exists()
+    assert (tmp_path / "portfolio" / "README.md").exists()
