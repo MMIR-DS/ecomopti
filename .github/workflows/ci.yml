@@ -71,7 +71,7 @@ jobs:
       - name: Compile source and tests
         env:
           PYTHONPATH: src
-        run: python -m compileall -q src tests
+        run: python -m compileall -q src tests run_dashboard.py
       - name: Run artifact-independent unit tests
         env:
           PYTHONPATH: src
@@ -112,6 +112,8 @@ jobs:
           from pathlib import Path
           manifest = json.loads(Path("artifacts/phase1/manifest.json").read_text())
           assert manifest["artifact_layout_version"] == 2
+          assert manifest["raw_data_sha256"] == "16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91"
+          assert manifest["train_rows"] + manifest["val_rows"] + manifest["test_rows"] == 7043
           expected = {
               "preprocessor.pkl",
               "categorical_pipeline.pkl",
