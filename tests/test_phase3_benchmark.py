@@ -82,7 +82,7 @@ def test_benchmark_compares_fixed_suite_and_uses_historical_e_only_for_risk(tmp_
     saved = json.loads(output_path.read_text())
     assert saved["benchmark_status"] == "exploratory_validation_only_test_split_contaminated"
     assert saved["evaluation_split"] == "validation"
-    assert saved["test_split_used"] is False
+    assert saved["test_split_evaluated"] is False
 
     for learner in report["learners"].values():
         assert "cate_rmse_pehe" in learner["validation"]["effect_metrics"]
