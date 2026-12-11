@@ -38,10 +38,10 @@ def _base_splits(n=360):
     return result
 
 
-def test_exact_null_has_zero_effect_and_preserves_p0():
+def test_exact_null_has_zero_effect_and_preserves_p0(tmp_path):
     base = _base_splits()
     generated = generate_scenario_splits(
-        base, "unused", scenario="exact_null", random_seed=17
+        base, tmp_path / "exact-null", scenario="exact_null", random_seed=17
     )
     for name, frame in generated["splits"].items():
         assert np.all(frame["true_delta_p"].to_numpy() == 0.0)
