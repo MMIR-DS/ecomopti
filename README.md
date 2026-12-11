@@ -151,7 +151,7 @@ The last fully green main-branch baseline checked during this review is [CI run 
 
 The documentation/portfolio update is tracked in [PR #29](https://github.com/MMIR-DS/ecomopti/pull/29). Its final [CI run #48750451569](https://github.com/MMIR-DS/ecomopti/actions/runs/48750451569) passed all five jobs on PR head `cb1a8540abbcebadcd57422180e5fa17921d6d72`. CI success demonstrates software-contract behavior on declared synthetic fixtures; it does not establish causal validity, real campaign impact, production readiness, or external security validation.
 
-The current Phase 3 pilot evidence and immutable run/commit/digest references are recorded in [the evidence provenance record](docs/phase3_evidence_provenance.md). That record supersedes earlier summaries whose run metadata does not match the latest pilot.
+The current Phase 3 findings are summarized in the [canonical exploratory pilot report](docs/phase3_pilot_report.md), with immutable run/commit/digest references in the [evidence provenance record](docs/phase3_evidence_provenance.md). Both supersede earlier summaries whose run metadata does not match the latest pilot.
 
 ## Not supported
 
