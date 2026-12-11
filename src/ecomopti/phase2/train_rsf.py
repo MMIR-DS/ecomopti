@@ -6,7 +6,7 @@ from sksurv.ensemble import RandomSurvivalForest
 from sksurv.util import Surv
 from sklearn.inspection import permutation_importance
 from .config import MODELS_DIR, RANDOM_STATE, RSF_N_ESTIMATORS, COMPUTE_PERMUTATION_IMPORTANCE
-from .data_loader import load_train_processed
+from .data_loader import load_train_processed, load_processed
 from .feature_contract import survival_feature_frame, save_feature_contract
 
 logger = logging.getLogger("phase2.train_rsf")
@@ -29,13 +29,20 @@ def main():
     joblib.dump(model, MODELS_DIR / "rsf_model.pkl", compress=3)
     save_feature_contract(MODELS_DIR, "rsf", X.columns)
     if COMPUTE_PERMUTATION_IMPORTANCE:
+        # Held-out validation rows avoid optimistic in-sample importance estimates.
+        validation = load_processed("val")
+        X_validation = survival_feature_frame(validation, X.columns)
+        y_validation = Surv.from_dataframe(event="E", time="T", data=validation)
         result = permutation_importance(
-            model, X, y, n_repeats=5, random_state=RANDOM_STATE, n_jobs=-1
+            model, X_validation, y_validation, n_repeats=5,
+            random_state=RANDOM_STATE, n_jobs=-1,
         )
         importance = pd.DataFrame({
             "feature": X.columns,
             "importance_mean": result.importances_mean,
             "importance_std": result.importances_std,
+            "evaluation_split": "val",
+            "scoring_metric": "estimator_default_score",
         }).sort_values("importance_mean", ascending=False)
         importance.to_csv(MODELS_DIR / "rsf_feature_importance.csv", index=False)
     logger.info("RSF training complete; ordered feature contract saved.")

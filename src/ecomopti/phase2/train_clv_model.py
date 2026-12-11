@@ -1,5 +1,5 @@
 """
-CLV Model Training: Predicts CLV Score (derived from Cox survival × charges).
+CLV proxy model training: predicts a model-derived terminal-survival-weighted charge proxy.
 IMPORTANT: MonthlyCharges and tenure are EXCLUDED from features to prevent leakage.
 """
 
@@ -31,9 +31,9 @@ except ImportError:
 logger = logging.getLogger("phase2.train_clv")
 
 def main():
-    """Train CLV model with leakage-free features and save predictions."""
+    """Train the leakage-controlled proxy model; this target is not observed CLV."""
     logger.info("=" * 60)
-    logger.info("TRAINING CLV MODEL")
+    logger.info("TRAINING CLV PROXY MODEL")
     logger.info("=" * 60)
     
     # Load fitted Phase 1 preprocessor (only used for reference)
@@ -47,16 +47,16 @@ def main():
     # Compute survival probabilities (cached)
     train["survival_prob"] = get_cached_survival("train", HORIZON_MONTHS)
 
-    # Compute CLV targets
-    train["base_clv"] = train["survival_prob"] * train["MonthlyCharges"] * HORIZON_MONTHS
+    # Compute model-derived proxy targets, not observed customer lifetime value.
+    train["base_clv_proxy"] = train["survival_prob"] * train["MonthlyCharges"] * HORIZON_MONTHS
     
     # === DROP LEAKAGE COLUMNS DIRECTLY (Surgical Strike) ===
     # These columns are used for target computation but must NOT be features
-    drop_leakage_cols = ["E", "T", "customerID", "survival_prob", "MonthlyCharges","tenure",'base_clv']
+    drop_leakage_cols = ["E", "T", "customerID", "survival_prob", "MonthlyCharges", "tenure", "base_clv_proxy"]
     
     # Drop from training data
     X_train_raw = train.drop(columns=drop_leakage_cols)
-    y_train = train["base_clv"].values
+    y_train = train["base_clv_proxy"].values
     
     # Get remaining feature names
     selected_features = X_train_raw.columns.tolist()
@@ -105,22 +105,20 @@ def main():
     for split in ["train", "val", "test"]:
         df = load_processed(split)
         df["survival_prob"] = get_cached_survival(split, HORIZON_MONTHS)
-        df["base_clv"] = df["survival_prob"] * df["MonthlyCharges"] * HORIZON_MONTHS
+        df["base_clv_proxy"] = df["survival_prob"] * df["MonthlyCharges"] * HORIZON_MONTHS
         
         # Drop leakage columns
-        X_raw = df.drop(columns=drop_leakage_cols + ["base_clv"])
+        X_raw = df.drop(columns=drop_leakage_cols)
         X = feature_selector.transform(X_raw)
         X_df = pd.DataFrame(X, columns=selected_features, index=df.index)
         
         pred = model.predict(X_df)
         
-        proxy_target = df["base_clv"].to_numpy(dtype=float)
+        proxy_target = df["base_clv_proxy"].to_numpy(dtype=float)
         pd.DataFrame({
             "customerID": df["customerID"],
             "proxy_target": proxy_target,
-            # Legacy aliases retained for downstream Phase 4 compatibility.
-            "actual_clv": proxy_target,
-            "predicted_clv": pred
+            "predicted_clv_proxy": pred
         }).to_csv(ARTIFACTS_DIR / f"clv_{split}_predictions.csv", index=False)
         logger.info(f"Saved CLV predictions for {split}: {len(pred)} rows")
     

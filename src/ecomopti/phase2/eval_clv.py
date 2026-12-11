@@ -14,9 +14,10 @@ def main():
     for split in ("train", "val", "test"):
         path = ARTIFACTS_DIR / f"clv_{split}_predictions.csv"
         frame = pd.read_csv(path)
-        target_column = "proxy_target" if "proxy_target" in frame.columns else "actual_clv"
-        target = frame[target_column].to_numpy(dtype=float)
-        prediction = frame["predicted_clv"].to_numpy(dtype=float)
+        if "proxy_target" not in frame or "predicted_clv_proxy" not in frame:
+            raise ValueError(f"{split} predictions must use explicit proxy column names.")
+        target = frame["proxy_target"].to_numpy(dtype=float)
+        prediction = frame["predicted_clv_proxy"].to_numpy(dtype=float)
         if len(target) == 0 or len(target) != len(prediction):
             raise ValueError(f"Invalid proxy predictions for {split}.")
         if not (np.isfinite(target).all() and np.isfinite(prediction).all()):
@@ -35,10 +36,6 @@ def main():
             "mape": mape,
             "mean_proxy_target": float(target.mean()),
             "mean_predicted_proxy": float(prediction.mean()),
-            # Compatibility aliases; do not interpret as actual CLV accuracy.
-            "legacy_mae": mae,
-            "legacy_r2": r2,
-            "legacy_mape": mape,
         }
         logger.info("%s proxy: MAE=%.3f | R2=%.4f | MAPE=%.2f%%",
                     split.upper(), mae, r2, 100 * mape)

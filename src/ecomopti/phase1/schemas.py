@@ -7,8 +7,8 @@ Using lazy=True reports ALL schema violations at once (better for debugging
 than failing on first error).
 """
 import pandas as pd
-import pandera.pandas as pa
-from pandera.pandas import Column, DataFrameSchema, Check
+import pandera as pa
+from pandera import Column, DataFrameSchema, Check
 
 def validate_cleaned(df: pd.DataFrame) -> pd.DataFrame:
     """
