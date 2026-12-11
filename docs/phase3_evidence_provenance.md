@@ -33,3 +33,12 @@ CI verifies the declared software contracts and synthetic fixtures. It does not 
 An earlier detailed report referenced workflow run 48734336682, head 2eb38f8…, and artifact digest b630259…. Those identifiers do not match the latest pilot evidence and must not be cited as the current pilot. The canonical current references are the run, digest, PR head, and merge commit recorded above.
 
 This file is the durable provenance index. If a retained workflow artifact or exported report is regenerated, record its exact workflow run, source commit, artifact digest, and generation date here before treating it as current evidence.
+
+
+## Test-split contamination record
+
+- The original Phase 1 test split was evaluated in multiple exploratory Phase 3 pilot iterations, including the latest pilot run #9 (workflow run [48735823240](https://github.com/MMIR-DS/ecomopti/actions/runs/48735823240)).
+- The independent audit observed at least nine recorded workflow runs and found that the benchmark runner evaluated both validation and test in each run. A complete per-run branch/SHA/usage table has not been reconstructed from the available historical records; no claim of exhaustive provenance is made here.
+- **Decision:** the original test split is contaminated for Phase 3 research. It must not be used for tuning, model selection, confirmatory inference, or a GO decision.
+- New benchmark code evaluates validation only and emits `evaluation_split=validation` and `test_split_used=false`. This prevents further test reuse but does not restore the historical holdout.
+- Any future confirmatory study requires a newly designed evaluation protocol and an independent population or genuinely new treatment/outcome data. Repartitioning the same snapshot alone does not establish external-population validity.
