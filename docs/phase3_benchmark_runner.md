@@ -78,3 +78,8 @@ suite = run_meta_learner_benchmark_suite(
 ~~~
 
 The example seed values above are illustrative only; they are not an approved confirmatory seed plan. The suite writes one scenario manifest and benchmark report per replicate plus `suite_summary.json`, which reports means and standard deviations across the supplied seed combinations. These are conditional Monte Carlo summaries on the same fixed Phase 1 rows, not population confidence intervals.
+
+
+## Evaluation split policy after the December 2026 audit
+
+The Phase 1 test split was evaluated repeatedly in exploratory pilot iterations and is contaminated. The benchmark runner now evaluates validation only. It records `evaluation_split=validation` and `test_split_used=false`. Historical test-split results are preserved only as descriptive records; they must not be used for tuning, model selection, confirmatory inference, or a GO decision. This code change prevents further reuse but does not restore holdout independence.
