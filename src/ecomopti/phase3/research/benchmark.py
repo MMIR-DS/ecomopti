@@ -141,21 +141,45 @@ def _risk_only_model(seed: int) -> HistGradientBoostingClassifier:
 
 def _effect_metrics(frame: pd.DataFrame, predicted_tau: np.ndarray) -> dict:
     truth = frame["true_effect_y1_minus_y0"].to_numpy(dtype=float)
-    error = predicted_tau - truth
+    prediction = np.asarray(predicted_tau, dtype=float)
+    error = prediction - truth
     rank_correlation = None
-    if np.ptp(truth) > 1e-12 and np.ptp(predicted_tau) > 1e-12:
-        value = float(spearmanr(truth, predicted_tau)[0])
+    if np.ptp(truth) > 1e-12 and np.ptp(prediction) > 1e-12:
+        value = float(spearmanr(truth, prediction)[0])
         if np.isfinite(value):
             rank_correlation = value
-    return {
+
+    value_at_risk = frame["synthetic_value_at_risk"].to_numpy(dtype=float)
+    treatment_cost = frame["synthetic_treatment_cost"].to_numpy(dtype=float)
+    predicted_net_value = (-prediction) * value_at_risk - treatment_cost
+
+    result = {
         "cate_rmse_pehe": float(np.sqrt(np.mean(error ** 2))),
+        "cate_mae": float(np.mean(np.abs(error))),
         "cate_bias": float(np.mean(error)),
         "true_effect_mean": float(np.mean(truth)),
-        "predicted_effect_mean": float(np.mean(predicted_tau)),
+        "predicted_effect_mean": float(np.mean(prediction)),
+        "true_effect_std": float(np.std(truth)),
+        "predicted_effect_std": float(np.std(prediction)),
+        "predicted_benefit_fraction_tau_negative": float((prediction < 0.0).mean()),
+        "predicted_harm_fraction_tau_positive": float((prediction > 0.0).mean()),
+        "true_benefit_fraction_tau_negative": float((truth < 0.0).mean()),
+        "true_harm_fraction_tau_positive": float((truth > 0.0).mean()),
         "spearman_true_vs_predicted_effect": rank_correlation,
         "non_negligible_effect_fraction_abs_1pp": float((np.abs(truth) >= 0.01).mean()),
+        "predicted_net_value_positive_fraction": float((predicted_net_value > 0.0).mean()),
+        "predicted_net_value_mean": float(np.mean(predicted_net_value)),
+        "predicted_net_value_std": float(np.std(predicted_net_value)),
     }
-
+    for quantile in (1, 5, 25, 50, 75, 95, 99):
+        q = quantile / 100.0
+        result[f"predicted_effect_p{quantile:02d}"] = float(np.quantile(prediction, q))
+        result[f"predicted_net_value_p{quantile:02d}"] = float(np.quantile(predicted_net_value, q))
+    for quantile in (5, 50, 95):
+        result[f"true_effect_p{quantile:02d}"] = float(
+            np.quantile(truth, quantile / 100.0)
+        )
+    return result
 
 def _top_indices(scores: np.ndarray, count: int, *, positive_only: bool = False) -> np.ndarray:
     order = np.argsort(-np.asarray(scores, dtype=float), kind="mergesort")
