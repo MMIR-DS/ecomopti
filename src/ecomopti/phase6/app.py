@@ -240,7 +240,7 @@ def render_results(result):
                              "Synthetic net value units")
         warning = (
             "SYNTHETIC SCENARIO ONLY — p0/p1 are known generated truth and costs/margin "
-            "are assumptions. The oracle is an upper-bound diagnostic, not a deployable policy."
+            "are assumptions. The oracle is an upper-bound diagnostic, not a deployable policy or evidence of real campaign ROI."
         )
     else:
         return dbc.Alert("The API returned an unknown simulation mode.", color="danger")
@@ -366,7 +366,7 @@ app.layout = dbc.Container([
             html.Li("Risk-priority optimizes score mass only; it does not estimate intervention effectiveness."),
             html.Li("Synthetic-benefit mode uses known generated p0/p1 truth and user-supplied costs/margin assumptions."),
             html.Li("The synthetic oracle is an upper-bound diagnostic, not a deployable strategy."),
-            html.Li("Local-only, single-user demo; no CRM export, campaign launch, or public deployment."),
+            html.Li("No CRM export or campaign launch; local-only, single-user demo with no public deployment."),
         ])),
     ], className="mb-4"),
 ], fluid=True)
@@ -403,6 +403,14 @@ def refresh_analytics(_n):
     except (requests.RequestException, ValueError, KeyError) as exc:
         data = {"error": "Analytics unavailable: {}".format(exc)}
         return data, render_analytics(data)
+
+
+@app.callback(
+    Output("margin-control", "style"),
+    Input("simulation-mode", "value"),
+)
+def toggle_margin_control(mode):
+    return {} if mode == "synthetic_benefit" else {"display": "none"}
 
 
 @app.callback(
