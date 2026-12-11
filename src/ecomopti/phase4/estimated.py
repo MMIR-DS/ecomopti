@@ -152,11 +152,12 @@ def run_estimated_phase4(
     greedy_selected.to_csv(paths["greedy_approximation"], index=False)
     ilp_selected.to_csv(paths["estimated_input_ilp_optimum"], index=False)
 
+    artifact_path = Path(prediction_artifact)
     report = {
         "phase": "4",
         "status": "ESTIMATED_INPUT_ENGINEERING_SIMULATION_COMPLETE",
         "split": split,
-        "input_artifact": str(path.resolve()) if (path := Path(prediction_artifact)) else str(prediction_artifact),
+        "input_artifact": str(artifact_path.resolve()),
         "input_artifact_type": ARTIFACT_TYPE,
         "evidence_status": EVIDENCE_STATUS,
         "source_commit": population.attrs["source_commit"],
