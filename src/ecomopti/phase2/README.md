@@ -1,66 +1,59 @@
-# Phase 2 — Survival analysis and six-month charge proxy
+# Phase 2 — Predictive analytics and exploratory survival analysis
 
-Phase 2 is a predictive/educational analysis of the public Telco customer snapshot. It is not a causal model and does not estimate residual six-month churn probability for customers who are active at a current landmark.
+Phase 2 combines observed-data snapshot churn classification, exploratory survival analysis on the public Telco snapshot, and a separate synthetic validation laboratory.
 
-## Scope and interpretation
-
-- `T`: reported tenure in whole months, used as the exploratory duration field.
-- `E`: current snapshot's churn event indicator.
-- Cox PH and Random Survival Forest outputs are predictive survival estimates under the dataset's observation-window assumptions.
-- The feature contract excludes `E`, `T`, `customerID`, and raw `tenure` from model features. The exact ordered feature columns are saved with each fitted model.
-- The `CLV_6_proxy` target is calculated as Cox six-month survival probability × monthly charges × six months. It is a model-derived illustrative charge proxy, **not observed future revenue, actual CLV, contribution margin, or a customer-specific next-six-month value forecast**.
-- Prediction artifacts use `proxy_target` for the model-derived target and `predicted_clv_proxy` for model predictions. No `actual_clv` or generic `predicted_clv` alias is emitted.
-- No generated proxy, risk score, segment, or economic output should be represented as real campaign impact, treatment effect, ROI, or a CRM-ready recommendation.
-
-## Reproducible pipeline
+## 1. Observed Telco snapshot churn classification
 
 Run Phase 1 first, then:
 
 ```bash
-python -m pip install -r src/ecomopti/phase2/requirements.txt
+python -m ecomopti.phase2.classification
+```
+
+The classifier compares regularized Logistic Regression and HistGradientBoostingClassifier. Models are fitted on train only; candidate selection and F1 threshold selection use validation only; the selected model is evaluated once on the held-out test split. Candidate selection uses validation PR-AUC, with Brier score as a tie-break. The model, validation/test predictions and metrics are saved beneath artifacts/phase2/classification/.
+
+The target is the current snapshot Churn label. Since the source has no prediction timestamp or prospective follow-up, this is **snapshot classification**, not a validated future churn forecast. Scores are not treatment effects, retention uplift or ROI. The model excludes E, T, and customerID from features; raw tenure remains a contemporaneous snapshot feature, so prospective claims are explicitly out of scope.
+
+Metrics include ROC-AUC, PR-AUC, Brier score, log loss, 10-bin expected calibration error, validation-selected threshold, confusion matrix, precision, recall and F1. Validation and test prediction files retain customer IDs only for local artifact alignment; they are not CRM exports or targeting instructions.
+
+## 2. Survival analysis on Telco — exploratory
+
+The existing Cox PH, Random Survival Forest, Kaplan–Meier/segment curves, and censoring-aware diagnostics remain in Phase 2. The event/duration fields are derived from current churn status and reported tenure, not dated longitudinal event records. Missing event dates, account-start dates, extraction cutoff and cohort sampling design limit the interpretation. Do not claim validated residual lifetime, future six-month survival or observed CLV. The six-month charge output remains a model-derived proxy only.
+
+Run the existing survival/proxy pipeline:
+
+```bash
 python -m ecomopti.phase2.build
 ```
 
-The build trains Cox PH and RSF, persists their feature contracts, computes the six-month charge proxy, fits a pinned LightGBM regressor to reconstruct that proxy, evaluates the survival models and proxy reconstruction, and generates descriptive plots. The estimator name is recorded in `models/phase2/clv_metrics.json`; no silent estimator fallback is used.
+## 3. Synthetic predictive validation laboratory
 
-## Evaluation protocol
+Generate the controlled datasets:
 
-- Cox Brier score uses inverse-probability-of-censoring weighting (IPCW), with the censoring distribution estimated from the training split.
-- Cox time-dependent discrimination uses cumulative/dynamic AUC with IPCW.
-- RSF integrated Brier score uses a time grid constrained to overlapping train/test follow-up support.
-- If the training censoring survival estimate reaches zero, test follow-up beyond its last positive support time is administratively censored at that limit for IPCW evaluation. The limit is recorded in the metrics JSON; no censoring weights are extrapolated beyond it.
-- Unsupported horizons, invalid probabilities, schema mismatches, and failed predictions raise errors rather than being converted to zero scores.
-- Cox bootstrap reports attempted, successful, and failed replicates and rejects intervals below the predeclared 80% success fraction.
-- No ordinary binary ROC or calibration curve is reported for right-censored outcomes; a valid IPCW calibration estimator is a separate future task.
+```bash
+python -m ecomopti.phase2.synthetic.build --n 5000 --seed 42
+```
 
-## Artifacts
+Then fit predeclared classification and survival models against the generated truth:
 
-- `models/phase2/cox_model.pkl`, `rsf_model.pkl`: fitted survival models.
-- `models/phase2/cox_features.json`, `rsf_features.json`: ordered training feature contracts.
-- `models/phase2/*_metrics.json`: survival metrics and bootstrap diagnostics.
-- `models/phase2/clv_metrics.json`: metrics for the model-derived proxy target, including the exact fitted estimator class.
-- `artifacts/phase2/clv_{train,val,test}_predictions.csv`: `customerID`, `proxy_target`, and `predicted_clv_proxy`.
-- `artifacts/phase2/customer_segments_test.csv`: descriptive risk/proxy segments only.
-- `plots/phase2/*.png`: survival and proxy diagnostics.
+```bash
+python -m ecomopti.phase2.synthetic.evaluate
+```
+
+This creates a classification DGP with known conditional probabilities, a Weibull PH survival DGP, and a time-varying non-PH survival DGP. Survival outputs contain true event times, censoring times, observed times, event indicators, and exact survival truth at declared horizons. Each generator emits deterministic stratified 70/15/15 splits and a JSON manifest with parameters and file checksums.
+
+The evaluator selects the classification candidate on validation PR-AUC (known-probability MSE as tie-break), then reports held-out test classification metrics and probability-recovery error. Cox PH and Random Survival Forest are compared on each survival scenario using held-out per-row error against exact conditional survival truth at declared horizons. This is a controlled known-truth recovery experiment, not evidence of transfer to Telco.
+
+Phase 2 synthetic generators validate prediction/survival methods. They are separate from Phase 3 causal/uplift generation and do not provide treatment effects to Phase 4.
 
 ## Tests
 
-Artifact-independent Phase 2 contracts and censoring-aware metric tests:
-
 ```bash
-pytest -q tests/test_phase2_unit.py
+pytest -q tests/test_phase2_unit.py tests/test_phase2_predictive.py
 ```
 
-Artifact-dependent integration checks require a clean Phase 1 run and Phase 2 build:
-
-```bash
-python -m ecomopti.phase1.pipeline
-python -m ecomopti.phase2.build
-pytest -q tests/test_phase2.py
-```
-
-CI runs the unit suite on Python 3.9 and 3.11 and a clean Phase 1 → Phase 2 integration pipeline on Python 3.11.
+Artifact-dependent survival integration tests still require a clean Phase 1 run followed by the existing Phase 2 survival/proxy build and pytest -q tests/test_phase2.py.
 
 ## Limitations
 
-The public Telco file is a single snapshot rather than longitudinal transaction or intervention data. It cannot validate actual future revenue, residual survival from a customer-specific landmark, treatment effects, campaign ROI, or real customer targeting. Those claims require appropriate longitudinal and intervention data.
+The Telco file is a cross-sectional snapshot. It cannot validate prospective churn forecasting, actual future revenue, residual survival from a customer-specific landmark, treatment effects, campaign ROI or real customer targeting. Synthetic performance is conditional on the declared DGP and does not establish transfer to Telco customers.

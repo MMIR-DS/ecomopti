@@ -60,3 +60,17 @@ Any future causal-targeting investigation is a new research phase. It should beg
 ## Historical note
 
 Earlier Phase 3 documentation and metrics described an older S-/DR-Learner pipeline and should not be treated as current verified results. This README supersedes those legacy claims.
+
+## Applied portfolio demonstration
+
+The research benchmark remains separate from the applied portfolio workflow. The latter answers a practical question: with limited contact budget, how does targeting by estimated treatment benefit differ from ranking customers by historical churn risk?
+
+After Phase 1 splits exist, run:
+
+    PYTHONPATH=src python scripts/run_phase3_portfolio.py
+
+Outputs are written under reports/phase3/portfolio_demo/ as a Markdown report, JSON detail file, and policy-comparison CSV.
+
+The workflow compares S- and T-Learners on synthetic treatment/outcome data; compares no action, random allocation, historical snapshot churn-risk ranking, estimated-uplift value ranking, and an exact synthetic oracle; and enforces both a synthetic monetary budget and a contact-capacity limit. It reports selected count, spend, expected incremental net value under known synthetic truth, harmful-action share, and regret versus the synthetic oracle.
+
+The uplift policy is a transparent greedy value-per-cost heuristic. The oracle solves the binary budget/capacity problem exactly using known simulator truth and is only an upper bound within that synthetic exercise. Neither output is a real campaign estimate or production recommendation. Validation is illustrative rather than confirmatory, the contaminated test split is excluded, and no Phase 3 estimate is passed to Phase 4.

@@ -1,4 +1,4 @@
-# EcomOpti — Churn, Survival CLV Proxy, and Synthetic Economic Simulation
+# EcomOpti — Customer Retention Analytics and Decision Simulation
 
 EcomOpti is a research and engineering prototype built around the public Telco churn dataset. It contains six software phases, but it is **not a validated campaign decision-support system**.
 
@@ -7,17 +7,19 @@ EcomOpti is a research and engineering prototype built around the public Telco c
 | Phase | Scope | Current status |
 |---|---|---|
 | 1 | Data preparation, leakage controls, and splits | Implemented; covered by unit and integration tests |
-| 2 | Cox/RSF survival analysis and CLV proxy | Implemented; [reproduced metrics and plots](docs/phase2_results.md) committed with CI provenance |
+| 2 | Snapshot churn classification, exploratory Cox/RSF survival, synthetic prediction/survival validation | Implemented, numerically reviewed, and CI-verified on the feature branch |
 | 3 | Causal/uplift research | **NO-GO for decision-grade targeting; exploratory research infrastructure retained** |
 | 4 | Six-month synthetic economic optimization | Engineering simulation passes CI; **not decision-grade** |
-| 5 | API | Local-only, single-process interface for Phase 4 synthetic simulations |
-| 6 | Dashboard | Local-only interface for aggregate synthetic simulation results |
+| 5 | Unified API | v1 analytics, risk-priority, synthetic-benefit, and budget-sensitivity job endpoints implemented and CI-verified |
+| 6 | Interactive dashboard | Two-mode dashboard with editable costs, budget-sensitivity curves, job polling, and evidence labels implemented and CI-verified |
 
 Phase 3's NO-GO is scoped to the tested estimator/policy procedures and available semi-synthetic evidence. It is not a general rejection of uplift modeling. Do not use Phase 3 outputs to select real customers.
 
 ## Scientific and business boundaries
 
-- Phase 2's target is S(6) × MonthlyCharges × 6: a terminal-survival-weighted charge proxy, not expected recurring contribution, observed customer lifetime value, realized revenue, or a validated CLV estimate. Artifacts use `proxy_target` and `predicted_clv_proxy`; no `actual_clv` alias is emitted.
+- Phase 2 now has a separate conventional classifier for the current Telco snapshot Churn label. It is not a prospective next-month or next-six-month forecast because the dataset has no prediction timestamp or follow-up. The classifier uses train-only fitting, validation-only model/threshold selection, and one held-out test evaluation. Its scores are not treatment effects or ROI.
+- Phase 2 retains Cox PH and RSF as exploratory survival analyses. Its S(6) × MonthlyCharges × 6 target remains a terminal-survival-weighted charge proxy, not expected recurring contribution, observed customer lifetime value, realized revenue, or a validated CLV estimate. Artifacts use `proxy_target` and `predicted_clv_proxy`; no `actual_clv` alias is emitted.
+- Phase 2 also generates separate synthetic classification, Weibull PH, and time-varying non-PH datasets with known probabilities/survival truth and deterministic split manifests. These validate method behavior under declared DGPs only; they do not establish transfer to Telco or provide treatment effects.
 - Phase 1 derives E from current Churn status and T from reported tenure in the public snapshot. Event dates, account-start dates, extraction date, and cohort sampling design are not supplied; survival results are exploratory and may be affected by prevalent-cohort/length bias.
 - Phase 4 requires an explicit, customer-ID-keyed artifact containing six-month synthetic churn probabilities with and without intervention, plus synthetic treatment costs and metadata.
 - The synthetic margin rate is an assumption, not a measured company margin.
@@ -52,27 +54,28 @@ The current decision is to **close this line of Phase 3 investigation at NO-GO f
 ## Architecture
 
 ```text
-Public Telco data
+Public Telco snapshot -------------------------------> Phase 2 synthetic DGPs
+    |                                                        |
+    v                                                        v
+Phase 1 — preparation and splits                    Known prediction/survival truth
     |
     v
-Phase 1 — preparation and splits
+Phase 2 — snapshot churn classification + exploratory survival
     |
-    v
-Phase 2 — survival models and CLV proxy
-    |
-    +----> Phase 3 research infrastructure (NO-GO for decision-grade targeting)
-    |
-    v
-Explicit known-synthetic-truth p0/p1 artifact
-    |
-    v
-Phase 4 — synthetic economic simulation
-    |
-    v
-Phase 5 — local-only API
-    |
-    v
-Phase 6 — local-only dashboard
+    +----> Phase 3 causal/uplift research (NO-GO for decision-grade targeting)
+    |                  |
+    |                  v
+    |        Explicit known-synthetic-treatment-truth p0/p1
+    |                  |
+    |                  v
+    |        Phase 4 — synthetic economic optimization
+    |                  |
+    +------------------+
+                       v
+              Phase 5 — unified v1 API
+                       |
+                       v
+              Phase 6 — two-mode interactive dashboard with budget sensitivity
 ```
 
 ## Installation
@@ -99,6 +102,9 @@ Set `PYTHONPATH=src` (PowerShell: `$env:PYTHONPATH = "src"`) and run:
 ```bash
 python -m ecomopti.phase1.pipeline
 python -m ecomopti.phase2.build
+python -m ecomopti.phase2.classification
+python -m ecomopti.phase2.synthetic.build --n 5000 --seed 42
+python -m ecomopti.phase2.synthetic.evaluate
 ```
 
 Phase 3's exploratory runner is retained for reproducibility and software exploration only. It is not a validated targeting policy. After Phase 1 splits exist, run:
@@ -143,16 +149,21 @@ Open:
 - API readiness: [http://127.0.0.1:8000/health/ready](http://127.0.0.1:8000/health/ready)
 - API docs: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
 
-Phase 5 endpoints:
+Phase 5 v1 endpoints:
 
-- `POST /phase4/simulations` — queue one validation-split synthetic simulation; request requires `budget` and `margin_rate`.
-- `GET /jobs/{job_id}` — poll the opaque in-memory job ID.
+- `GET /v1/analytics/churn/summary`, `GET /v1/analytics/churn/candidates`, and `GET /v1/analytics/survival/summary` — observed snapshot analytics and exploratory survival diagnostics.
+- `POST /v1/simulations/risk-priority` — maximize snapshot score mass under a budget and capacity constraint.
+- `POST /v1/simulations/synthetic-benefit` — separate known-synthetic-truth economic scenario.
+- `POST /v1/simulations/budget-sensitivity` — solve 3–11 budgets while holding cohort, costs, capacity, and other scenario assumptions fixed.
+- `GET /v1/jobs/{job_id}` — poll opaque simulation/sensitivity job IDs.
+
+Legacy `POST /phase4/simulations` and `GET /jobs/{job_id}` remain for compatibility.
 
 Both services bind to loopback. The API rejects non-loopback clients and the dashboard rejects non-loopback API URLs. The API is single-process, single-user, and stores job state in memory. Run one worker only. Do not expose either service to a public or shared network.
 
 ## CI and verification
 
-The post-merge main-branch CI run [#618](https://github.com/MMIR-DS/ecomopti/actions/runs/48785596731) passed on commit `089bbb168974b59ffe24225f8701918ea3691931`. All six jobs completed successfully, including Python 3.9 and 3.11 unit suites, lint/coverage/dependency audit, Phase 1–2 artifact integration with the Phase 4 synthetic workflow, Phase 5 API tests, and Phase 6 dashboard tests.
+The post-merge main-branch CI run [#618](https://github.com/MMIR-DS/ecomopti/actions/runs/48785596731) passed on commit `089bbb168974b59ffe24225f8701918ea3691931`. All six jobs completed successfully, including Python 3.9 and 3.11 unit suites, lint/coverage/dependency audit, Phase 1–2 artifact integration with the Phase 4 synthetic workflow, Phase 5 API tests, and Phase 6 dashboard tests.\n\nThe current feature-branch implementation, including budget-sensitivity analysis, was independently verified by [CI run #661](https://github.com/MMIR-DS/ecomopti/actions/runs/48868935099) on commit `013baca85c339cc2af817e30f48edd6ba1091034`. All six jobs passed: lint/coverage/dependency audit; Python 3.9 and 3.11 unit suites; Phase 5 API tests; Phase 6 dashboard tests; and the Phase 1→2→4 integration workflow, including the real-artifact budget-sensitivity endpoint. The branch remains unmerged; main was not changed.
 
 CI success demonstrates software-contract behavior on declared synthetic fixtures; it does not establish causal validity, real campaign impact, production readiness, or external security validation.
 

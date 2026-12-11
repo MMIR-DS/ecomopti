@@ -41,7 +41,7 @@ jobs:
       - name: Check formatting of remediation-critical files
         run: python -m black --check tests/conftest.py src/ecomopti/phase6/url_validation.py
       - name: Check syntax and undefined names
-        run: python -m flake8 --select=E9,F63,F7,F82,F401,F811 src/ecomopti/phase1/pipeline.py src/ecomopti/phase2/train_clv_model.py src/ecomopti/phase2/eval_clv.py src/ecomopti/phase2/plots.py src/ecomopti/phase3/research/benchmark.py src/ecomopti/phase4/engine.py src/ecomopti/phase5/main.py src/ecomopti/phase6/app.py src/ecomopti/phase6/url_validation.py tests/conftest.py tests/test_phase2.py tests/test_phase3_benchmark.py tests/test_phase4_engine.py tests/test_phase5_api.py tests/test_phase5_integration.py tests/test_phase3_pilot_script.py tests/test_phase6_dashboard_http.py scripts/build_phase4_synthetic_example.py scripts/export_phase2_evidence.py run_dashboard.py
+        run: python -m flake8 --select=E9,F63,F7,F82,F401,F811 src/ecomopti/phase1/pipeline.py src/ecomopti/phase2/train_clv_model.py src/ecomopti/phase2/eval_clv.py src/ecomopti/phase2/plots.py src/ecomopti/phase2/classification.py src/ecomopti/phase2/synthetic/_common.py src/ecomopti/phase2/synthetic/classification.py src/ecomopti/phase2/synthetic/survival.py src/ecomopti/phase2/synthetic/build.py src/ecomopti/phase2/synthetic/evaluate.py src/ecomopti/phase3/research/benchmark.py src/ecomopti/phase4/engine.py src/ecomopti/phase5/main.py src/ecomopti/phase5/v1.py src/ecomopti/phase6/app.py src/ecomopti/phase6/url_validation.py tests/conftest.py tests/test_phase2.py tests/test_phase2_predictive.py tests/test_phase3_benchmark.py tests/test_phase4_engine.py tests/test_phase5_api.py tests/test_phase5_integration.py tests/test_phase3_pilot_script.py tests/test_phase6_dashboard_http.py scripts/build_phase4_synthetic_example.py scripts/export_phase2_evidence.py run_dashboard.py
       - name: Audit pinned runtime dependencies
         run: python -m pip_audit -r requirements.txt -r src/ecomopti/phase2/requirements.txt -r src/ecomopti/phase3/requirements.txt -r src/ecomopti/phase5/requirements.txt -r src/ecomopti/phase6/requirements.txt
 
@@ -129,6 +129,45 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m ecomopti.phase2.build
+      - name: Run observed Telco snapshot churn classification
+        env:
+          PYTHONPATH: src
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: python -m ecomopti.phase2.classification
+      - name: Generate Phase 2 synthetic prediction and survival data
+        env:
+          PYTHONPATH: src
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: python -m ecomopti.phase2.synthetic.build --n 5000 --seed 42
+      - name: Evaluate Phase 2 synthetic models against known truth
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase2.synthetic.evaluate
+      - name: Test Phase 2 predictive and synthetic workflows
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q -rs tests/test_phase2_predictive.py
+      - name: Verify Phase 2 predictive and synthetic artifacts
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("artifacts/phase2")
+          classifier = json.loads((root / "classification/models/churn_classification_metrics.json").read_text())
+          assert classifier["decision_grade"] is False
+          assert classifier["selected_model"] in {"logistic_regression", "hist_gradient_boosting"}
+          assert (root / "classification/artifacts/churn_predictions_val.csv").is_file()
+          assert (root / "classification/artifacts/churn_predictions_test.csv").is_file()
+          for scenario in ("classification", "survival_ph", "survival_non_ph"):
+              manifest = json.loads((root / "synthetic" / scenario / "manifest.json").read_text())
+              assert manifest["files"]["train"]["rows"] > 0
+              assert len(manifest["files"]["train"]["sha256"]) == 64
+          evaluation = json.loads((root / "synthetic/evaluation/evaluation.json").read_text())
+          assert evaluation["classification"]["evidence_class"] == "synthetic_known_truth"
+          assert evaluation["survival_ph"]["evidence_class"] == "synthetic_known_truth"
+          assert evaluation["survival_non_ph"]["evidence_class"] == "synthetic_known_truth"
+          print("Phase 2 predictive and synthetic artifacts verified.")
+          PY
       - name: Export commit-stamped Phase 2 evidence and plots
         env:
           PYTHONPATH: src
@@ -145,6 +184,11 @@ jobs:
           path: |
             docs/phase2_results.md
             docs/assets/phase2/*.png
+            artifacts/phase2/classification/models/churn_classification_metrics.json
+            artifacts/phase2/synthetic/classification/manifest.json
+            artifacts/phase2/synthetic/survival_ph/manifest.json
+            artifacts/phase2/synthetic/survival_non_ph/manifest.json
+            artifacts/phase2/synthetic/evaluation/evaluation.json
           if-no-files-found: error
           retention-days: 30
       - name: Build Phase 4 test-only known-synthetic-truth artifact
@@ -209,7 +253,7 @@ jobs:
       - name: Run Phase 5 API tests
         env:
           PYTHONPATH: src
-        run: python -m pytest -q -rs tests/test_phase5_api.py
+        run: python -m pytest -q -rs tests/test_phase5_api.py tests/test_phase5_v1.py
 
   phase6-dashboard:
     name: Phase 6 local dashboard contract tests
