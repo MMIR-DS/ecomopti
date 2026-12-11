@@ -17,7 +17,7 @@ warnings.filterwarnings(action='ignore', category=UserWarning, message="X does n
 from pathlib import Path
 from .config import (
     MODELS_DIR, ARTIFACTS_DIR, HORIZON_MONTHS, RANDOM_STATE,
-    RSF_N_ESTIMATORS, PHASE1_ARTIFACTS_DIR
+    PHASE1_ARTIFACTS_DIR
 )
 from .data_loader import load_processed, get_cached_survival
 from .utils import safe_load_model
