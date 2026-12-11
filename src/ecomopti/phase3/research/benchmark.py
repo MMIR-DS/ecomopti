@@ -1,0 +1,314 @@
+"""Exploratory benchmark runner for the Phase 3 CATE meta-learner suite.
+
+This compares a predeclared fixed set of S/T/X/R/DR learners. It performs no
+hyperparameter tuning, model selection, or acceptance-gate decision. The
+risk-only comparator is fitted only on historical training label E; simulator
+truth fields are used only after prediction for evaluation.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Mapping, Sequence
+
+import numpy as np
+import pandas as pd
+from scipy.stats import spearmanr
+from sklearn.ensemble import HistGradientBoostingClassifier
+
+from .estimators import MetaLearner, SUPPORTED_LEARNERS
+
+
+_NONFEATURE_COLUMNS = {
+    "customerID", "E", "T", "A", "Y", "Churn",
+    "true_propensity", "true_p0", "true_p1", "true_delta_p",
+    "true_effect_y1_minus_y0", "true_incremental_net_value",
+    "synthetic_value_at_risk", "synthetic_treatment_cost",
+}
+
+
+def _feature_matrix(frame: pd.DataFrame, feature_names: Sequence[str], label: str) -> np.ndarray:
+    missing = sorted(set(feature_names) - set(frame.columns))
+    if missing:
+        raise ValueError(f"{label}: missing feature columns {missing}")
+    values = frame.loc[:, list(feature_names)].to_numpy(dtype=float)
+    if values.ndim != 2 or not np.isfinite(values).all():
+        raise ValueError(f"{label}: model features must be a finite numeric matrix")
+    return values
+
+
+def _validate_benchmark_inputs(
+    splits: Mapping[str, pd.DataFrame],
+    historical_train: pd.DataFrame,
+    feature_names: Sequence[str],
+    capacity_fractions: Sequence[float],
+) -> tuple[str, ...]:
+    if set(splits) != {"train", "val", "test"}:
+        raise ValueError("splits must contain exactly train, val, and test")
+    names = tuple(feature_names)
+    if not names or len(set(names)) != len(names):
+        raise ValueError("feature_names must be non-empty and unique")
+    forbidden = set(names).intersection(_NONFEATURE_COLUMNS)
+    if forbidden:
+        raise ValueError(f"forbidden truth, treatment, ID, or outcome features: {sorted(forbidden)}")
+    fractions = tuple(float(x) for x in capacity_fractions)
+    if not fractions or len(set(fractions)) != len(fractions):
+        raise ValueError("capacity_fractions must be non-empty and unique")
+    if any(not 0.0 < x <= 1.0 for x in fractions):
+        raise ValueError("each capacity fraction must be in (0, 1]")
+    if "E" not in historical_train or "customerID" not in historical_train:
+        raise ValueError("historical_train must contain customerID and historical churn label E")
+    e = historical_train["E"].to_numpy()
+    if not np.isfinite(e.astype(float)).all() or not set(np.unique(e)).issubset({0, 1}) or set(np.unique(e)) != {0, 1}:
+        raise ValueError("historical training E must contain both binary classes")
+    train_ids = set(splits["train"]["customerID"].astype(str))
+    historical_ids = set(historical_train["customerID"].astype(str))
+    if train_ids != historical_ids:
+        raise ValueError("historical_train IDs must exactly match the scenario train split")
+    for split_name in ("train", "val", "test"):
+        frame = splits[split_name]
+        required = {
+            "customerID", "A", "Y", "true_delta_p",
+            "true_effect_y1_minus_y0", "true_incremental_net_value",
+            "synthetic_value_at_risk", "synthetic_treatment_cost",
+        }
+        missing = required - set(frame.columns)
+        if missing:
+            raise ValueError(f"{split_name}: missing required columns {sorted(missing)}")
+        if frame["customerID"].astype(str).duplicated().any():
+            raise ValueError(f"{split_name}: customerID must be unique")
+        _feature_matrix(frame, names, split_name)
+        for column in ("true_delta_p", "true_effect_y1_minus_y0", "true_incremental_net_value",
+                       "synthetic_value_at_risk", "synthetic_treatment_cost"):
+            if not np.isfinite(frame[column].to_numpy(dtype=float)).all():
+                raise ValueError(f"{split_name}: {column} must be finite")
+    _feature_matrix(historical_train, names, "historical_train")
+    return names
+
+
+def _risk_only_model(seed: int) -> HistGradientBoostingClassifier:
+    return HistGradientBoostingClassifier(
+        learning_rate=0.06,
+        max_iter=80,
+        max_leaf_nodes=7,
+        min_samples_leaf=15,
+        l2_regularization=1.0,
+        early_stopping=False,
+        random_state=seed,
+    )
+
+
+def _effect_metrics(frame: pd.DataFrame, predicted_tau: np.ndarray) -> dict:
+    truth = frame["true_effect_y1_minus_y0"].to_numpy(dtype=float)
+    error = predicted_tau - truth
+    rank_correlation = None
+    if np.ptp(truth) > 1e-12 and np.ptp(predicted_tau) > 1e-12:
+        value = float(spearmanr(truth, predicted_tau).statistic)
+        if np.isfinite(value):
+            rank_correlation = value
+    return {
+        "cate_rmse_pehe": float(np.sqrt(np.mean(error ** 2))),
+        "cate_bias": float(np.mean(error)),
+        "true_effect_mean": float(np.mean(truth)),
+        "predicted_effect_mean": float(np.mean(predicted_tau)),
+        "spearman_true_vs_predicted_effect": rank_correlation,
+        "non_negligible_effect_fraction_abs_1pp": float((np.abs(truth) >= 0.01).mean()),
+    }
+
+
+def _top_indices(scores: np.ndarray, count: int, *, positive_only: bool = False) -> np.ndarray:
+    order = np.argsort(-np.asarray(scores, dtype=float), kind="mergesort")
+    if positive_only:
+        order = order[np.asarray(scores, dtype=float)[order] > 0.0]
+    return order[:count]
+
+
+def _selection_metrics(frame: pd.DataFrame, selected: np.ndarray) -> dict:
+    n = len(frame)
+    true_value = frame["true_incremental_net_value"].to_numpy(dtype=float)
+    true_delta = frame["true_delta_p"].to_numpy(dtype=float)
+    value = float(true_value[selected].sum()) if len(selected) else 0.0
+    harmful = float((true_delta[selected] < 0.0).mean()) if len(selected) else 0.0
+    return {
+        "selected_count": int(len(selected)),
+        "selection_fraction": float(len(selected) / n),
+        "true_incremental_net_value_total": value,
+        "true_incremental_net_value_per_eligible": float(value / n),
+        "harmful_treatment_fraction_selected": harmful,
+    }
+
+
+def _policy_comparison(
+    frame: pd.DataFrame,
+    predicted_tau: np.ndarray,
+    risk_score: np.ndarray,
+    capacity_fractions: Sequence[float],
+    *,
+    random_seed: int,
+    random_policy_replicates: int,
+) -> dict:
+    n = len(frame)
+    value_at_risk = frame["synthetic_value_at_risk"].to_numpy(dtype=float)
+    treatment_cost = frame["synthetic_treatment_cost"].to_numpy(dtype=float)
+    estimated_net_value = (-predicted_tau) * value_at_risk - treatment_cost
+    oracle_net_value = frame["true_incremental_net_value"].to_numpy(dtype=float)
+    rng = np.random.default_rng(random_seed)
+    results = {}
+
+    for fraction in capacity_fractions:
+        capacity = min(n, max(1, int(np.floor(n * float(fraction)))))
+        cate_idx = _top_indices(estimated_net_value, capacity, positive_only=True)
+        risk_idx = _top_indices(risk_score, capacity)
+        oracle_idx = _top_indices(oracle_net_value, capacity, positive_only=True)
+
+        random_runs = []
+        for _ in range(random_policy_replicates):
+            random_idx = rng.choice(n, size=capacity, replace=False)
+            random_runs.append(_selection_metrics(frame, random_idx))
+        random_value = np.array(
+            [run["true_incremental_net_value_total"] for run in random_runs],
+            dtype=float,
+        )
+        random_harm = np.array(
+            [run["harmful_treatment_fraction_selected"] for run in random_runs],
+            dtype=float,
+        )
+
+        oracle = _selection_metrics(frame, oracle_idx)
+        policies = {
+            "no_action": _selection_metrics(frame, np.array([], dtype=int)),
+            "random_feasible": {
+                "selected_count": int(round(np.mean([x["selected_count"] for x in random_runs]))),
+                "selection_fraction": float(np.mean([x["selection_fraction"] for x in random_runs])),
+                "true_incremental_net_value_total": float(random_value.mean()),
+                "true_incremental_net_value_total_std_across_random_draws": float(random_value.std(ddof=0)),
+                "true_incremental_net_value_per_eligible": float(random_value.mean() / n),
+                "harmful_treatment_fraction_selected": float(random_harm.mean()),
+            },
+            "risk_only": _selection_metrics(frame, risk_idx),
+            "cate_policy": _selection_metrics(frame, cate_idx),
+            "oracle_upper_bound": oracle,
+        }
+        for policy_name, metrics in policies.items():
+            metrics["regret_vs_oracle_total"] = float(
+                oracle["true_incremental_net_value_total"]
+                - metrics["true_incremental_net_value_total"]
+            )
+        policies["cate_policy"]["estimated_net_value_selected_min"] = (
+            float(estimated_net_value[cate_idx].min()) if len(cate_idx) else None
+        )
+        if np.all(frame["true_delta_p"].to_numpy(dtype=float) == 0.0):
+            policies["cate_policy"]["exact_null_false_action_fraction"] = float(len(cate_idx) / n)
+        results[f"{float(fraction):.6f}"] = {
+            "capacity_count": int(capacity),
+            "policies": policies,
+        }
+    return results
+
+
+def run_meta_learner_benchmark(
+    scenario_splits: Mapping[str, pd.DataFrame],
+    historical_train: pd.DataFrame,
+    feature_names: Sequence[str],
+    *,
+    capacity_fractions: Sequence[float],
+    random_seed: int = 20261211,
+    random_policy_replicates: int = 50,
+    n_splits: int = 5,
+    output_path: Path | str | None = None,
+    scenario_manifest: Mapping | None = None,
+) -> dict:
+    """Compare the fixed S/T/X/R/DR suite; no tuning or GO/NO-GO gate.
+
+    historical_train.E is the only label used to fit the risk-only comparator.
+    True probabilities/effects/economics are used only for post-fit evaluation.
+    """
+    if random_policy_replicates < 1:
+        raise ValueError("random_policy_replicates must be at least 1")
+    if n_splits < 2:
+        raise ValueError("n_splits must be at least 2")
+    names = _validate_benchmark_inputs(
+        scenario_splits, historical_train, feature_names, capacity_fractions
+    )
+    train = scenario_splits["train"]
+    val = scenario_splits["val"]
+    test = scenario_splits["test"]
+
+    risk_model = _risk_only_model(random_seed)
+    risk_model.fit(
+        _feature_matrix(historical_train, names, "historical_train"),
+        historical_train["E"].to_numpy(dtype=int),
+    )
+    risk_scores = {
+        split_name: risk_model.predict_proba(
+            _feature_matrix(scenario_splits[split_name], names, split_name)
+        )[:, 1]
+        for split_name in ("val", "test")
+    }
+
+    results = {}
+    for index, kind in enumerate(SUPPORTED_LEARNERS):
+        learner = MetaLearner(
+            kind, random_state=random_seed + index * 101, n_splits=n_splits
+        ).fit(
+            _feature_matrix(train, names, "train"),
+            train["A"].to_numpy(dtype=int),
+            train["Y"].to_numpy(dtype=int),
+        )
+        learner_results = {"diagnostics": dict(learner.diagnostics_)}
+        for split_name, frame in (("validation", val), ("test", test)):
+            predictions = learner.effect(
+                _feature_matrix(frame, names, split_name)
+            )
+            split_key = "val" if split_name == "validation" else "test"
+            learner_results[split_name] = {
+                "effect_metrics": _effect_metrics(frame, predictions),
+                "policy_comparison": _policy_comparison(
+                    frame,
+                    predictions,
+                    risk_scores[split_key],
+                    capacity_fractions,
+                    random_seed=random_seed + 100000 + index * 1009 + (0 if split_key == "val" else 1),
+                    random_policy_replicates=random_policy_replicates,
+                ),
+            }
+        results[kind] = learner_results
+
+    report = {
+        "benchmark_status": "exploratory_only_not_preregistered",
+        "decision_grade": False,
+        "confirmatory": False,
+        "model_selection_performed": False,
+        "hyperparameter_tuning_performed": False,
+        "risk_only_baseline": {
+            "model": "HistGradientBoostingClassifier",
+            "training_label": "historical E",
+            "training_scope": "historical_train only; exact customerID match to scenario train split",
+            "uses_true_p0": False,
+        },
+        "estimand": "tau(x)=E[Y(1)-Y(0)|X=x]; negative means churn reduction",
+        "policy_score": "(-predicted_tau) * synthetic_value_at_risk - synthetic_treatment_cost",
+        "capacity_fractions": [float(x) for x in capacity_fractions],
+        "random_policy_replicates": int(random_policy_replicates),
+        "random_seed": int(random_seed),
+        "n_splits": int(n_splits),
+        "feature_names": list(names),
+        "scenario_manifest": dict(scenario_manifest) if scenario_manifest is not None else None,
+        "limitations": [
+            "All five learners are evaluated as a predeclared fixed suite; this run does not select a winner.",
+            "Validation results are diagnostics only; no thresholds or hyperparameters are selected.",
+            "The locked test split is evaluated once for this fixed model suite and must not be reused for post-hoc tuning.",
+            "Repeated seeds on the same Phase 1 covariate rows do not quantify new-population uncertainty.",
+            "All outcomes, treatment effects, and economic values are semi-synthetic; no real campaign impact or ROI is established.",
+            "No acceptance thresholds have been frozen; this report cannot produce a scientific GO verdict.",
+        ],
+        "learners": results,
+    }
+    if output_path is not None:
+        path = Path(output_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(report, indent=2, sort_keys=True, allow_nan=False),
+            encoding="utf-8",
+        )
+    return report
