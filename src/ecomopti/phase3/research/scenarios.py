@@ -1,9 +1,8 @@
 """Versioned response-function scenarios for Phase 3 meta-learner research.
 
-This layer consumes ID-keyed output from DGP v2 or v3 and changes only the
-potential-outcome response function plus the independent Bernoulli draws.
-It never edits the upstream DGP artifacts. All effects use
-Delta_p(x) = p0(x) - p1(x); positive values reduce churn.
+Consumes ID-keyed DGP v2/v3 splits without modifying their source artifacts.
+All treatment effects use Delta_p(x) = p0(x) - p1(x); positive values reduce
+churn. Potential-outcome truth fields are evaluation-only.
 """
 from __future__ import annotations
 
@@ -28,7 +27,7 @@ SCENARIOS = (
     "mechanism_shift",
 )
 _SPLIT_ORDER = ("train", "val", "test")
-_TRUTH_AND_NONFEATURE_COLUMNS = {
+_NONFEATURE_COLUMNS = {
     "customerID", "A", "Y", "true_propensity", "true_p0", "true_p1",
     "true_delta_p", "true_effect_y1_minus_y0", "true_incremental_net_value",
     "synthetic_value_at_risk", "synthetic_treatment_cost",
@@ -44,13 +43,54 @@ def _standardize(values: np.ndarray, mean: float, scale: float) -> np.ndarray:
     return (np.asarray(values, dtype=float) - mean) / max(float(scale), 1e-8)
 
 
-def _feature_scores(splits: Mapping[str, pd.DataFrame]) -> tuple[dict, dict]:
-    """Build train-fitted, deterministic scores using pre-treatment features."""
-    train = splits["train"]
-    required = {"MonthlyCharges", "tenure"}
-    if not required.issubset(train.columns):
-        raise ValueError(f"source splits missing required columns: {sorted(required - set(train.columns))}")
+def _validate_splits(splits: Mapping[str, pd.DataFrame]) -> tuple[str, ...]:
+    if set(splits) != set(_SPLIT_ORDER):
+        raise ValueError("splits must contain exactly train, val, and test")
+    feature_names = None
+    seen_ids: set[str] = set()
+    required = {
+        "customerID", "true_propensity", "true_p0",
+        "synthetic_value_at_risk", "synthetic_treatment_cost",
+        "MonthlyCharges", "tenure",
+    }
+    for split_name in _SPLIT_ORDER:
+        frame = splits[split_name]
+        missing = required - set(frame.columns)
+        if missing:
+            raise ValueError(f"{split_name}: missing required columns {sorted(missing)}")
+        if frame["customerID"].isna().any() or frame["customerID"].astype(str).duplicated().any():
+            raise ValueError(f"{split_name}: customerID must be non-null and unique")
+        ids = set(frame["customerID"].astype(str))
+        if seen_ids.intersection(ids):
+            raise ValueError(f"{split_name}: customerID overlaps another split")
+        seen_ids.update(ids)
 
+        current_features = tuple(c for c in frame.columns if c not in _NONFEATURE_COLUMNS)
+        if feature_names is None:
+            feature_names = current_features
+        elif current_features != feature_names:
+            raise ValueError(f"{split_name}: source feature schema/order differs from train")
+
+        for column in ("true_propensity", "true_p0", "synthetic_value_at_risk", "synthetic_treatment_cost"):
+            values = frame[column].to_numpy(dtype=float)
+            if not np.isfinite(values).all():
+                raise ValueError(f"{split_name}: {column} must be finite")
+        propensity = frame["true_propensity"].to_numpy(dtype=float)
+        p0 = frame["true_p0"].to_numpy(dtype=float)
+        if ((propensity <= 0) | (propensity >= 1)).any():
+            raise ValueError(f"{split_name}: true_propensity must be strictly between 0 and 1")
+        if ((p0 <= 0) | (p0 >= 1)).any():
+            raise ValueError(f"{split_name}: true_p0 must be strictly between 0 and 1")
+        for column in current_features:
+            values = frame[column].to_numpy(dtype=float)
+            if not np.isfinite(values).all():
+                raise ValueError(f"{split_name}: feature {column} must be finite")
+    return feature_names or ()
+
+
+def _feature_scores(splits: Mapping[str, pd.DataFrame]) -> tuple[dict, dict]:
+    """Build deterministic train-standardized feature and risk-orthogonal scores."""
+    train = splits["train"]
     charge_mean = float(train["MonthlyCharges"].mean())
     charge_scale = max(float(train["MonthlyCharges"].std()), 1.0)
     tenure_mean = float(train["tenure"].mean())
@@ -66,11 +106,15 @@ def _feature_scores(splits: Mapping[str, pd.DataFrame]) -> tuple[dict, dict]:
         scores[name] = 0.65 * z_tenure - 0.45 * z_charge + 0.25 * monthly
 
     train_p0 = train["true_p0"].to_numpy(dtype=float)
-    train_score = scores["train"]
-    slope, intercept = np.polyfit(train_p0, train_score, deg=1)
-    train_residual = train_score - (slope * train_p0 + intercept)
-    residual_mean = float(train_residual.mean())
-    residual_scale = max(float(train_residual.std()), 1e-8)
+    slope, intercept = np.polyfit(train_p0, scores["train"], deg=1)
+    residual_train = scores["train"] - (slope * train_p0 + intercept)
+    residual_mean = float(residual_train.mean())
+    residual_scale = max(float(residual_train.std()), 1e-8)
+    for name, frame in splits.items():
+        p0 = frame["true_p0"].to_numpy(dtype=float)
+        scores[f"{name}_risk_orthogonal"] = (
+            scores[name] - (slope * p0 + intercept) - residual_mean
+        ) / residual_scale
 
     params = {
         "feature_score": "0.65*z_tenure - 0.45*z_monthly_charges + 0.25*month_to_month",
@@ -87,57 +131,7 @@ def _feature_scores(splits: Mapping[str, pd.DataFrame]) -> tuple[dict, dict]:
             "scope_note": "zero linear covariance with baseline risk on train by construction; not statistical independence",
         },
     }
-
-    for name, frame in splits.items():
-        p0 = frame["true_p0"].to_numpy(dtype=float)
-        scores[f"{name}_risk_orthogonal"] = (
-            scores[name] - (slope * p0 + intercept) - residual_mean
-        ) / residual_scale
     return scores, params
-
-
-def _validate_splits(splits: Mapping[str, pd.DataFrame]) -> tuple[str, ...]:
-    if set(splits) != set(_SPLIT_ORDER):
-        raise ValueError("splits must contain exactly train, val, and test")
-    feature_names = None
-    seen_ids: set[str] = set()
-    for split_name in _SPLIT_ORDER:
-        frame = splits[split_name]
-        required = {
-            "customerID", "true_propensity", "true_p0",
-            "synthetic_value_at_risk", "synthetic_treatment_cost",
-            "MonthlyCharges", "tenure",
-        }
-        missing = required - set(frame.columns)
-        if missing:
-            raise ValueError(f"{split_name}: missing required columns {sorted(missing)}")
-        if frame["customerID"].isna().any() or frame["customerID"].astype(str).duplicated().any():
-            raise ValueError(f"{split_name}: customerID must be non-null and unique")
-        ids = set(frame["customerID"].astype(str))
-        if seen_ids.intersection(ids):
-            raise ValueError(f"{split_name}: customerID overlaps another split")
-        seen_ids.update(ids)
-
-        forbidden = _TRUTH_AND_NONFEATURE_COLUMNS
-        current_features = tuple(
-            column for column in frame.columns if column not in forbidden
-        )
-        if feature_names is None:
-            feature_names = current_features
-        elif current_features != feature_names:
-            raise ValueError(f"{split_name}: source feature schema/order differs from train")
-
-        for column in ("true_propensity", "true_p0", "synthetic_value_at_risk", "synthetic_treatment_cost"):
-            values = frame[column].to_numpy(dtype=float)
-            if not np.isfinite(values).all():
-                raise ValueError(f"{split_name}: {column} must be finite")
-        propensity = frame["true_propensity"].to_numpy(dtype=float)
-        p0 = frame["true_p0"].to_numpy(dtype=float)
-        if ((propensity <= 0) | (propensity >= 1)).any():
-            raise ValueError(f"{split_name}: true_propensity must be strictly between 0 and 1")
-        if ((p0 <= 0) | (p0 >= 1)).any():
-            raise ValueError(f"{split_name}: true_p0 must be strictly between 0 and 1")
-    return feature_names or ()
 
 
 def _scenario_response(
@@ -147,6 +141,8 @@ def _scenario_response(
     risk_orthogonal_score: np.ndarray,
     p0: np.ndarray,
     *,
+    train_p0_mean: float,
+    train_p0_scale: float,
     amplitude: float,
     sparse_threshold: float,
     mechanism_shift: float,
@@ -156,19 +152,19 @@ def _scenario_response(
     if scenario == "constant_benefit":
         return np.full(len(p0), amplitude, dtype=float)
     if scenario == "smooth_heterogeneous":
-        return amplitude * np.tanh(score)
+        return amplitude * (0.5 + 0.5 * np.tanh(score))
     if scenario == "risk_correlated":
-        risk_z = _standardize(p0, float(np.mean(_scenario_response._train_p0)), float(np.std(_scenario_response._train_p0)))
-        return amplitude * np.tanh(risk_z)
+        risk_z = _standardize(p0, train_p0_mean, train_p0_scale)
+        return amplitude * (0.5 + 0.5 * np.tanh(risk_z))
     if scenario == "risk_orthogonal":
-        return amplitude * np.tanh(risk_orthogonal_score)
+        return amplitude * (0.5 + 0.5 * np.tanh(risk_orthogonal_score))
     if scenario == "sparse_benefit":
         return amplitude * (score >= sparse_threshold).astype(float)
     if scenario == "mixed_benefit_harm":
         return amplitude * np.tanh(score)
     if scenario == "mechanism_shift":
         shift = 0.0 if split_name == "train" else mechanism_shift
-        return amplitude * np.tanh(score + shift)
+        return amplitude * (0.5 + 0.5 * np.tanh(score + shift))
     raise ValueError(f"unknown scenario: {scenario}")
 
 
@@ -182,11 +178,10 @@ def generate_scenario_splits(
     sparse_quantile: float = 0.70,
     mechanism_shift: float = 0.50,
 ) -> dict:
-    """Apply one declared response scenario to DGP v2/v3 ID-keyed splits.
+    """Apply one response scenario to DGP v2/v3 splits.
 
     The upstream true_p0 and true_propensity are retained. Treatment and
-    observed outcomes are redrawn with independent deterministic streams.
-    The returned truth columns are for evaluation only, never model features.
+    observed outcomes are redrawn using independent deterministic streams.
     """
     if scenario not in SCENARIOS:
         raise ValueError(f"scenario must be one of {SCENARIOS}")
@@ -202,19 +197,21 @@ def generate_scenario_splits(
     feature_names = _validate_splits(base_splits)
     scores, score_parameters = _feature_scores(base_splits)
     train_p0 = base_splits["train"]["true_p0"].to_numpy(dtype=float)
-    _scenario_response._train_p0 = train_p0
-
+    train_p0_mean = float(train_p0.mean())
+    train_p0_scale = max(float(train_p0.std()), 1e-8)
     sparse_threshold = float(np.quantile(scores["train"], sparse_quantile))
+
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     result = {}
-
     for split_index, split_name in enumerate(_SPLIT_ORDER):
         source = base_splits[split_name].copy().reset_index(drop=True)
         p0 = source["true_p0"].to_numpy(dtype=float)
         delta_p = _scenario_response(
             scenario, split_name, scores[split_name],
             scores[f"{split_name}_risk_orthogonal"], p0,
+            train_p0_mean=train_p0_mean,
+            train_p0_scale=train_p0_scale,
             amplitude=effect_amplitude,
             sparse_threshold=sparse_threshold,
             mechanism_shift=mechanism_shift,
@@ -234,8 +231,9 @@ def generate_scenario_splits(
             ).spawn(2)
         )
         treatment = assignment_rng.binomial(1, propensity).astype(np.int8)
-        observed_risk = np.where(treatment == 1, p1, p0)
-        outcome = outcome_rng.binomial(1, observed_risk).astype(np.int8)
+        outcome = outcome_rng.binomial(
+            1, np.where(treatment == 1, p1, p0)
+        ).astype(np.int8)
 
         frame = source.copy()
         frame["A"] = treatment
@@ -262,9 +260,10 @@ def generate_scenario_splits(
         "outcome": "Bernoulli(p1 if A=1 else p0); Y=1 means six-month churn",
         "assignment": "Bernoulli(upstream true_propensity); independent random stream",
         "source_feature_names": list(feature_names),
-        "truth_columns_excluded_from_features": sorted(_TRUTH_AND_NONFEATURE_COLUMNS),
+        "truth_columns_excluded_from_features": sorted(_NONFEATURE_COLUMNS),
         "score_parameters": score_parameters,
-        "train_p0_mean": float(train_p0.mean()),
+        "train_p0_mean": train_p0_mean,
+        "train_p0_scale": train_p0_scale,
         "achieved": {
             split_name: {
                 "mean_true_delta_p": float(result[split_name]["true_delta_p"].mean()),
