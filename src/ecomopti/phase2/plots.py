@@ -108,7 +108,7 @@ def plot_clv_proxy_reconstruction():
     y_pred = model.predict(X)
     
     from sklearn.metrics import mean_absolute_error
-    mae = mean_absolute_error(df["base_clv"], y_pred)
+    mae = mean_absolute_error(df["proxy_target"], y_pred)
     
     plt.figure(figsize=(10, 6))
     plt.scatter(df["base_clv"], y_pred, alpha=0.5, s=15, color="purple")
@@ -119,7 +119,7 @@ def plot_clv_proxy_reconstruction():
     plt.tight_layout()
     plt.savefig(PLOTS_DIR / "clv_proxy_reconstruction.png", dpi=150, bbox_inches="tight")
     plt.close()
-    logger.info(f"Saved: {PLOTS_DIR / 'clv_pred_vs_actual.png'}")
+    logger.info(f"Saved: {PLOTS_DIR / 'clv_proxy_reconstruction.png'}")
 
 def plot_clv_distribution():
     """Histogram of the derived proxy target and its prediction."""
