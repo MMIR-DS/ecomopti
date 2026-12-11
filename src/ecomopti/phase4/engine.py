@@ -319,8 +319,10 @@ def run_phase4(
     random_repetitions: int = 200,
     random_seed: int = 42,
     ilp_time_limit: int = 60,
+    report_dir: str | Path | None = None,
+    selection_dir: str | Path | None = None,
 ) -> Dict:
-    """Execute the contract-first synthetic Phase 4 workflow."""
+    """Execute the synthetic workflow with isolated, caller-selected output paths."""
     population = load_economic_population(prediction_artifact, split, margin_rate)
     risk_selected, risk_metrics = risk_only_baseline(population, budget, max_customers)
     greedy_selected, greedy_metrics = greedy_optimize(population, budget, max_customers)
@@ -332,11 +334,13 @@ def run_phase4(
         population, budget, random_repetitions, random_seed, max_customers
     )
 
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-    risk_path = DATA_DIR / "selected_{}_risk_only.csv".format(split)
-    greedy_path = DATA_DIR / "selected_{}_greedy.csv".format(split)
-    oracle_path = DATA_DIR / "selected_{}_oracle_upper_bound.csv".format(split)
+    output_selection_dir = Path(selection_dir) if selection_dir is not None else DATA_DIR
+    output_report_dir = Path(report_dir) if report_dir is not None else REPORTS_DIR
+    output_selection_dir.mkdir(parents=True, exist_ok=True)
+    output_report_dir.mkdir(parents=True, exist_ok=True)
+    risk_path = output_selection_dir / "selected_{}_risk_only.csv".format(split)
+    greedy_path = output_selection_dir / "selected_{}_greedy.csv".format(split)
+    oracle_path = output_selection_dir / "selected_{}_oracle_upper_bound.csv".format(split)
     risk_selected.to_csv(risk_path, index=False)
     greedy_selected.to_csv(greedy_path, index=False)
     ilp_selected.to_csv(oracle_path, index=False)
@@ -376,7 +380,7 @@ def run_phase4(
             "oracle_upper_bound_selection": str(oracle_path),
         },
     }
-    report_path = REPORTS_DIR / "economic_optimization_{}.json".format(split)
+    report_path = output_report_dir / "economic_optimization_{}.json".format(split)
     report["artifacts"]["report"] = str(report_path)
     with open(report_path, "w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)
