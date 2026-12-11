@@ -372,7 +372,7 @@ def run_meta_learner_benchmark(
     report = {
         "benchmark_status": "exploratory_validation_only_test_split_contaminated",
         "evaluation_split": "validation",
-        "test_split_used": False,
+        "test_split_evaluated": False,
         "decision_grade": False,
         "confirmatory": False,
         "model_selection_performed": False,
