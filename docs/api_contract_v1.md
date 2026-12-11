@@ -1,6 +1,6 @@
 # EcomOpti API contract v1 — design scaffold
 
-**Status:** Proposed typed contract; implementation pending  
+**Status:** Implemented on `feature/product-workflow-scaffold`; Phase 6 dashboard migration and final integration audit remain pending  
 **Service boundary:** Phase 5  
 **Consumer:** Phase 6 dashboard  
 **Scope:** local-only single-user demonstration
