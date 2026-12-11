@@ -335,7 +335,7 @@ def v1_readiness():
         cox_metrics = json.loads(cox_path.read_text(encoding="utf-8"))
         rsf_metrics = json.loads(rsf_path.read_text(encoding="utf-8"))
         rsf_validation = rsf_metrics.get("val", rsf_metrics)
-        survival_ready = (
+        survival_ready = bool(
             np.isfinite(float(cox_metrics["c_index"]))
             and np.isfinite(float(rsf_validation["c_index"]))
         )
