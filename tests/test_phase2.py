@@ -14,11 +14,9 @@ import pytest
 import joblib
 import pandas as pd
 import numpy as np
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 import json
-from pathlib import Path
-
-# Import Phase 2 modules
+\n# Import Phase 2 modules
 from ecomopti.phase2.config import (
     MODELS_DIR,
     ARTIFACTS_DIR,
@@ -407,7 +405,7 @@ if __name__ == "__main__":
     
     # Test imports work
     try:
-        from ecomopti.phase2.config import MODELS_DIR
+        # MODELS_DIR is imported at module scope.
         print("✅ Imports successful")
     except Exception as e:
         print(f"❌ Import failed: {e}")
