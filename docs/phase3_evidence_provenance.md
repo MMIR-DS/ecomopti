@@ -3,6 +3,7 @@
 Canonical interpretation: [Phase 3 exploratory pilot report](phase3_pilot_report.md).
 
 **Record date:** 11 December 2026  
+**Provenance reconciliation:** [PR #30](https://github.com/MMIR-DS/ecomopti/pull/30)  
 **Repository:** MMIR-DS/ecomopti  
 **Audited main commit:** 43ec3f1a342ae9052725ceb1a63fbaca9890dbf0
 
