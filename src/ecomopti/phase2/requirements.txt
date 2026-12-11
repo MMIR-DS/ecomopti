@@ -1,5 +1,5 @@
 # Canonical shared runtime dependencies are pinned at the repository root.
 -r ../../../requirements.txt
 
-# Optional Phase 2 estimator; code falls back to RandomForestRegressor if absent.
+# Required Phase 2 estimator; the model pipeline does not silently substitute another estimator.
 lightgbm==4.1.0
