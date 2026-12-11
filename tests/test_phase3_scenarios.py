@@ -113,17 +113,18 @@ def test_manifest_hashes_and_feature_boundary_are_explicit(tmp_path):
     assert "not statistical independence" in manifest["limitations"][1]
 
 
-def test_risk_orthogonal_score_has_zero_train_linear_covariance(tmp_path):
+def test_risk_orthogonal_effect_has_zero_train_linear_covariance(tmp_path):
     generated = generate_scenario_splits(
         _base_splits(), tmp_path, scenario="risk_orthogonal", random_seed=2
     )
     frame = generated["splits"]["train"]
-    # The construction orthogonalizes the pre-treatment score, not a claim of
-    # full statistical independence between the resulting treatment effect and risk.
-    params = generated["manifest"]["score_parameters"]["risk_orthogonalization"]
-    assert params["method"] == "linear_projection_of_feature_score_on_train_true_p0"
-    assert np.isfinite(frame["true_delta_p"]).all()
-
+    covariance = np.cov(
+        frame["true_p0"].to_numpy(), frame["true_delta_p"].to_numpy(), ddof=0
+    )[0, 1]
+    assert abs(covariance) < 1e-10
+    assert (frame["true_delta_p"] > 0).any()
+    assert (frame["true_delta_p"] < 0).any()
+    # Zero linear covariance is not a claim of statistical independence.
 
 def test_invalid_scenario_inputs_and_overlapping_ids_are_rejected(tmp_path):
     base = _base_splits()
