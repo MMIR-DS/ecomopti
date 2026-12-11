@@ -96,10 +96,10 @@ python -m ecomopti.phase1.pipeline
 python -m ecomopti.phase2.build
 ```
 
-Phase 3's research build is retained for reproducibility and software exploration only. It is not a validated targeting policy:
+Phase 3's exploratory runner is retained for reproducibility and software exploration only. It is not a validated targeting policy. After Phase 1 splits exist, run:
 
 ```bash
-python -m ecomopti.phase3.build --model ensemble
+PYTHONPATH=src python scripts/run_phase3_exploratory_pilot.py
 ```
 
 Phase 4 requires a separately constructed artifact that follows the exact schema and metadata contract. No legacy Phase 3 uplift array is accepted:
@@ -146,13 +146,9 @@ Both services bind to loopback. The API rejects non-loopback clients and the das
 
 ## CI and verification
 
-[Latest full PR CI run #273](https://github.com/MMIR-DS/ecomopti/actions/runs/48726211735) passed all five jobs on PR head `41abe6096e4a7a4ca4a8e26e4cd67268f53430d2`:
-- Python 3.9 and Python 3.11 unit-test suites.
-- Phase 1 → Phase 2 artifact integration and Phase 4 known-synthetic-truth workflow/output-boundary assertions.
-- Phase 5 API safety/lifecycle tests, including the regression test for the local API launcher's `src/` import path.
-- Phase 6 dashboard contract tests.
+The last fully green main-branch baseline checked during this review is [CI run #377](https://github.com/MMIR-DS/ecomopti/actions/runs/48735710556), on commit `1fc6ef82e4841a6ce2b1127c7ba434f1674ce4de`. It passed the Python 3.9 and 3.11 unit suites, Phase 1 → Phase 2 → Phase 4 integration, Phase 5 API tests, and Phase 6 dashboard tests.
 
-The CI-generated Phase 4 fixture is test-only. CI success demonstrates code-contract and integration behavior on the synthetic fixture; it is not scientific validation or live runtime/security testing.
+The documentation/portfolio update is tracked in [PR #29](https://github.com/MMIR-DS/ecomopti/pull/29). Its CI must pass on the final PR head before merge. CI success demonstrates software-contract behavior on declared synthetic fixtures; it does not establish causal validity, real campaign impact, production readiness, or external security validation.
 
 ## Not supported
 
