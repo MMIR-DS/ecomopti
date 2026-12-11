@@ -108,10 +108,23 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m ecomopti.phase2.build
+      - name: Export commit-stamped Phase 2 evidence and plots
+        env:
+          PYTHONPATH: src
+        run: python scripts/export_phase2_evidence.py
       - name: Run artifact-dependent Phase 2 tests
         env:
           PYTHONPATH: src
         run: python -m pytest -q -rs tests/test_phase2.py
+      - name: Upload reproducible Phase 2 evidence bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase2-evidence
+          path: |
+            docs/phase2_results.md
+            docs/assets/phase2/*.png
+          if-no-files-found: error
+          retention-days: 30
       - name: Build Phase 4 test-only known-synthetic-truth artifact
         env:
           PYTHONPATH: src
@@ -143,7 +156,7 @@ jobs:
         env:
           PYTHONPATH: src
           ECOMOPTI_PHASE4_ARTIFACT_VAL: artifacts/phase4/ci_known_synthetic_truth_val.csv
-        run: python -m pytest -q tests/test_phase5_integration.py
+        run: python -m pytest -q -rs tests/test_phase5_integration.py
 
   phase5-api:
     name: Phase 5 local API safety and lifecycle tests
@@ -173,7 +186,7 @@ jobs:
       - name: Run Phase 5 API tests
         env:
           PYTHONPATH: src
-        run: python -m pytest -q tests/test_phase5_api.py
+        run: python -m pytest -q -rs tests/test_phase5_api.py
 
   phase6-dashboard:
     name: Phase 6 local dashboard contract tests
