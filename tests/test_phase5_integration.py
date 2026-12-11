@@ -15,6 +15,20 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "artifacts" / "phase4" / "ci_known_synthetic_truth_val.csv"
 
 
+class ClientAddressOverride:
+    """ASGI wrapper to provide a loopback client address on pinned Starlette."""
+
+    def __init__(self, app, address):
+        self.app = app
+        self.address = address
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            scope = dict(scope)
+            scope["client"] = self.address
+        await self.app(scope, receive, send)
+
+
 def test_real_api_request_runs_phase4_subprocess_and_returns_aggregate_only():
     assert FIXTURE.is_file(), "CI known-synthetic-truth fixture must be built first"
 
@@ -22,7 +36,7 @@ def test_real_api_request_runs_phase4_subprocess_and_returns_aggregate_only():
         api._jobs.clear()
         api._active_jobs = 0
 
-    client = TestClient(api.app, client=("127.0.0.1", 12345))
+    client = TestClient(ClientAddressOverride(api.app, ("127.0.0.1", 12345)))
     ready = client.get("/health/ready")
     assert ready.status_code == 200
     assert ready.json()["status"] == "ready"
