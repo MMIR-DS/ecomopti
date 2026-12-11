@@ -126,6 +126,40 @@ def test_risk_orthogonal_effect_has_zero_train_linear_covariance(tmp_path):
     assert (frame["true_delta_p"] < 0).any()
     # Zero linear covariance is not a claim of statistical independence.
 
+def test_parameter_seed_and_assignment_seed_are_independent(tmp_path):
+    base = _base_splits()
+    first = generate_scenario_splits(
+        base, tmp_path / "first", scenario="smooth_heterogeneous",
+        random_seed=101, parameter_seed=7,
+    )
+    assignment_changed = generate_scenario_splits(
+        base, tmp_path / "assignment-changed", scenario="smooth_heterogeneous",
+        random_seed=102, parameter_seed=7,
+    )
+    parameters_changed = generate_scenario_splits(
+        base, tmp_path / "parameters-changed", scenario="smooth_heterogeneous",
+        random_seed=101, parameter_seed=8,
+    )
+    for split_name in ("train", "val", "test"):
+        first_frame = first["splits"][split_name]
+        assignment_frame = assignment_changed["splits"][split_name]
+        parameter_frame = parameters_changed["splits"][split_name]
+        np.testing.assert_allclose(first_frame["true_delta_p"], assignment_frame["true_delta_p"])
+        np.testing.assert_array_equal(first_frame["A"], parameter_frame["A"])
+        assert not np.allclose(first_frame["true_delta_p"], parameter_frame["true_delta_p"])
+        assert not np.array_equal(first_frame["A"], assignment_frame["A"])
+
+
+def test_default_parameter_seed_preserves_nominal_score_coefficients(tmp_path):
+    generated = generate_scenario_splits(
+        _base_splits(), tmp_path, scenario="smooth_heterogeneous",
+        random_seed=1,
+    )
+    assert generated["manifest"]["parameter_seed"] is None
+    assert generated["manifest"]["score_parameters"][
+        "feature_score_coefficients_tenure_charge_monthly"
+    ] == [0.65, -0.45, 0.25]
+
 def test_invalid_scenario_inputs_and_overlapping_ids_are_rejected(tmp_path):
     base = _base_splits()
     with pytest.raises(ValueError, match="scenario"):

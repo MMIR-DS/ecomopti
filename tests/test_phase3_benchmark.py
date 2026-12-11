@@ -5,7 +5,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ecomopti.phase3.research.benchmark import run_meta_learner_benchmark
+from ecomopti.phase3.research.benchmark import (
+    run_meta_learner_benchmark,
+    run_meta_learner_benchmark_suite,
+)
 from ecomopti.phase3.research.scenarios import generate_scenario_splits
 
 
@@ -132,3 +135,32 @@ def test_benchmark_rejects_truth_features_and_misaligned_risk_training_ids(tmp_p
             capacity_fractions=(0.1,),
             n_splits=3,
         )
+
+def test_multiseed_suite_keeps_seed_axes_and_writes_replicate_reports(tmp_path):
+    base = _base_splits(n=360)
+    report = run_meta_learner_benchmark_suite(
+        base,
+        _historical_train(base),
+        ["tenure", "MonthlyCharges", "Contract_Month-to-month"],
+        scenarios=("smooth_heterogeneous",),
+        random_seeds=(5, 6),
+        parameter_seeds=(7,),
+        model_seeds=(11,),
+        capacity_fractions=(0.10,),
+        output_dir=tmp_path / "suite",
+        random_policy_replicates=2,
+        n_splits=3,
+    )
+    assert report["decision_grade"] is False
+    assert report["confirmatory"] is False
+    assert report["total_replicates"] == 2
+    assert report["seed_design"]["random_assignment_outcome_seeds"] == [5, 6]
+    assert report["seed_design"]["parameter_seeds"] == [7]
+    assert report["seed_design"]["model_algorithm_seeds"] == [11]
+    assert len(report["replicate_files"]) == 2
+    for replicate in report["replicate_files"]:
+        assert (tmp_path / "suite" / replicate["benchmark_file"]).exists()
+        assert (tmp_path / "suite" / replicate["scenario_manifest_file"]).exists()
+    summary = report["summary_across_replicates"]["smooth_heterogeneous"]["s"]
+    assert summary["test_effect_metrics"]["cate_rmse_pehe"]["n"] == 2
+    assert (tmp_path / "suite" / "suite_summary.json").exists()

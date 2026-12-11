@@ -47,3 +47,33 @@ For DGP v3, pass the splits returned by generate_v3_splits into the scenario gen
 This runner is an exploratory comparison tool, not a preregistered confirmatory analysis. No acceptance thresholds, MDE, seed counts, or primary operating point are frozen by this implementation. Results remain conditional on the fixed Phase 1 covariate rows and semi-synthetic assumptions. They do not establish real-world causal identification, treatment benefit, customer-level ROI, or production readiness.
 
 Before a confirmatory run, freeze the scenario parameters, seed plan, capacity grid, model-selection procedure, metrics, and acceptance thresholds in a versioned protocol. Do not reuse the locked test split for post-hoc tuning.
+
+
+## Multi-seed exploratory suite
+
+The suite runner keeps three seed axes separate:
+
+- `parameter_seed`: perturbs the response-function score coefficients using a small independent Normal perturbation around the nominal coefficients. This distribution is exploratory and **not** a frozen confirmatory DGP distribution.
+- `random_seed`: redraws treatment assignment and observed outcomes while keeping the response-function parameters fixed.
+- `model_seed`: controls the stochastic learner and risk-model fits while keeping the generated dataset fixed.
+
+Call `run_meta_learner_benchmark_suite` with explicit scenario and seed lists. There are deliberately no default seed counts or default capacity grid.
+
+~~~python
+from ecomopti.phase3.research.benchmark import run_meta_learner_benchmark_suite
+from ecomopti.phase3.research.scenarios import SCENARIOS
+
+suite = run_meta_learner_benchmark_suite(
+    base_splits=base["splits"],
+    historical_train=phase1_splits["train"],
+    feature_names=scenario["manifest"]["source_feature_names"],
+    scenarios=SCENARIOS,
+    parameter_seeds=(101, 202),
+    random_seeds=(11, 22, 33),
+    model_seeds=(7, 17),
+    capacity_fractions=(0.05, 0.10, 0.20),
+    output_dir="reports/phase3/exploratory-suite",
+)
+~~~
+
+The example seed values above are illustrative only; they are not an approved confirmatory seed plan. The suite writes one scenario manifest and benchmark report per replicate plus `suite_summary.json`, which reports means and standard deviations across the supplied seed combinations. These are conditional Monte Carlo summaries on the same fixed Phase 1 rows, not population confidence intervals.
