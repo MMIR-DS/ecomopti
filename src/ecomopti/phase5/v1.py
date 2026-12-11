@@ -10,6 +10,7 @@ import json
 import os
 import threading
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -136,9 +137,27 @@ def _finish_job(job_id: str, function, request_data: dict):
         _jobs[job_id]["status"] = "running"
     try:
         result = function(request_data)
+        report_dir = PROJECT_ROOT / "reports" / "phase5" / "jobs"
+        report_dir.mkdir(parents=True, exist_ok=True)
+        report_path = report_dir / "{}.json".format(job_id)
+        report = {
+            "schema_version": "ecomopti.phase5.run_report.v1",
+            "job_id": job_id,
+            "mode": _jobs[job_id]["mode"],
+            "created_at_utc": datetime.now(timezone.utc).isoformat(),
+            "request_assumptions": request_data,
+            "result": result,
+            "decision_grade": False,
+            "phase3_policy_status": "NO_GO",
+        }
+        report_path.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
+        relative_report_path = str(report_path.relative_to(PROJECT_ROOT))
+        result["report_path"] = relative_report_path
         with _lock:
             if job_id in _jobs:
-                _jobs[job_id].update(status="completed", result=result)
+                _jobs[job_id].update(
+                    status="completed", result=result, report_path=relative_report_path
+                )
     except HTTPException as exc:
         with _lock:
             if job_id in _jobs:
@@ -194,6 +213,12 @@ def _risk_priority_result(data: dict):
         "target": "current_snapshot_Churn_label",
         "objective": "maximize selected snapshot churn-classification score mass under budget and capacity",
         "candidate_count": int(len(frame)),
+        "no_action_baseline": {
+            "selected_count": 0,
+            "budget_used": 0.0,
+            "snapshot_score_mass": 0.0,
+            "evidence_class": "no_action_comparator",
+        },
         "selected_count": int(len(selected)),
         "budget": budget,
         "budget_used": selected_cost,
@@ -273,7 +298,7 @@ def _synthetic_benefit_result(data: dict):
         "budget": budget,
         "margin_rate_assumption": float(data["margin_rate"]),
         "candidate_count": int(len(population)),
-        "risk_only_baseline": risk_metrics,
+        "synthetic_truth_risk_only_baseline": risk_metrics,
         "greedy_approximation": greedy_metrics,
         "oracle_upper_bound": oracle_metrics,
         "random_baseline": random_metrics,
