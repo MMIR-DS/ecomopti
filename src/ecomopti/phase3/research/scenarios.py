@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 
-SCENARIO_VERSION = "1.0"
+SCENARIO_VERSION = "1.1"
 SCENARIOS = (
     "exact_null",
     "constant_benefit",
@@ -88,7 +88,7 @@ def _validate_splits(splits: Mapping[str, pd.DataFrame]) -> tuple[str, ...]:
     return feature_names or ()
 
 
-def _feature_scores(splits: Mapping[str, pd.DataFrame]) -> tuple[dict, dict]:
+def _feature_scores(splits: Mapping[str, pd.DataFrame], coefficients: np.ndarray) -> tuple[dict, dict]:
     """Build deterministic train-standardized feature and risk-orthogonal scores."""
     train = splits["train"]
     charge_mean = float(train["MonthlyCharges"].mean())
@@ -103,7 +103,7 @@ def _feature_scores(splits: Mapping[str, pd.DataFrame]) -> tuple[dict, dict]:
         monthly = frame.get(
             "Contract_Month-to-month", pd.Series(np.zeros(len(frame)), index=frame.index)
         ).to_numpy(dtype=float)
-        scores[name] = 0.65 * z_tenure - 0.45 * z_charge + 0.25 * monthly
+        scores[name] = (\n            float(coefficients[0]) * z_tenure\n            + float(coefficients[1]) * z_charge\n            + float(coefficients[2]) * monthly\n        )
 
     train_p0 = train["true_p0"].to_numpy(dtype=float)
     p0_mean = float(train_p0.mean())
@@ -122,7 +122,7 @@ def _feature_scores(splits: Mapping[str, pd.DataFrame]) -> tuple[dict, dict]:
         ) / residual_scale
 
     params = {
-        "feature_score": "0.65*z_tenure - 0.45*z_monthly_charges + 0.25*month_to_month",
+        "feature_score_coefficients_tenure_charge_monthly": [float(x) for x in coefficients],
         "charge_mean_train": charge_mean,
         "charge_scale_train": charge_scale,
         "tenure_mean_train": tenure_mean,
