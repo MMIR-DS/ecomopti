@@ -8,3 +8,4 @@ joblib
 pyyaml
 pandera
 scikit-survival
+PuLP>=2.7,<3
