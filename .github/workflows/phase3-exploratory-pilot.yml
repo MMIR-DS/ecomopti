@@ -6,13 +6,11 @@ on:
       - research/phase3-pilot-run-20261211
     paths:
       - scripts/run_phase3_exploratory_pilot.py
-      - .github/workflows/phase3-exploratory-pilot.yml
   pull_request:
     branches:
       - main
     paths:
       - scripts/run_phase3_exploratory_pilot.py
-      - .github/workflows/phase3-exploratory-pilot.yml
   workflow_dispatch:
 
 permissions:
@@ -71,12 +69,15 @@ jobs:
               "",
               "Results are conditional on the fixed Phase 1 customer rows and the stated semi-synthetic DGP.",
               "",
-              "| Scenario | Learner | Test CATE RMSE / PEHE | CATE net value / eligible at 10% | Risk-only net value / eligible at 10% |",
+              "| Scenario | Learner | Test CATE RMSE / PEHE | Predicted effect SD | Predicted positive net-value fraction | CATE net value / eligible at 10% | Risk-only net value / eligible at 10% |",
               "|---|---|---:|---:|---:|",
           ]
           for scenario, learners in report["summary_across_replicates"].items():
               for learner, values in learners.items():
-                  effect = values["test_effect_metrics"]["cate_rmse_pehe"]
+                  effect_metrics = values["test_effect_metrics"]
+                  effect = effect_metrics["cate_rmse_pehe"]
+                  effect_sd = effect_metrics["predicted_effect_std"]
+                  positive_net_fraction = effect_metrics["predicted_net_value_positive_fraction"]
                   policies = values["test_policy_metrics"].get("0.100000", {})
                   cate = policies.get("cate_policy", {}).get("true_incremental_net_value_per_eligible", {})
                   risk = policies.get("risk_only", {}).get("true_incremental_net_value_per_eligible", {})
@@ -85,7 +86,8 @@ jobs:
                           return "n/a"
                       return f'{item["mean"]:.4f} ± {item["std"]:.4f} (n={item["n"]})'
                   lines.append(
-                      f"| {scenario} | {learner.upper()} | {fmt(effect)} | {fmt(cate)} | {fmt(risk)} |"
+                      f"| {scenario} | {learner.upper()} | {fmt(effect)} | {fmt(effect_sd)} | "
+                      f"{fmt(positive_net_fraction)} | {fmt(cate)} | {fmt(risk)} |"
                   )
           lines += [
               "",
