@@ -3,10 +3,17 @@ name: Phase 3 exploratory benchmark pilot
 on:
   push:
     branches:
+      - main
       - research/phase3-pilot-run-20261211
+    paths:
+      - scripts/run_phase3_exploratory_pilot.py
+      - .github/workflows/phase3-exploratory-pilot.yml
   pull_request:
     branches:
       - main
+    paths:
+      - scripts/run_phase3_exploratory_pilot.py
+      - .github/workflows/phase3-exploratory-pilot.yml
   workflow_dispatch:
 
 permissions:
