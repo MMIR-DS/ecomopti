@@ -242,6 +242,8 @@ class TestSurvivalModels:
         if (MODELS_DIR / "rsf_feature_importance.csv").exists():
             df = pd.read_csv(MODELS_DIR / "rsf_feature_importance.csv")
             assert len(df) > 0
+            assert set(df["evaluation_split"]) == {"val"}
+            assert set(df["scoring_metric"]) == {"estimator_default_score"}
 
 
 class TestCLVModel:
@@ -262,7 +264,7 @@ class TestCLVModel:
             assert "proxy_target" in df.columns
             assert "actual_clv" not in df.columns
             assert "predicted_clv_proxy" in df.columns
-            assert "predicted_clv" in df.columns
+            assert "predicted_clv" not in df.columns
             assert len(df) > 0
     
     def test_clv_predictions_reasonable(self):
