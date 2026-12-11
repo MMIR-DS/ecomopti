@@ -1,0 +1,222 @@
+"""Research-only CATE meta-learners with a common sklearn base learner.
+
+All effects use tau(x) = E[Y(1) - Y(0) | X=x]. For churn outcomes where
+Y=1 denotes churn, negative effects indicate beneficial treatment.
+"""
+from __future__ import annotations
+
+import numpy as np
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold
+
+
+SUPPORTED_LEARNERS = ("s", "t", "x", "r", "dr")
+PROPENSITY_CLIP = (0.05, 0.95)
+
+
+def _hgb(seed: int) -> HistGradientBoostingRegressor:
+    return HistGradientBoostingRegressor(
+        learning_rate=0.06,
+        max_iter=80,
+        max_leaf_nodes=7,
+        min_samples_leaf=15,
+        l2_regularization=1.0,
+        early_stopping=False,
+        random_state=seed,
+    )
+
+
+def _propensity_model(seed: int) -> LogisticRegression:
+    return LogisticRegression(
+        C=1.0, max_iter=3000, solver="lbfgs", random_state=seed
+    )
+
+
+def _validate_training_data(X, A, Y):
+    x = np.asarray(X, dtype=float)
+    a = np.asarray(A).reshape(-1)
+    y = np.asarray(Y, dtype=float).reshape(-1)
+    if x.ndim != 2 or x.shape[0] == 0 or x.shape[1] == 0:
+        raise ValueError("X must be a non-empty two-dimensional feature matrix.")
+    if not np.isfinite(x).all():
+        raise ValueError("X must contain only finite values.")
+    if len(a) != len(x) or len(y) != len(x):
+        raise ValueError("X, A and Y must have aligned row counts.")
+    if not np.isin(a, [0, 1]).all() or set(np.unique(a)) != {0, 1}:
+        raise ValueError("A must contain both binary treatment arms 0 and 1.")
+    if not np.isfinite(y).all() or not np.isin(y, [0.0, 1.0]).all():
+        raise ValueError("Y must contain finite binary outcomes 0 and 1.")
+    return x, a.astype(int), y
+
+
+def _validate_prediction_data(X, n_features):
+    x = np.asarray(X, dtype=float)
+    if x.ndim != 2 or x.shape[1] != n_features or not np.isfinite(x).all():
+        raise ValueError("Prediction X must be finite and match the fitted feature count.")
+    return x
+
+
+class MetaLearner:
+    """S-, T-, X-, R- or DR-Learner using shared HistGradientBoosting bases."""
+
+    def __init__(self, kind: str, random_state: int = 42, n_splits: int = 5):
+        if kind not in SUPPORTED_LEARNERS:
+            raise ValueError(f"kind must be one of {SUPPORTED_LEARNERS}")
+        if n_splits < 2:
+            raise ValueError("n_splits must be at least 2.")
+        self.kind = kind
+        self.random_state = int(random_state)
+        self.n_splits = int(n_splits)
+        self.diagnostics_ = {}
+
+    def _cross_fitted_nuisance(self, X, A, Y, *, include_marginal=False):
+        counts = np.bincount(A, minlength=2)
+        if counts.min() < self.n_splits:
+            raise ValueError("Each treatment arm must have at least n_splits rows.")
+
+        e_hat = np.zeros(len(Y), dtype=float)
+        m_hat = np.zeros(len(Y), dtype=float) if include_marginal else None
+        mu0_hat = np.zeros(len(Y), dtype=float) if not include_marginal else None
+        mu1_hat = np.zeros(len(Y), dtype=float) if not include_marginal else None
+        splitter = StratifiedKFold(
+            n_splits=self.n_splits, shuffle=True, random_state=self.random_state
+        )
+
+        for fold, (fit_idx, hold_idx) in enumerate(splitter.split(X, A)):
+            propensity = _propensity_model(self.random_state + fold)
+            propensity.fit(X[fit_idx], A[fit_idx])
+            e_hat[hold_idx] = propensity.predict_proba(X[hold_idx])[:, 1]
+
+            if include_marginal:
+                outcome = _hgb(self.random_state + 100 + fold)
+                outcome.fit(X[fit_idx], Y[fit_idx])
+                m_hat[hold_idx] = outcome.predict(X[hold_idx])
+            else:
+                for arm, target in ((0, mu0_hat), (1, mu1_hat)):
+                    arm_idx = fit_idx[A[fit_idx] == arm]
+                    if len(arm_idx) < 10:
+                        raise ValueError(f"Insufficient training rows in arm {arm}.")
+                    outcome = _hgb(self.random_state + 100 + fold * 2 + arm)
+                    outcome.fit(X[arm_idx], Y[arm_idx])
+                    target[hold_idx] = outcome.predict(X[hold_idx])
+
+        return e_hat, m_hat, mu0_hat, mu1_hat
+
+    def fit(self, X, A, Y):
+        x, a, y = _validate_training_data(X, A, Y)
+        counts = np.bincount(a, minlength=2)
+        if counts.min() < 10:
+            raise ValueError("Each treatment arm must contain at least 10 rows.")
+        self.n_features_in_ = x.shape[1]
+        self.diagnostics_ = {"n_control": int(counts[0]), "n_treated": int(counts[1])}
+
+        if self.kind == "s":
+            self.model_ = _hgb(self.random_state)
+            self.model_.fit(np.column_stack([x, a]), y)
+
+        elif self.kind == "t":
+            self.mu0_ = _hgb(self.random_state)
+            self.mu1_ = _hgb(self.random_state + 1)
+            self.mu0_.fit(x[a == 0], y[a == 0])
+            self.mu1_.fit(x[a == 1], y[a == 1])
+
+        elif self.kind == "x":
+            self.mu0_ = _hgb(self.random_state)
+            self.mu1_ = _hgb(self.random_state + 1)
+            self.mu0_.fit(x[a == 0], y[a == 0])
+            self.mu1_.fit(x[a == 1], y[a == 1])
+
+            # Impute treatment effects using the opposite arm's outcome model.
+            d0 = self.mu1_.predict(x[a == 0]) - y[a == 0]
+            d1 = y[a == 1] - self.mu0_.predict(x[a == 1])
+            self.tau0_ = _hgb(self.random_state + 2)
+            self.tau1_ = _hgb(self.random_state + 3)
+            self.tau0_.fit(x[a == 0], d0)
+            self.tau1_.fit(x[a == 1], d1)
+
+            self.propensity_ = _propensity_model(self.random_state + 4)
+            self.propensity_.fit(x, a)
+            raw_e = self.propensity_.predict_proba(x)[:, 1]
+            self.diagnostics_.update({
+                "propensity_min": float(raw_e.min()),
+                "propensity_max": float(raw_e.max()),
+            })
+
+        elif self.kind == "r":
+            raw_e, m_hat, _, _ = self._cross_fitted_nuisance(
+                x, a, y, include_marginal=True
+            )
+            e_hat = np.clip(raw_e, *PROPENSITY_CLIP)
+            treatment_residual = a - e_hat
+            outcome_residual = y - m_hat
+            weights = treatment_residual ** 2
+            pseudo_outcome = outcome_residual / treatment_residual
+            if not np.isfinite(pseudo_outcome).all() or not np.isfinite(weights).all():
+                raise ValueError("R-Learner generated non-finite residualized targets.")
+            self.model_ = _hgb(self.random_state + 500)
+            self.model_.fit(x, pseudo_outcome, sample_weight=weights)
+            self.diagnostics_.update({
+                "raw_propensity_min": float(raw_e.min()),
+                "raw_propensity_max": float(raw_e.max()),
+                "propensity_clipped_fraction": float(
+                    ((raw_e < PROPENSITY_CLIP[0]) | (raw_e > PROPENSITY_CLIP[1])).mean()
+                ),
+                "r_loss_weight_sum": float(weights.sum()),
+                "r_loss_effective_sample_size": float(
+                    weights.sum() ** 2 / np.square(weights).sum()
+                ),
+            })
+
+        elif self.kind == "dr":
+            raw_e, _, mu0_hat, mu1_hat = self._cross_fitted_nuisance(
+                x, a, y, include_marginal=False
+            )
+            e_hat = np.clip(raw_e, *PROPENSITY_CLIP)
+            pseudo_outcome = (
+                mu1_hat - mu0_hat
+                + a * (y - mu1_hat) / e_hat
+                - (1 - a) * (y - mu0_hat) / (1 - e_hat)
+            )
+            if not np.isfinite(pseudo_outcome).all():
+                raise ValueError("DR-Learner generated non-finite pseudo-outcomes.")
+            self.model_ = _hgb(self.random_state + 500)
+            self.model_.fit(x, pseudo_outcome)
+            self.diagnostics_.update({
+                "raw_propensity_min": float(raw_e.min()),
+                "raw_propensity_max": float(raw_e.max()),
+                "propensity_clipped_fraction": float(
+                    ((raw_e < PROPENSITY_CLIP[0]) | (raw_e > PROPENSITY_CLIP[1])).mean()
+                ),
+                "dr_pseudo_outcome_std": float(pseudo_outcome.std()),
+            })
+
+        self.is_fitted_ = True
+        return self
+
+    def effect(self, X) -> np.ndarray:
+        if not getattr(self, "is_fitted_", False):
+            raise RuntimeError("Call fit before effect.")
+        x = _validate_prediction_data(X, self.n_features_in_)
+
+        if self.kind == "s":
+            treated = self.model_.predict(np.column_stack([x, np.ones(len(x))]))
+            control = self.model_.predict(np.column_stack([x, np.zeros(len(x))]))
+            return np.asarray(treated - control, dtype=float)
+
+        if self.kind == "t":
+            return np.asarray(self.mu1_.predict(x) - self.mu0_.predict(x), dtype=float)
+
+        if self.kind == "x":
+            e_hat = np.clip(
+                self.propensity_.predict_proba(x)[:, 1], *PROPENSITY_CLIP
+            )
+            tau0 = self.tau0_.predict(x)
+            tau1 = self.tau1_.predict(x)
+            return np.asarray(e_hat * tau0 + (1.0 - e_hat) * tau1, dtype=float)
+
+        return np.asarray(self.model_.predict(x), dtype=float)
+
+    def predict_effect(self, X) -> np.ndarray:
+        """Alias for effect, for sklearn-like calling conventions."""
+        return self.effect(X)
