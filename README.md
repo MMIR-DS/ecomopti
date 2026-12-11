@@ -17,7 +17,8 @@ Phase 3's NO-GO is scoped to the tested estimator/policy procedures and availabl
 
 ## Scientific and business boundaries
 
-- Phase 2's CLV target is a survival-derived proxy, not observed customer lifetime value or realized revenue.
+- Phase 2's target is S(6) × MonthlyCharges × 6: a terminal-survival-weighted charge proxy, not expected recurring contribution, observed customer lifetime value, realized revenue, or a validated CLV estimate. Artifacts use proxy_target and predicted_clv_proxy; no actual_clv alias is emitted.
+- Phase 1 derives E from current Churn status and T from reported tenure in the public snapshot. Event dates, account-start dates, extraction date, and cohort sampling design are not supplied; survival results are exploratory and may be affected by prevalent-cohort/length bias.
 - Phase 4 requires an explicit, customer-ID-keyed artifact containing six-month synthetic churn probabilities with and without intervention, plus synthetic treatment costs and metadata.
 - The synthetic margin rate is an assumption, not a measured company margin.
 - Phase 4 compares a risk-only baseline, greedy approximation, random feasible allocations, and an exact ILP oracle upper-bound using known synthetic truth.
@@ -148,7 +149,9 @@ Both services bind to loopback. The API rejects non-loopback clients and the das
 
 The last fully green main-branch baseline checked during this review is [CI run #377](https://github.com/MMIR-DS/ecomopti/actions/runs/48735710556), on commit `1fc6ef82e4841a6ce2b1127c7ba434f1674ce4de`. It passed the Python 3.9 and 3.11 unit suites, Phase 1 → Phase 2 → Phase 4 integration, Phase 5 API tests, and Phase 6 dashboard tests.
 
-The documentation/portfolio update is tracked in [PR #29](https://github.com/MMIR-DS/ecomopti/pull/29). Its [CI run #48749960648](https://github.com/MMIR-DS/ecomopti/actions/runs/48749960648) passed all five jobs on PR head `737acb4b4471f3cd7d224846117e07a14082314a`. CI success demonstrates software-contract behavior on declared synthetic fixtures; it does not establish causal validity, real campaign impact, production readiness, or external security validation.
+The documentation/portfolio update is tracked in [PR #29](https://github.com/MMIR-DS/ecomopti/pull/29). Its final [CI run #48750451569](https://github.com/MMIR-DS/ecomopti/actions/runs/48750451569) passed all five jobs on PR head `cb1a8540abbcebadcd57422180e5fa17921d6d72`. CI success demonstrates software-contract behavior on declared synthetic fixtures; it does not establish causal validity, real campaign impact, production readiness, or external security validation.
+
+The current Phase 3 pilot evidence and immutable run/commit/digest references are recorded in [the evidence provenance record](docs/phase3_evidence_provenance.md). That record supersedes earlier summaries whose run metadata does not match the latest pilot.
 
 ## Not supported
 
