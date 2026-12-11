@@ -3,7 +3,6 @@
 
 # Phase 3 exploratory causal/uplift research extras.
 econml==0.15.0
-causalml==0.15.0
-pydantic==2.5.0
+pydantic==2.10.4
 pydantic-settings==2.1.0
 optuna==3.4.0
