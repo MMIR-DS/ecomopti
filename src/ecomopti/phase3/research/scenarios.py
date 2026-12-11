@@ -292,7 +292,7 @@ def generate_scenario_splits(
         },
         "limitations": [
             "Fixed Phase 1 covariate rows; repeated seeds do not quantify new-population uncertainty.",
-            "Risk-orthogonal means zero linear covariance with true_p0 on train by construction, not statistical independence.",
+            "Risk-orthogonal true_delta_p has zero linear covariance with true_p0 on train by construction; this is not statistical independence.",
             "Potential-outcome truth columns are evaluation-only and must never enter learner features.",
             "All economics are synthetic and do not establish real campaign value or ROI.",
         ],
