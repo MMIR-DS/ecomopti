@@ -15,6 +15,12 @@
 - The source commit is the exact workflow head recorded in the artifact metadata; it is distinct from the later main merge commit and PR #29 CI head.
 - The workflow artifact has limited retention. The run ID and digest above are the evidence identifiers to use when the artifact is available.
 
+## Holdout contamination disclosure
+
+**The Phase 1 test split is not an untouched holdout.** The independent audit identified repeated exploratory evaluation of this split across Phase 3 pilot iterations. The exact contents of every earlier workflow run have not all been independently reconstructed; therefore this report does not claim a one-time test evaluation or a clean test-set estimate. All values below are historical exploratory diagnostics conditional on the fixed Phase 1 rows and must not be used for model selection, confirmatory inference, or a future GO claim.
+
+The benchmark runner has been changed to evaluate validation only. The historical test split is deliberately excluded from subsequent benchmark runs. This does not restore its independence.
+
 ## Main observations
 
 1. **Exact null:** the true treatment effect is zero. The S-Learner produced little predicted-effect variation and selected no customers at the 10% capacity setting. T-, X-, R-, and DR-Learners produced apparent effect variation and selected customers despite the null; their simulated policy value was negative.
@@ -42,4 +48,4 @@ Any future causal-targeting investigation is a new research phase. It should sta
 
 An earlier detailed summary referenced run 48734336682, head 2eb38f8…, and digest b630259…. Those values do not identify the latest pilot documented here and are superseded. The canonical current pilot references are run 48735823240 and digest d2d1711aabb1e6da9674e098bcef294ff7788ee6a0877967db26aac857384d13.
 
-The latest fully green PR #29 CI baseline is separate from the pilot: [run #48750451569](https://github.com/MMIR-DS/ecomopti/actions/runs/48750451569), PR head cb1a8540abbcebadcd57422180e5fa17921d6d72, merged as 43ec3f1a342ae9052725ceb1a63fbaca9890dbf0. CI verifies software contracts and synthetic fixtures, not scientific validity.
+The original test split was evaluated more than once in exploratory pilot work; it is now marked contaminated. The latest fully green PR #29 CI baseline is separate from the pilot: [run #48750451569](https://github.com/MMIR-DS/ecomopti/actions/runs/48750451569), PR head cb1a8540abbcebadcd57422180e5fa17921d6d72, merged as 43ec3f1a342ae9052725ceb1a63fbaca9890dbf0. CI verifies software contracts and synthetic fixtures, not scientific validity.
