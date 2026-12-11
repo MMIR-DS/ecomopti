@@ -145,7 +145,7 @@ def test_parameter_seed_and_assignment_seed_are_independent(tmp_path):
         assignment_frame = assignment_changed["splits"][split_name]
         parameter_frame = parameters_changed["splits"][split_name]
         np.testing.assert_allclose(first_frame["true_delta_p"], assignment_frame["true_delta_p"])
-        np.testing.assert_array_equal(first_frame["A"], parameters_frame["A"])
+        np.testing.assert_array_equal(first_frame["A"], parameter_frame["A"])
         assert not np.allclose(first_frame["true_delta_p"], parameter_frame["true_delta_p"])
         assert not np.array_equal(first_frame["A"], assignment_frame["A"])
 
