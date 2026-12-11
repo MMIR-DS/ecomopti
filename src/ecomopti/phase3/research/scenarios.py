@@ -65,7 +65,7 @@ def _validate_splits(splits: Mapping[str, pd.DataFrame]) -> tuple[str, ...]:
             raise ValueError(f"{split_name}: customerID overlaps another split")
         seen_ids.update(ids)
 
-        current_features = tuple(c for c in frame.columns if c not in _NONFEATURE_COLUMNS)
+        current_features = tuple(\n            c for c in frame.columns\n            if c not in _NONFEATURE_COLUMNS and not c.startswith(("true_", "synthetic_"))\n        )
         if feature_names is None:
             feature_names = current_features
         elif current_features != feature_names:
