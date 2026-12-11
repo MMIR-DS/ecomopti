@@ -1,8 +1,11 @@
 import json
 import subprocess
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+
+from ecomopti.phase4 import engine
 
 from ecomopti.phase5 import main as api
 
@@ -27,8 +30,27 @@ def local_client():
 def configure_artifact(tmp_path, monkeypatch):
     artifact = tmp_path / "artifacts" / "phase4" / "truth.csv"
     artifact.parent.mkdir(parents=True)
-    artifact.write_text("synthetic fixture", encoding="utf-8")
+    ids = ["C1", "C2"]
+    pd.DataFrame({
+        "customerID": ids,
+        "base_churn_probability": [0.3, 0.2],
+        "treated_churn_probability": [0.2, 0.25],
+        "treatment_cost": [4.0, 3.0],
+        "artifact_type": ["synthetic_six_month_p0_p1"] * 2,
+        "estimand": ["six_month_churn_probability"] * 2,
+        "horizon_months": [6, 6],
+        "split": ["val", "val"],
+        "source_commit": ["abc123"] * 2,
+        "truth_status": ["known_synthetic_truth"] * 2,
+    }).to_csv(artifact, index=False)
+    split_dir = tmp_path / "splits"
+    split_dir.mkdir()
+    pd.DataFrame({
+        "customerID": ids,
+        "MonthlyCharges": [100.0, 50.0],
+    }).to_csv(split_dir / "val.csv", index=False)
     monkeypatch.setattr(api, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(engine, "SPLITS_DIR", split_dir)
     monkeypatch.setenv("ECOMOPTI_PHASE4_ARTIFACT_VAL", "artifacts/phase4/truth.csv")
     return artifact
 
@@ -61,6 +83,16 @@ def test_readiness_requires_in_repo_artifact(tmp_path, monkeypatch, local_client
 
     monkeypatch.setenv("ECOMOPTI_PHASE4_ARTIFACT_VAL", "../../outside.csv")
     assert local_client.get("/health/ready").json()["status"] == "not_ready"
+
+
+def test_readiness_rejects_existing_but_invalid_artifact(tmp_path, monkeypatch, local_client):
+    artifact = configure_artifact(tmp_path, monkeypatch)
+    artifact.write_text("not a valid Phase 4 artifact", encoding="utf-8")
+    response = local_client.get("/health/ready")
+    assert response.json()["status"] == "not_ready"
+    assert response.json()["phase4_artifact_configured"] is False
+
+
 
 
 def test_simulation_uses_phase4_contract_and_returns_aggregate_only(
