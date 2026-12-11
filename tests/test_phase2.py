@@ -260,7 +260,8 @@ class TestCLVModel:
             
             df = pd.read_csv(path)
             assert "proxy_target" in df.columns
-            assert "actual_clv" in df.columns  # legacy Phase 4 compatibility
+            assert "actual_clv" not in df.columns
+            assert "predicted_clv_proxy" in df.columns
             assert "predicted_clv" in df.columns
             assert len(df) > 0
     
@@ -269,12 +270,12 @@ class TestCLVModel:
         df = pd.read_csv(ARTIFACTS_DIR / "clv_test_predictions.csv")
         
         # No negative CLV
-        assert (df["actual_clv"] >= 0).all()
-        assert (df["predicted_clv"] >= 0).all()
+        assert (df["proxy_target"] >= 0).all()
+        assert (df["predicted_clv_proxy"] >= 0).all()
         
         # This is a derived proxy reconstruction, not an observed-outcome accuracy test.
-        assert np.isfinite(df["actual_clv"]).all()
-        assert np.isfinite(df["predicted_clv"]).all()
+        assert np.isfinite(df["proxy_target"]).all()
+        assert np.isfinite(df["predicted_clv_proxy"]).all()
     
     def test_clv_metrics_exist(self):
         """CLV evaluation metrics should be saved."""
