@@ -22,11 +22,7 @@ from .config import (
 from .data_loader import load_processed, get_cached_survival
 from .utils import safe_load_model
 
-try:
-    import lightgbm as lgb
-    HAS_LGB = True
-except ImportError:
-    HAS_LGB = False
+import lightgbm as lgb
 
 logger = logging.getLogger("phase2.train_clv")
 
@@ -79,22 +75,14 @@ def main():
     X_train = feature_selector.transform(X_train_raw)
     X_train_df = pd.DataFrame(X_train, columns=selected_features, index=train.index)
     
-    # Train model (LightGBM or fallback)
-    if HAS_LGB:
-        model = lgb.LGBMRegressor(
-            n_estimators=500,
-            learning_rate=0.05,
-            random_state=RANDOM_STATE,
-            n_jobs=-1
-        )
-    else:
-        from sklearn.ensemble import RandomForestRegressor
-        model = RandomForestRegressor(
-            n_estimators=RSF_N_ESTIMATORS,
-            random_state=RANDOM_STATE,
-            n_jobs=-1,
-            max_depth=10
-        )
+    # The estimator is fixed by the Phase 2 dependency manifest. No silent
+    # RandomForest fallback is allowed because it changes the trained model.
+    model = lgb.LGBMRegressor(
+        n_estimators=500,
+        learning_rate=0.05,
+        random_state=RANDOM_STATE,
+        n_jobs=-1
+    )
     
     logger.info(f"Training {model.__class__.__name__}...")
     model.fit(X_train_df, y_train)
