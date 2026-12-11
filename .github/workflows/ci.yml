@@ -178,6 +178,38 @@ jobs:
           ECOMOPTI_PHASE4_ARTIFACT_VAL: artifacts/phase4/known_synthetic_truth_val.csv
         run: python -m pytest -q -rs tests/test_phase5_integration.py
 
+  commit-phase2-evidence:
+    name: Commit generated Phase 2 evidence bundle
+    needs: phase2-integration
+    if: github.event_name == 'push' && github.ref == 'refs/heads/remediation/independent-audit-20261211' && !contains(github.event.head_commit.message, '[phase2-evidence]')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out remediation branch
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Download generated Phase 2 evidence
+        uses: actions/download-artifact@v7
+        with:
+          name: phase2-evidence
+          path: phase2-evidence
+      - name: Publish generated report and plots
+        run: |
+          cp phase2-evidence/phase2_results.md docs/phase2_results.md
+          mkdir -p docs/assets/phase2
+          cp phase2-evidence/assets/phase2/*.png docs/assets/phase2/
+          git add docs/phase2_results.md docs/assets/phase2
+          if git diff --cached --quiet; then
+            echo "Phase 2 evidence is already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs(phase2): publish reproducible metrics and plots [phase2-evidence]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
   phase5-api:
     name: Phase 5 local API safety and lifecycle tests
     runs-on: ubuntu-22.04
