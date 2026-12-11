@@ -322,27 +322,55 @@ def v1_liveness():
 
 @router.get("/health/ready")
 def v1_readiness():
-    classifier_ready = METRICS_PATH.is_file() and (PREDICTIONS_DIR / "churn_predictions_val.csv").is_file()
-    survival_ready = (PROJECT_ROOT / "models" / "phase2" / "val_metrics.json").is_file() and (
-        PROJECT_ROOT / "models" / "phase2" / "rsf_metrics.json"
-    ).is_file()
+    try:
+        _load_classifier("val")
+        classifier_ready = True
+    except Exception:
+        classifier_ready = False
+
+    cox_path = PROJECT_ROOT / "models" / "phase2" / "val_metrics.json"
+    rsf_path = PROJECT_ROOT / "models" / "phase2" / "rsf_metrics.json"
+    survival_ready = False
+    try:
+        cox_metrics = json.loads(cox_path.read_text(encoding="utf-8"))
+        rsf_metrics = json.loads(rsf_path.read_text(encoding="utf-8"))
+        rsf_validation = rsf_metrics.get("val", rsf_metrics)
+        survival_ready = (
+            np.isfinite(float(cox_metrics["c_index"]))
+            and np.isfinite(float(rsf_validation["c_index"]))
+        )
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+        survival_ready = False
+
     artifact = os.getenv("ECOMOPTI_PHASE4_ARTIFACT_VAL", str(PHASE4_DEFAULT))
     artifact_path = Path(artifact)
     if not artifact_path.is_absolute():
         artifact_path = PROJECT_ROOT / artifact_path
+    synthetic_ready = False
+    solver_available = False
     try:
-        artifact_path.resolve(strict=True).relative_to(PROJECT_ROOT.resolve(strict=True))
-        synthetic_ready = artifact_path.is_file()
-    except (OSError, ValueError):
+        resolved = artifact_path.resolve(strict=True)
+        resolved.relative_to(PROJECT_ROOT.resolve(strict=True))
+        if resolved.is_file():
+            engine.load_economic_population(str(resolved), "val", margin_rate=0.0)
+            import pulp
+            solver_available = bool(pulp.PULP_CBC_CMD(msg=False).available())
+            synthetic_ready = solver_available
+    except Exception:
         synthetic_ready = False
+        solver_available = False
+
+    ready_count = sum((classifier_ready, survival_ready, synthetic_ready))
+    status = "ready" if ready_count == 3 else ("partially_ready" if ready_count else "not_ready")
     return {
-        "status": "ready" if classifier_ready else "partially_ready",
+        "status": status,
         "classifier_artifacts_ready": classifier_ready,
         "survival_artifacts_ready": survival_ready,
-        "synthetic_truth_artifact_present": synthetic_ready,
+        "synthetic_truth_artifact_valid": synthetic_ready,
+        "solver_available": solver_available,
         "phase3_policy_status": "NO_GO",
         "decision_grade": False,
-        "note": "Readiness is an artifact-presence check, not scientific or production approval.",
+        "note": "Readiness validates configured artifact contracts and solver availability; it is not scientific or production approval.",
     }
 
 
