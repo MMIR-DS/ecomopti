@@ -28,7 +28,7 @@ SCENARIOS = (
 )
 _SPLIT_ORDER = ("train", "val", "test")
 _NONFEATURE_COLUMNS = {
-    "customerID", "A", "Y", "true_propensity", "true_p0", "true_p1",
+    "customerID", "E", "T", "Churn", "A", "Y", "true_propensity", "true_p0", "true_p1",
     "true_delta_p", "true_effect_y1_minus_y0", "true_incremental_net_value",
     "synthetic_value_at_risk", "synthetic_treatment_cost",
 }
@@ -106,7 +106,12 @@ def _feature_scores(splits: Mapping[str, pd.DataFrame]) -> tuple[dict, dict]:
         scores[name] = 0.65 * z_tenure - 0.45 * z_charge + 0.25 * monthly
 
     train_p0 = train["true_p0"].to_numpy(dtype=float)
-    slope, intercept = np.polyfit(train_p0, scores["train"], deg=1)
+    p0_mean = float(train_p0.mean())
+    score_mean = float(scores["train"].mean())
+    centered_p0 = train_p0 - p0_mean
+    denominator = float(np.dot(centered_p0, centered_p0))
+    slope = float(np.dot(centered_p0, scores["train"] - score_mean) / denominator) if denominator > 1e-12 else 0.0
+    intercept = score_mean - slope * p0_mean
     residual_train = scores["train"] - (slope * train_p0 + intercept)
     residual_mean = float(residual_train.mean())
     residual_scale = max(float(residual_train.std()), 1e-8)
@@ -143,6 +148,9 @@ def _scenario_response(
     *,
     train_p0_mean: float,
     train_p0_scale: float,
+    risk_orthogonal_effect_slope: float,
+    risk_orthogonal_effect_intercept: float,
+    risk_orthogonal_effect_scale: float,
     amplitude: float,
     sparse_threshold: float,
     mechanism_shift: float,
@@ -157,7 +165,12 @@ def _scenario_response(
         risk_z = _standardize(p0, train_p0_mean, train_p0_scale)
         return amplitude * (0.5 + 0.5 * np.tanh(risk_z))
     if scenario == "risk_orthogonal":
-        return amplitude * (0.5 + 0.5 * np.tanh(risk_orthogonal_score))
+        raw_effect = np.tanh(risk_orthogonal_score)
+        residual = raw_effect - (
+            risk_orthogonal_effect_slope * p0
+            + risk_orthogonal_effect_intercept
+        )
+        return amplitude * residual / risk_orthogonal_effect_scale
     if scenario == "sparse_benefit":
         return amplitude * (score >= sparse_threshold).astype(float)
     if scenario == "mixed_benefit_harm":
@@ -166,7 +179,6 @@ def _scenario_response(
         shift = 0.0 if split_name == "train" else mechanism_shift
         return amplitude * (0.5 + 0.5 * np.tanh(score + shift))
     raise ValueError(f"unknown scenario: {scenario}")
-
 
 def generate_scenario_splits(
     base_splits: Mapping[str, pd.DataFrame],
@@ -201,6 +213,19 @@ def generate_scenario_splits(
     train_p0_scale = max(float(train_p0.std()), 1e-8)
     sparse_threshold = float(np.quantile(scores["train"], sparse_quantile))
 
+    raw_orthogonal_train = np.tanh(scores["train_risk_orthogonal"])
+    centered_p0 = train_p0 - train_p0_mean
+    p0_ss = float(np.dot(centered_p0, centered_p0))
+    orthogonal_slope = (
+        float(np.dot(centered_p0, raw_orthogonal_train - raw_orthogonal_train.mean()) / p0_ss)
+        if p0_ss > 1e-12 else 0.0
+    )
+    orthogonal_intercept = float(raw_orthogonal_train.mean() - orthogonal_slope * train_p0_mean)
+    orthogonal_train_residual = raw_orthogonal_train - (
+        orthogonal_slope * train_p0 + orthogonal_intercept
+    )
+    orthogonal_scale = max(float(np.max(np.abs(orthogonal_train_residual))), 1e-8)
+
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     result = {}
@@ -212,6 +237,9 @@ def generate_scenario_splits(
             scores[f"{split_name}_risk_orthogonal"], p0,
             train_p0_mean=train_p0_mean,
             train_p0_scale=train_p0_scale,
+            risk_orthogonal_effect_slope=orthogonal_slope,
+            risk_orthogonal_effect_intercept=orthogonal_intercept,
+            risk_orthogonal_effect_scale=orthogonal_scale,
             amplitude=effect_amplitude,
             sparse_threshold=sparse_threshold,
             mechanism_shift=mechanism_shift,
@@ -264,6 +292,16 @@ def generate_scenario_splits(
         "score_parameters": score_parameters,
         "train_p0_mean": train_p0_mean,
         "train_p0_scale": train_p0_scale,
+        "risk_orthogonal_effect_projection": {
+            "method": "train_only_linear_projection_of_raw_effect_on_true_p0",
+            "slope": orthogonal_slope,
+            "intercept": orthogonal_intercept,
+            "residual_scale_max_abs_train": orthogonal_scale,
+            "train_covariance_after_projection": float(np.mean(
+                (train_p0 - train_p0_mean) * (orthogonal_train_residual - orthogonal_train_residual.mean())
+            )),
+            "scope_note": "zero linear covariance of true_delta_p with true_p0 on train by construction; not statistical independence",
+        },
         "achieved": {
             split_name: {
                 "mean_true_delta_p": float(result[split_name]["true_delta_p"].mean()),
@@ -287,7 +325,7 @@ def generate_scenario_splits(
         },
         "limitations": [
             "Fixed Phase 1 covariate rows; repeated seeds do not quantify new-population uncertainty.",
-            "Risk-orthogonal means zero linear covariance with true_p0 on train by construction, not statistical independence.",
+            "Risk-orthogonal true_delta_p has zero linear covariance with true_p0 on train by construction; this is not statistical independence.",
             "Potential-outcome truth columns are evaluation-only and must never enter learner features.",
             "All economics are synthetic and do not establish real campaign value or ROI.",
         ],

@@ -1,0 +1,49 @@
+# Phase 3 exploratory benchmark runner
+
+The research-only benchmark runner compares the fixed S/T/X/R/DR meta-learner suite against no-action, random-feasible, risk-only, CATE-ranked, and oracle-upper-bound policies.
+
+## Example
+
+The Phase 1 split frames are the original historical source data. In particular, the train frame supplied as historical_train must retain historical churn label E.
+
+~~~python
+from ecomopti.phase3.research.dgp_v2 import generate_v2_splits
+from ecomopti.phase3.research.scenarios import generate_scenario_splits
+from ecomopti.phase3.research.benchmark import run_meta_learner_benchmark
+
+base = generate_v2_splits(phase1_splits, "artifacts/phase3/v2/base", seed=20261210)
+scenario = generate_scenario_splits(
+    base["splits"], "artifacts/phase3/scenarios/exact-null",
+    scenario="exact_null", random_seed=20261211,
+)
+report = run_meta_learner_benchmark(
+    scenario["splits"],
+    historical_train=phase1_splits["train"],
+    feature_names=scenario["manifest"]["source_feature_names"],
+    capacity_fractions=(0.05, 0.10, 0.20),
+    random_seed=20261211,
+    output_path="reports/phase3/exact-null/benchmark.json",
+    scenario_manifest=scenario["manifest"],
+)
+~~~
+
+For DGP v3, pass the splits returned by generate_v3_splits into the scenario generator in the same way. Keep the original Phase 1 training frame (including E) as historical_train.
+
+## Guardrails
+
+- The risk-only comparator is a separate HistGradientBoostingClassifier fitted on historical_train.E and pre-treatment features only. It does not use true_p0.
+- S/T/X/R/DR learners are fitted only on the scenario train split's X, A, and Y.
+- IDs, treatment, observed outcomes, historical labels, potential-outcome truth, and synthetic economics are forbidden CATE features.
+- The capacity grid is a required explicit argument. The runner does not silently select a favorable capacity.
+- The runner reports validation diagnostics and test metrics for the predeclared fixed learner suite. It performs no hyperparameter tuning, model selection, threshold selection, or acceptance-gate decision.
+- CATE policy ranking uses (-tau_hat) * synthetic_value_at_risk - synthetic_treatment_cost. A CATE policy treats only customers with positive estimated net value, subject to the stated capacity.
+- Random-feasible policy results average over the predeclared number of random draws. The same random draws are used across learners for fair comparison.
+- Oracle policy is a known-truth upper bound for simulation diagnosis only.
+- Exact-null reports the fraction of customers selected by the CATE policy as a false-action diagnostic.
+- The output is always marked decision_grade: false and confirmatory: false.
+
+## Interpretation
+
+This runner is an exploratory comparison tool, not a preregistered confirmatory analysis. No acceptance thresholds, MDE, seed counts, or primary operating point are frozen by this implementation. Results remain conditional on the fixed Phase 1 covariate rows and semi-synthetic assumptions. They do not establish real-world causal identification, treatment benefit, customer-level ROI, or production readiness.
+
+Before a confirmatory run, freeze the scenario parameters, seed plan, capacity grid, model-selection procedure, metrics, and acceptance thresholds in a versioned protocol. Do not reuse the locked test split for post-hoc tuning.
