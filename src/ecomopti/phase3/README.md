@@ -1,91 +1,60 @@
-# Phase 3: Causal Uplift Modeling
+# Phase 3 — Causal/Uplift Research Infrastructure
 
-**Prerequisites**: Python 3.9+, install dependencies via `pip install -r src/ecomopti/phase3/requirements.txt`
+**Status: NO-GO for decision-grade customer targeting.**
 
-**Run Full Pipeline (Recommended):**  
-`python -m ecomopti.phase3.build`
+Phase 3 is retained as an exploratory research and engineering component. The current evidence does not justify using its estimated treatment effects to select real customers, launch retention campaigns, or claim incremental business impact. This is a scoped conclusion about the tested estimator/policy procedures and available semi-synthetic evidence, not a general rejection of uplift modeling.
 
-**Alternative (manual):**  
+## Current implementation
+
+- S-, T-, X-, R-, and DR-Learners behind a common estimator interface.
+- Versioned semi-synthetic data-generating processes and response scenarios.
+- Train-only historical-churn risk baseline.
+- CATE error, ranking, effect-distribution, policy-value, regret, and harmful-action diagnostics.
+- Capacity-constrained comparisons against no-action, random, risk-only, and synthetic oracle baselines.
+- Multi-seed exploratory benchmark orchestration and commit-tied CI artifacts.
+
+## Run the exploratory pilot
+
+After Phase 1 splits exist:
+
 ```bash
-python -m ecomopti.phase3.generate_semi_synthetic
-python -m ecomopti.phase3.estimate_propensity
-python -m ecomopti.phase3.train_uplift
-python -m ecomopti.phase3.eval_uplift
-python -m ecomopti.phase3.plots
+PYTHONPATH=src python scripts/run_phase3_exploratory_pilot.py
 ```
 
-**Prerequisite:** Phase 2 must be completed first (`data/splits/`, `models/phase2/cox_model.pkl`, `rsf_model.pkl`, `clv_model.pkl` must exist).
+The runner uses a fixed exploratory configuration. It does not tune hyperparameters, select a winner, or establish a confirmatory GO/NO-GO gate. The older `ecomopti.phase3.build` entry point is a legacy pipeline, not the current five-meta-learner benchmark.
 
-**Produced Artifacts:**
-- `artifacts/phase3/processed/{train,val,test}_uplift.csv` → semi-synthetic uplift datasets with true_uplift & clv
-- `models/phase3/propensity_model.pkl` → calibrated propensity score model
-- `models/phase3/s_learner_fitted.pkl`, `dr_learner_fitted.pkl` → trained uplift meta-learners (XGBoost + Optuna)
-- `models/phase3/{s_learner,dr_learner,ensemble}_pred_{train,val,test}.npy` → predicted uplift scores
-- `artifacts/phase3/uplift_metrics.json` → AUOC & correlation metrics
-- `artifacts/phase3/revenue_impact.json` → business simulation (top-20% targeting)
-- `artifacts/phase3/feature_importance_*.{csv,json}` → S-Learner & DR-Learner outcome model importances
-- `plots/phase3/*.png` → propensity, uplift curves, calibration, policy, lift, feature importance, etc.
+## Latest exploratory evidence
 
-**Configuration:** `src/ecomopti/phase3/config.py`
+The 11 December 2026 pilot completed 32 benchmark replicates across eight scenarios using the same Phase 1 customer rows. It varied two DGP parameter seeds and two assignment/outcome seeds per scenario while holding the model seed fixed.
 
-**Tests:** `pytest -q`
+- Exact-null behavior exposed apparent predicted-effect variation and false actions for several learners.
+- No learner established consistently reliable policy value across the tested scenarios.
+- No-action was at least as good as most learned policies in six of eight scenarios.
+- These results are conditional Monte Carlo diagnostics, not independent-population validation or population confidence intervals.
 
----
+Evidence: [GitHub Actions exploratory pilot #9](https://github.com/MMIR-DS/ecomopti/actions/runs/48735823240). The report artifact has limited retention; the commit-tied source and report documentation are the durable record.
 
-## Overview
+## Interpretation boundaries
 
-Phase 3 builds production-grade causal uplift models to identify customers most responsive to retention interventions:
+- The estimand is `tau(x) = E[Y(1)-Y(0) | X=x]`; negative values indicate churn reduction.
+- CATE prediction accuracy does not by itself establish useful ranking or policy value.
+- Repeated seeds on fixed covariate rows do not establish generalization to a newly sampled customer population.
+- The historical risk-only comparator is trained on historical churn label `E`, not synthetic oracle baseline risk `p0`.
+- All treatment effects, outcomes, and economic values in this benchmark are semi-synthetic.
+- No learner has been selected as a reliable campaign policy.
 
-1. Generates realistic **semi-synthetic uplift data** using Phase 2 CLV and survival insights
-2. Estimates **calibrated propensity scores** (Logistic + isotonic calibration)
-3. Trains **S-Learner** and **DR-Learner** with XGBoost (hyper-tuned via Optuna)
-4. Combines into a **weighted ensemble** (30% S + 70% DR)
-5. Evaluates using **ground-truth AUOC** and **revenue impact simulation**
-6. Generates comprehensive diagnostics and interpretability plots
+## Relationship to Phase 4
 
-Ground-truth uplift enables rigorous model comparison (rare in observational settings).
+Phase 4 does not consume Phase 3 predictions. It requires a separately supplied, ID-keyed artifact containing known synthetic six-month `p0` and `p1` truth. This is an engineering integration fixture, not a validated uplift-model output or deployable recommendation.
 
----
+See the [Phase 4 input contract](../../../docs/phase4_input_contract.md).
 
-## Key Design Decisions
+## Decision and future work
 
-### Semi-Synthetic DGP (Data Generating Process)
-- Realistic heterogeneous effects: ~80% positive responders, ~20% negative (do-not-disturb)
-- Mean uplift ≈ +3%, Cohen’s d ≈ 1.0 (strong but plausible signal)
-- Confounding via tenure, charges, contract type
+Keep the five learners, DGPs, diagnostics, tests, and benchmark runner as portfolio research infrastructure. Do not tune against the pilot test split, relax thresholds, or promote a learner to deployment.
 
-### Model Overview
-| Model     | Learner Type       | Base Model | Key Strength                         | Test AUOC | Test Correlation |
-|-----------|--------------------|------------|--------------------------------------|-----------|------------------|
-| S-Learner | Single model       | XGBoost    | Simple, fast, explicit interactions  | **0.1742**| 0.095            |
-| DR-Learner| Doubly robust      | XGBoost    | Better weak-signal detection         | **0.2422**| 0.134            |
-| Ensemble  | Weighted average   | –          | Combines strengths (70% DR weight)   | **0.2430**| 0.135            |
+Any future causal-targeting investigation is a new research phase. It should begin with a materially justified question and a frozen evaluation protocol; real randomized or credible treatment-outcome data would materially strengthen the evidence.
 
-### Business Simulation (Top 20% Targeting)
-| Model     | Targeted Revenue | Lift vs Random | Efficiency vs Oracle | Z-Score |
-|-----------|------------------|----------------|----------------------|---------|
-| S-Learner | $1,347           | **+35.8%**     | 35.0%                | +2.8σ   |
-| DR-Learner| $1,535           | **+58.6%**     | 39.9%                | +5.0σ   |
-| Ensemble  | **$1,525**       | **+64.3%**     | **39.6%**            | +4.6σ   |
-| Random    | $992 ± $128      | –              | 25.8%                | –       |
-| Oracle    | $3,850           | 100%           | 100%                 | –       |
+## Historical note
 
-### Reproducibility & Robustness
-- Fixed `RANDOM_STATE = 42`
-- Optuna hyperparameter search with 25 trials per component
-- Positivity enforcement (propensity clipped [0.05, 0.95])
-- Master diagnostics with correlation, AUOC debug, and DGP validation
-- Strict Phase 2 dependency checks
-
-### Directory Structure Created
-```
-artifacts/phase3/
-├── processed/                  ← uplift CSVs with true_uplift
-├── uplift_metrics.json
-├── revenue_impact.json
-├── feature_importance_*.{csv,json}
-models/phase3/                  ← fitted uplift & propensity models + predictions
-plots/phase3/                   ← propensity, uplift curves, calibration, policy, lift, importance
-```
-
-Run `build.py` once to complete Phase 3. Results are ready for stakeholder reporting, model selection, or integration into a recommendation engine.
+Earlier Phase 3 documentation and metrics described an older S-/DR-Learner pipeline and should not be treated as current verified results. This README supersedes those legacy claims.
