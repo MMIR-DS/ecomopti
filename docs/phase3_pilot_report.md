@@ -7,9 +7,12 @@
 ## Evidence identity
 
 - Workflow run: [GitHub Actions run #48735823240](https://github.com/MMIR-DS/ecomopti/actions/runs/48735823240)
+- Source branch: research/phase3-pilot-run-20261211
+- Source commit: 623654bf5e36cd0fc988333baff634d468f30ac6
+- Artifact: phase3-exploratory-pilot (artifact ID 16495799434; created 11 December 2026 07:26 UTC; retained until 25 December 2026)
 - Artifact SHA-256: d2d1711aabb1e6da9674e098bcef294ff7788ee6a0877967db26aac857384d13
 - Design: 32 benchmark replicates across eight scenarios; four replicates per scenario; S-, T-, X-, R-, and DR-Learners.
-- The pilot's exact source commit is not asserted in this record because it was not independently confirmed from the retained run metadata during this remediation. Do not infer it from the later main merge commit or the PR #29 CI head.
+- The source commit is the exact workflow head recorded in the artifact metadata; it is distinct from the later main merge commit and PR #29 CI head.
 - The workflow artifact has limited retention. The run ID and digest above are the evidence identifiers to use when the artifact is available.
 
 ## Main observations
