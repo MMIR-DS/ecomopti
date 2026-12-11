@@ -48,7 +48,7 @@ def clean_data(df: pd.DataFrame) -> pd.DataFrame:
             "be imputed from this snapshot."
         )
     if (tenure % 1 != 0).any():
-        raise ValueError("Tenure must contain whole-month values.")
+        raise ValueError("tenure must contain whole-month values.")
 
     # Keep the source feature and derived duration on the same validated scale.
     df["tenure"] = tenure.astype(int)
