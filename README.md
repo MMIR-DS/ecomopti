@@ -84,11 +84,12 @@ python -m venv .venv
 # Activate the environment using your operating system's instructions.
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+python -m pip install -r src/ecomopti/phase2/requirements.txt
 python -m pip install -r src/ecomopti/phase5/requirements.txt
 python -m pip install -r src/ecomopti/phase6/requirements.txt
 ```
 
-The repository-root `requirements.txt` is the canonical pinned manifest for shared core dependencies. Phase-specific manifests in Phases 1–3 include it and add only phase-specific extras; they do not define alternate versions of shared packages.
+The repository-root `requirements.txt` is the canonical pinned manifest for shared core dependencies. Phase-specific manifests in Phases 1–3 include it and add only phase-specific extras; Phase 2 adds the required pinned LightGBM estimator, with no fallback to another model.
 
 ## Run individual phases
 
