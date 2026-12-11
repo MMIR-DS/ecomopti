@@ -17,10 +17,11 @@ Phase 2 is a predictive/educational analysis of the public Telco customer snapsh
 Run Phase 1 first, then:
 
 ```bash
+python -m pip install -r src/ecomopti/phase2/requirements.txt
 python -m ecomopti.phase2.build
 ```
 
-The build trains Cox PH and RSF, persists their feature contracts, computes the six-month charge proxy, evaluates survival models, and generates descriptive plots.
+The build trains Cox PH and RSF, persists their feature contracts, computes the six-month charge proxy, fits a pinned LightGBM regressor to reconstruct that proxy, evaluates the survival models and proxy reconstruction, and generates descriptive plots. The estimator name is recorded in `models/phase2/clv_metrics.json`; no silent estimator fallback is used.
 
 ## Evaluation protocol
 
@@ -37,7 +38,7 @@ The build trains Cox PH and RSF, persists their feature contracts, computes the 
 - `models/phase2/cox_model.pkl`, `rsf_model.pkl`: fitted survival models.
 - `models/phase2/cox_features.json`, `rsf_features.json`: ordered training feature contracts.
 - `models/phase2/*_metrics.json`: survival metrics and bootstrap diagnostics.
-- `models/phase2/clv_metrics.json`: metrics for the model-derived proxy target.
+- `models/phase2/clv_metrics.json`: metrics for the model-derived proxy target, including the exact fitted estimator class.
 - `artifacts/phase2/clv_{train,val,test}_predictions.csv`: `customerID`, `proxy_target`, and `predicted_clv_proxy`.
 - `artifacts/phase2/customer_segments_test.csv`: descriptive risk/proxy segments only.
 - `plots/phase2/*.png`: survival and proxy diagnostics.
