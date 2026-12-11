@@ -80,15 +80,17 @@ def test_benchmark_compares_fixed_suite_and_uses_historical_e_only_for_risk(tmp_
     assert report["risk_only_baseline"]["uses_true_p0"] is False
     assert output_path.exists()
     saved = json.loads(output_path.read_text())
-    assert saved["benchmark_status"] == "exploratory_only_not_preregistered"
+    assert saved["benchmark_status"] == "exploratory_validation_only_test_split_contaminated"
+    assert saved["evaluation_split"] == "validation"
+    assert saved["test_split_used"] is False
 
     for learner in report["learners"].values():
-        assert "cate_rmse_pehe" in learner["test"]["effect_metrics"]
+        assert "cate_rmse_pehe" in learner["validation"]["effect_metrics"]
         diagnostics = learner["test"]["effect_metrics"]
         assert diagnostics["predicted_effect_std"] >= 0.0
         assert diagnostics["predicted_effect_p01"] <= diagnostics["predicted_effect_p99"]
         assert 0.0 <= diagnostics["predicted_net_value_positive_fraction"] <= 1.0
-        capacity = learner["test"]["policy_comparison"]["0.050000"]
+        capacity = learner["validation"]["policy_comparison"]["0.050000"]
         assert capacity["capacity_count"] >= 1
         assert set(capacity["policies"]) == {
             "no_action", "random_feasible", "risk_only", "cate_policy",
@@ -169,5 +171,5 @@ def test_multiseed_suite_keeps_seed_axes_and_writes_replicate_reports(tmp_path):
         assert (tmp_path / "suite" / replicate["benchmark_file"]).exists()
         assert (tmp_path / "suite" / replicate["scenario_manifest_file"]).exists()
     summary = report["summary_across_replicates"]["smooth_heterogeneous"]["s"]
-    assert summary["test_effect_metrics"]["cate_rmse_pehe"]["n"] == 2
+    assert summary["validation_effect_metrics"]["cate_rmse_pehe"]["n"] == 2
     assert (tmp_path / "suite" / "suite_summary.json").exists()
