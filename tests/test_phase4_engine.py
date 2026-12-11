@@ -1,6 +1,8 @@
 """Integration and optimizer tests for the contract-first Phase 4 engine."""
 import hashlib
+from itertools import product
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -67,6 +69,44 @@ def test_ilp_proves_optimum_and_respects_constraints():
     assert metrics["solver_solution_status"] == "Optimal Solution Found"
     assert metrics["relative_gap_tolerance_requested"] == 0.0
     assert metrics["expected_net_value"] == pytest.approx(12.0)
+
+
+def test_ilp_matches_exhaustive_enumeration_on_small_random_instances():
+    pytest.importorskip("pulp")
+    rng = np.random.default_rng(20261211)
+    for n in range(4, 8):
+        for _ in range(3):
+            costs = rng.integers(1, 9, size=n).astype(float)
+            net_values = rng.integers(-4, 19, size=n).astype(float)
+            budget = float(rng.integers(4, 18))
+            max_customers = int(rng.integers(1, n + 1))
+            data = pd.DataFrame({
+                "customerID": ["S{}".format(i) for i in range(n)],
+                TREATMENT_COST: costs,
+                EXPECTED_NET_VALUE: net_values,
+            })
+
+            selected, exact = ilp_optimize(
+                data, budget=budget, max_customers=max_customers
+            )
+            feasible_values = [
+                float(sum(net_values[i] * choice[i] for i in range(n)))
+                for choice in product((0, 1), repeat=n)
+                if sum(costs[i] * choice[i] for i in range(n)) <= budget + 1e-8
+                and sum(choice) <= max_customers
+            ]
+            exhaustive_optimum = max(feasible_values)
+            assert exact["optimality_proven"] is True
+            assert exact["expected_net_value"] == pytest.approx(exhaustive_optimum)
+            assert exact["budget_feasible"] is True
+            assert len(selected) <= max_customers
+
+            greedy, approximation = greedy_optimize(
+                data, budget=budget, max_customers=max_customers
+            )
+            assert approximation["budget_feasible"] is True
+            assert approximation["expected_net_value"] <= exhaustive_optimum + 1e-8
+            assert len(greedy) <= max_customers
 
 
 def test_random_baseline_is_reproducible_and_feasible():
