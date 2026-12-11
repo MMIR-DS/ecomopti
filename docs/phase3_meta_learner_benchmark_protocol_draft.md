@@ -23,7 +23,7 @@ The primary scientific question is whether an estimator recovers the known CATE 
 Merged research foundations:
 - DGP v2: train-only historical-risk calibration; Bernoulli treatment and outcome assignment; known potential-outcome probabilities; explicit sign and economic identities.
 - DGP v3: independent random and DGP-parameter seeds; fixed Phase 1 covariate rows; synthetic economic scenarios; hashed split artifacts.
-- Meta-learners: S/T/X/R/DR with shared initial HistGradientBoosting base settings.
+- Meta-learners: S/T/X/R/DR with shared initial HistGradientBoosting base settings.\n- Scenario parameter seed: the current exploratory layer perturbs the nominal feature-score coefficients using independent Normal draws with means [0.65, -0.45, 0.25] and standard deviations [0.06, 0.06, 0.025]. This distribution is implementation scaffolding only; it is not approved or frozen for confirmatory use.
 
 **Required before confirmation:** add a separately versioned scenario layer (do not overwrite v2/v3) with explicit response-function scenarios, including an exact-null negative control. The current v2/v3 generators do not by themselves provide the full scenario matrix below. Scenario definitions, parameter values, and seed-generation rules must be fixed and hashed before any confirmatory test results are inspected.
 
@@ -104,7 +104,7 @@ Use identical eligible populations and constraints for every policy. Compare val
 
 ## 8. Repeated-seed design and uncertainty
 
-- Separate assignment/outcome randomness from DGP-parameter randomness.
+- Keep three random axes separate: parameter_seed for response-function coefficient perturbations, random_seed for treatment assignment/outcome draws, and model_seed for learner/risk-model randomness.\n- The current parameter-coefficient distribution is exploratory only and must be reviewed/frozen before confirmatory use. The number and values of seeds on each axis remain TBD / approval required.
 - Predeclare the number of assignment seeds, DGP seeds, and scenario replicates (TBD / approval required).
 - Report per-replicate results and distributions across seeds; do not report only pooled means.
 - State explicitly that seed intervals are conditional on the fixed Phase 1 covariate rows. They do not provide external-population confidence intervals.
