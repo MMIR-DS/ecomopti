@@ -1,0 +1,134 @@
+"""Tests for the exploratory Phase 3 meta-learner benchmark runner."""
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from ecomopti.phase3.research.benchmark import run_meta_learner_benchmark
+from ecomopti.phase3.research.scenarios import generate_scenario_splits
+
+
+def _base_splits(n=650):
+    result = {}
+    for split_index, name in enumerate(("train", "val", "test")):
+        rng = np.random.default_rng(310 + split_index)
+        tenure = rng.uniform(1.0, 72.0, n)
+        charges = rng.uniform(20.0, 120.0, n)
+        monthly = rng.binomial(1, 0.45, n)
+        p0 = 0.08 + 0.20 / (1.0 + np.exp(-(
+            -0.8 + 0.018 * (charges - 70.0) - 0.012 * (tenure - 36.0)
+        )))
+        propensity = 0.15 + 0.55 / (1.0 + np.exp(-(
+            -0.3 + 0.012 * (charges - 70.0) + 0.01 * (36.0 - tenure)
+        )))
+        result[name] = pd.DataFrame({
+            "customerID": [f"{name}-{i}" for i in range(n)],
+            "tenure": tenure,
+            "MonthlyCharges": charges,
+            "Contract_Month-to-month": monthly,
+            "true_propensity": propensity,
+            "true_p0": p0,
+            "synthetic_value_at_risk": charges * 1.8,
+            "synthetic_treatment_cost": np.full(n, 0.5),
+        })
+    return result
+
+
+def _historical_train(base):
+    train = base["train"].loc[
+        :, ["customerID", "tenure", "MonthlyCharges", "Contract_Month-to-month"]
+    ].copy()
+    logits = (
+        -1.0 + 0.025 * (train["MonthlyCharges"] - 70.0)
+        - 0.018 * (train["tenure"] - 36.0)
+        + 0.25 * train["Contract_Month-to-month"]
+    )
+    probability = 1.0 / (1.0 + np.exp(-logits))
+    rng = np.random.default_rng(771)
+    train["E"] = rng.binomial(1, probability)
+    assert train["E"].nunique() == 2
+    return train
+
+
+def test_benchmark_compares_fixed_suite_and_uses_historical_e_only_for_risk(tmp_path):
+    base = _base_splits()
+    scenario = generate_scenario_splits(
+        base, tmp_path / "scenario", scenario="mixed_benefit_harm",
+        random_seed=2026,
+    )
+    output_path = tmp_path / "benchmark.json"
+    report = run_meta_learner_benchmark(
+        scenario["splits"],
+        _historical_train(base),
+        scenario["manifest"]["source_feature_names"],
+        capacity_fractions=(0.05, 0.10),
+        random_seed=19,
+        random_policy_replicates=4,
+        n_splits=3,
+        output_path=output_path,
+        scenario_manifest=scenario["manifest"],
+    )
+    assert set(report["learners"]) == {"s", "t", "x", "r", "dr"}
+    assert report["decision_grade"] is False
+    assert report["confirmatory"] is False
+    assert report["model_selection_performed"] is False
+    assert report["risk_only_baseline"]["training_label"] == "historical E"
+    assert report["risk_only_baseline"]["uses_true_p0"] is False
+    assert output_path.exists()
+    saved = json.loads(output_path.read_text())
+    assert saved["benchmark_status"] == "exploratory_only_not_preregistered"
+
+    for learner in report["learners"].values():
+        assert "cate_rmse_pehe" in learner["test"]["effect_metrics"]
+        capacity = learner["test"]["policy_comparison"]["0.050000"]
+        assert capacity["capacity_count"] >= 1
+        assert set(capacity["policies"]) == {
+            "no_action", "random_feasible", "risk_only", "cate_policy",
+            "oracle_upper_bound",
+        }
+        assert capacity["policies"]["no_action"]["true_incremental_net_value_total"] == 0.0
+        assert capacity["policies"]["oracle_upper_bound"]["true_incremental_net_value_total"] >= -1e-10
+
+
+def test_exact_null_reports_false_action_rate_and_oracle_no_action(tmp_path):
+    base = _base_splits()
+    scenario = generate_scenario_splits(
+        base, tmp_path / "null", scenario="exact_null", random_seed=5
+    )
+    report = run_meta_learner_benchmark(
+        scenario["splits"], _historical_train(base),
+        scenario["manifest"]["source_feature_names"],
+        capacity_fractions=(0.10,),
+        random_seed=3,
+        random_policy_replicates=3,
+        n_splits=3,
+    )
+    for learner in report["learners"].values():
+        policies = learner["test"]["policy_comparison"]["0.100000"]["policies"]
+        assert policies["oracle_upper_bound"]["selected_count"] == 0
+        assert "exact_null_false_action_fraction" in policies["cate_policy"]
+
+
+def test_benchmark_rejects_truth_features_and_misaligned_risk_training_ids(tmp_path):
+    base = _base_splits()
+    scenario = generate_scenario_splits(
+        base, tmp_path / "scenario", scenario="constant_benefit", random_seed=12
+    )
+    historical = _historical_train(base)
+    with pytest.raises(ValueError, match="forbidden"):
+        run_meta_learner_benchmark(
+            scenario["splits"], historical,
+            [*scenario["manifest"]["source_feature_names"], "true_p0"],
+            capacity_fractions=(0.1,),
+            n_splits=3,
+        )
+    wrong_ids = historical.copy()
+    wrong_ids.loc[0, "customerID"] = "not-a-train-customer"
+    with pytest.raises(ValueError, match="IDs must exactly match"):
+        run_meta_learner_benchmark(
+            scenario["splits"], wrong_ids,
+            scenario["manifest"]["source_feature_names"],
+            capacity_fractions=(0.1,),
+            n_splits=3,
+        )
