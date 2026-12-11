@@ -2,7 +2,7 @@
 -r ../../../requirements.txt
 
 # Phase 3 exploratory causal/uplift research extras.
-econml==0.15.0
+econml==0.16.0
 pydantic==2.10.4
 pydantic-settings==2.1.0
 optuna==3.4.0
