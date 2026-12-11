@@ -148,7 +148,7 @@ Both services bind to loopback. The API rejects non-loopback clients and the das
 
 The last fully green main-branch baseline checked during this review is [CI run #377](https://github.com/MMIR-DS/ecomopti/actions/runs/48735710556), on commit `1fc6ef82e4841a6ce2b1127c7ba434f1674ce4de`. It passed the Python 3.9 and 3.11 unit suites, Phase 1 → Phase 2 → Phase 4 integration, Phase 5 API tests, and Phase 6 dashboard tests.
 
-The documentation/portfolio update is tracked in [PR #29](https://github.com/MMIR-DS/ecomopti/pull/29). Its CI must pass on the final PR head before merge. CI success demonstrates software-contract behavior on declared synthetic fixtures; it does not establish causal validity, real campaign impact, production readiness, or external security validation.
+The documentation/portfolio update is tracked in [PR #29](https://github.com/MMIR-DS/ecomopti/pull/29). Its [CI run #48749960648](https://github.com/MMIR-DS/ecomopti/actions/runs/48749960648) passed all five jobs on PR head `737acb4b4471f3cd7d224846117e07a14082314a`. CI success demonstrates software-contract behavior on declared synthetic fixtures; it does not establish causal validity, real campaign impact, production readiness, or external security validation.
 
 ## Not supported
 
