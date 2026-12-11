@@ -85,11 +85,12 @@ python -m venv .venv
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -m pip install -r src/ecomopti/phase2/requirements.txt
+python -m pip install -r src/ecomopti/phase3/requirements.txt
 python -m pip install -r src/ecomopti/phase5/requirements.txt
 python -m pip install -r src/ecomopti/phase6/requirements.txt
 ```
 
-The repository-root `requirements.txt` is the canonical pinned manifest for shared core dependencies. Phase-specific manifests in Phases 1–3 include it and add only phase-specific extras; Phase 2 adds the required pinned LightGBM estimator, with no fallback to another model.
+The repository-root `requirements.txt` is the canonical pinned manifest for shared core dependencies. Phase-specific manifests in Phases 1 and 4 include it without adding dependencies; Phase 2 adds the required pinned LightGBM estimator, with no fallback to another model; Phase 3 adds the pinned exploratory causal/uplift research extras.
 
 ## Run individual phases
 
@@ -151,7 +152,7 @@ Both services bind to loopback. The API rejects non-loopback clients and the das
 
 ## CI and verification
 
-The latest verified green main-branch CI baseline before this remediation was [run #461](https://github.com/MMIR-DS/ecomopti/actions/runs/48761836694), on commit `9e1c2c5ba9e471400f38ac55167f2c1c585973dc`. This remediation branch must pass its own exact-head PR checks before merge.
+The post-merge main-branch CI run [#618](https://github.com/MMIR-DS/ecomopti/actions/runs/48785596731) passed on commit `089bbb168974b59ffe24225f8701918ea3691931`. All six jobs completed successfully, including Python 3.9 and 3.11 unit suites, lint/coverage/dependency audit, Phase 1–2 artifact integration with the Phase 4 synthetic workflow, Phase 5 API tests, and Phase 6 dashboard tests.
 
 CI success demonstrates software-contract behavior on declared synthetic fixtures; it does not establish causal validity, real campaign impact, production readiness, or external security validation.
 
