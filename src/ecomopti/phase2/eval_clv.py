@@ -1,6 +1,7 @@
 """Evaluate the model-derived six-month charge proxy, not observed CLV."""
 import json
 import logging
+import joblib
 import pandas as pd
 import numpy as np
 from sklearn.metrics import mean_absolute_error, r2_score, mean_absolute_percentage_error
@@ -10,7 +11,9 @@ logger = logging.getLogger("phase2.eval_clv")
 
 
 def main():
-    metrics = {}
+    model = joblib.load(MODELS_DIR / "clv_model.pkl")
+    estimator_name = "{}.{}".format(model.__class__.__module__, model.__class__.__name__)
+    metrics = {"estimator": estimator_name, "estimator_contract": "lightgbm.LGBMRegressor"}
     for split in ("train", "val", "test"):
         path = ARTIFACTS_DIR / f"clv_{split}_predictions.csv"
         frame = pd.read_csv(path)
