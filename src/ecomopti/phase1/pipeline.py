@@ -19,7 +19,7 @@ import uuid
 import hashlib
 import json
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 from sklearn.model_selection import train_test_split
 from .config import ROOT, RAW_DIR, SPLITS_DIR, ARTIFACTS_DIR, RANDOM_STATE, METADATA_COLS, ensure_dirs
 from .preprocess import clean_data, get_feature_preprocessor, transform_split
@@ -62,7 +62,7 @@ def run_pipeline(raw_filename: str = "telco.csv"):
         raise ValueError(f"Invalid filename (path traversal detected): {raw_filename}")
 
     manifest = {
-        "run_timestamp": datetime.utcnow().isoformat(),
+        "run_timestamp": datetime.now(timezone.utc).isoformat(),
         "raw_filename": raw_filename,
         "random_state": RANDOM_STATE,
         "survival_target_provenance": {
@@ -118,8 +118,8 @@ def run_pipeline(raw_filename: str = "telco.csv"):
             processed.to_csv(staged_splits / f"{split_name}.csv", index=False)
 
         joblib.dump(preprocessor, staged_artifacts / "preprocessor.pkl")
-        joblib.dump(preprocessor.named_transformers_["cat"], staged_artifacts / "encoder.pkl")
-        joblib.dump(preprocessor.named_transformers_["num"], staged_artifacts / "scaler.pkl")
+        joblib.dump(preprocessor.named_transformers_["cat"], staged_artifacts / "categorical_pipeline.pkl")
+        joblib.dump(preprocessor.named_transformers_["num"], staged_artifacts / "numeric_imputer.pkl")
         manifest.update({
             "train_rows": len(train),
             "val_rows": len(val),
@@ -128,6 +128,11 @@ def run_pipeline(raw_filename: str = "telco.csv"):
             "churn_rate_val": float(val["E"].mean()),
             "churn_rate_test": float(test["E"].mean()),
             "feature_count": len(preprocessor.get_feature_names_out()),
+            "artifact_names": {
+                "categorical_pipeline": "categorical_pipeline.pkl",
+                "numeric_imputer": "numeric_imputer.pkl",
+                "preprocessor": "preprocessor.pkl",
+            },
         })
         (staged_artifacts / "manifest.json").write_text(
             json.dumps(manifest, indent=2), encoding="utf-8"
@@ -135,7 +140,7 @@ def run_pipeline(raw_filename: str = "telco.csv"):
 
         for split_name in ("train", "val", "test"):
             validate_processed(pd.read_csv(staged_splits / f"{split_name}.csv"))
-        required = ("preprocessor.pkl", "encoder.pkl", "scaler.pkl", "manifest.json")
+        required = ("preprocessor.pkl", "categorical_pipeline.pkl", "numeric_imputer.pkl", "manifest.json")
         if not all((staged_artifacts / name).is_file() for name in required):
             raise RuntimeError("Phase 1 staging is incomplete; existing outputs were preserved.")
 
