@@ -59,6 +59,8 @@ def generate_v3_splits(
     amplitude = float(0.035 * rng.uniform(0.85, 1.15))
 
     train = frames["train"]
+    train_charges = train["MonthlyCharges"].to_numpy(dtype=float)
+    train_tenure = train["tenure"].to_numpy(dtype=float)
     charge_scale = max(float(splits["train"]["MonthlyCharges"].std()), 1.0)
     tenure_scale = max(float(splits["train"]["tenure"].std()), 1.0)
     charge_mean = float(splits["train"]["MonthlyCharges"].mean())
