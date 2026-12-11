@@ -64,6 +64,8 @@ def test_ilp_proves_optimum_and_respects_constraints():
     assert set(selected["customerID"]) == {"A", "D"}
     assert metrics["optimality_proven"] is True
     assert metrics["solver_status"] == "Optimal"
+    assert metrics["solver_solution_status"] == "Optimal Solution Found"
+    assert metrics["relative_gap_tolerance_requested"] == 0.0
     assert metrics["expected_net_value"] == pytest.approx(12.0)
 
 
@@ -186,6 +188,22 @@ def test_ilp_nonoptimal_solver_status_fails_without_greedy_fallback(monkeypatch)
         lambda self, solver=None: pulp.LpStatusNotSolved,
     )
     with pytest.raises(Phase4Error, match="No fallback was performed"):
+        ilp_optimize(_population(), budget=8.0)
+
+
+def test_ilp_feasible_but_unproven_solution_is_not_reported_as_optimal(monkeypatch):
+    pulp = pytest.importorskip("pulp")
+
+    def feasible_incumbent_without_proof(problem, solver=None):
+        # Reproduce the PuLP 2.x distinction: problem status can say Optimal
+        # while the solution status only identifies an integer-feasible incumbent.
+        problem.sol_status = pulp.LpSolutionIntegerFeasible
+        for variable in problem.variables():
+            variable.varValue = 0
+        return pulp.LpStatusOptimal
+
+    monkeypatch.setattr(pulp.LpProblem, "solve", feasible_incumbent_without_proof)
+    with pytest.raises(Phase4Error, match="did not prove optimality"):
         ilp_optimize(_population(), budget=8.0)
 
 
