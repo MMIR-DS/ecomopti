@@ -44,7 +44,7 @@ PYTHONPATH=src python -m ecomopti.phase4.build \
 
 Optional capacity: `--max-customers N`.
 
-Outputs are saved under `data/phase4/` and `reports/phase4/`. The report records risk-only baseline, greedy approximation, exact ILP oracle upper-bound diagnostic, and repeated random feasible baseline. The ILP is labeled optimal only when the solver returns `Optimal`; missing solver or non-optimal status fails rather than silently falling back.
+Outputs are saved under `data/phase4/` and `reports/phase4/`. The Phase 4 CLI writes local diagnostic selection CSVs keyed by the public dataset's `customerID`, alongside the aggregate JSON report. These files are synthetic evaluation artifacts only; they are not CRM exports or valid customer-targeting instructions. The API and dashboard expose aggregate metrics only. The report records the risk-only baseline, greedy approximation, exact ILP oracle upper-bound diagnostic, and repeated random feasible baseline. The ILP is labeled optimal only when the solver returns `Optimal`; missing solver or non-optimal status fails rather than silently falling back.
 
 ## Scientific boundary
 
