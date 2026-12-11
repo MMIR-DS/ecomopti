@@ -1,4 +1,4 @@
-"""Real API-to-Phase-4 subprocess smoke test using the CI-only truth fixture.
+"""Real API-to-Phase-4 subprocess smoke test using the documented synthetic example.
 
 This runs after the Phase 1/2/4 integration setup. It exercises the FastAPI
 request, background job lifecycle, actual Phase 4 CLI subprocess, report
@@ -12,7 +12,7 @@ from ecomopti.phase5 import main as api
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "artifacts" / "phase4" / "ci_known_synthetic_truth_val.csv"
+FIXTURE = ROOT / "artifacts" / "phase4" / "known_synthetic_truth_val.csv"
 
 
 class ClientAddressOverride:
