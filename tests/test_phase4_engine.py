@@ -60,6 +60,13 @@ def test_optimizer_rejects_invalid_budget_and_duplicate_ids():
         greedy_optimize(data, budget=10)
 
 
+def test_optimizer_rejects_inconsistent_gross_and_net_values():
+    data = _population()
+    data.loc[0, EXPECTED_NET_VALUE] += 1.0
+    with pytest.raises(Phase4Error, match="must equal gross_expected_retained_contribution"):
+        greedy_optimize(data, budget=10.0)
+
+
 def test_ilp_proves_optimum_and_respects_constraints():
     pytest.importorskip("pulp")
     selected, metrics = ilp_optimize(_population(), budget=8.0, max_customers=2)
@@ -77,12 +84,14 @@ def test_ilp_matches_exhaustive_enumeration_on_small_random_instances():
     for n in range(4, 8):
         for _ in range(3):
             costs = rng.integers(1, 9, size=n).astype(float)
-            net_values = rng.integers(-4, 19, size=n).astype(float)
+            gross_values = rng.integers(0, 20, size=n).astype(float)
+            net_values = gross_values - costs
             budget = float(rng.integers(4, 18))
             max_customers = int(rng.integers(1, n + 1))
             data = pd.DataFrame({
                 "customerID": ["S{}".format(i) for i in range(n)],
                 TREATMENT_COST: costs,
+                GROSS_RETAINED_CONTRIBUTION: gross_values,
                 EXPECTED_NET_VALUE: net_values,
             })
 
