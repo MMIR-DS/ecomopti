@@ -1,80 +1,63 @@
-```markdown
-# Phase 1: Data Engineering
+# Phase 1 — Data preparation and feature engineering
 
+Phase 1 prepares the public Telco churn snapshot for exploratory survival analysis and downstream modelling. It does not turn the snapshot into longitudinal event data.
 
-**Prerequisites**: Python 3.9+, install dependencies via `pip install -r requirements.txt`
+## Input and execution
 
+Place the source CSV at `data/raw/telco.csv`, then run from the repository root:
 
-**Run:** `python -m ecomopti.phase1.pipeline`
-
-**Input:**  
-- Raw dataset expected at `data/raw/telco.csv` (or pass a different filename to `run_pipeline(raw_filename="...")`)
-
-**Produced Artifacts:**
-- `data/splits/train.csv`, `val.csv`, `test.csv`  
-  Processed, encoded splits with metadata columns (`E`, `T`, `customerID`) + one-hot encoded features
-- `artifacts/phase1/preprocessor.pkl` → fitted `ColumnTransformer` (full feature pipeline)
-- `artifacts/phase1/encoder.pkl` → fitted one-hot encoder (categorical part only)
-- `artifacts/phase1/scaler.pkl` → fitted median imputer (numeric part only)
-- `artifacts/phase1/manifest.json` → lineage & reproducibility metadata (hash, split sizes, churn rates, etc.)
-
-**Configuration:** `src/ecomopti/phase1/config.py`
-
-**Tests:** `pytest -q`
-
----
-
-## Overview
-
-Phase 1 performs end-to-end data preparation for downstream survival/CLV modeling on the Telco churn dataset:
-
-1. Loads raw CSV
-2. Cleans data (type conversion, explicit drop of `TotalCharges`)
-3. Creates survival targets `E` (event/churn indicator) and `T` (observed time/tenure)
-4. Validates cleaned data with Pandera schemas
-5. Stratified train/val/test split (70/15/15) on `E`
-6. Fits preprocessing pipeline **only on training data**
-7. Transforms all splits consistently
-8. Validates processed splits
-9. Saves processed CSVs + fitted artifacts + manifest
-
----
-
-## Key Design Decisions
-
-### Leakage Prevention (Critical for CLV)
-- `TotalCharges` is **explicitly dropped** after conversion to prevent future-information leakage into lifetime value predictions.
-- All preprocessing (imputation medians, one-hot categories) is fitted **exclusively on the training set**.
-
-### Target Definition
-- `E`: binary churn event (1 = "Yes", 0 = "No")
-- `T`: observed tenure in months (missing → 0 with warning logged)
-
-### Feature Handling
-| Type       | Columns                                                                 | Preprocessing                          | Scaling? |
-|------------|-------------------------------------------------------------------------|----------------------------------------|----------|
-| Metadata   | `E`, `T`, `customerID`                                                  | Passed through unchanged               | No       |
-| Numeric    | `tenure`, `MonthlyCharges`, `SeniorCitizen` (0/1)                       | Median imputation                      | **No** (preserves monetary interpretation) |
-| Categorical| `gender`, `Partner`, `Dependents`, `PhoneService`, `MultipleLines`,<br>`InternetService`, `OnlineSecurity`, `OnlineBackup`, `DeviceProtection`,<br>`TechSupport`, `StreamingTV`, `StreamingMovies`, `Contract`,<br>`PaperlessBilling`, `PaymentMethod` | Most-frequent imputation → One-hot encoding<br>(`handle_unknown="ignore"`) | N/A      |
-
-### Reproducibility & Robustness
-- Fixed `RANDOM_STATE = 42`
-- Raw data hash stored in manifest for versioning
-- Comprehensive error handling with automatic cleanup of partial artifacts on failure
-- Path traversal protection on input filename
-- Pandera schema validation at cleaned & processed stages
-
-### Directory Structure Created
-```
-data/
-├── raw/                ← place telco.csv here
-└── splits/             ← train.csv, val.csv, test.csv
-artifacts/phase1/
-├── preprocessor.pkl
-├── encoder.pkl
-├── scaler.pkl
-└── manifest.json
+```bash
+python -m ecomopti.phase1.pipeline
 ```
 
-Run the pipeline once and all downstream phases can safely load the processed splits + fitted preprocessor.
+The core environment is defined by the repository-root `requirements.txt`. If installing from this phase directory, use:
+
+```bash
+python -m pip install -r requirements.txt
 ```
+
+## Processing contract
+
+1. Load the raw CSV.
+2. Convert `TotalCharges` to numeric and drop it to prevent leakage.
+3. Derive `E` from the current `Churn` status.
+4. Derive `T` from reported `tenure` in months.
+5. Validate the cleaned data with Pandera.
+6. Create stratified train/validation/test splits.
+7. Fit feature preprocessing on the training split only.
+8. Transform and validate each split.
+9. Publish the split files, fitted preprocessing artifacts, and manifest.
+
+## Tenure and survival-field handling
+
+- `tenure` is required, numeric, non-missing, and expressed in whole months.
+- Missing, non-numeric, or fractional tenure is rejected with a clear `ValueError`. It is not imputed to zero: the snapshot does not provide enough information to reconstruct an individual's duration, and zero-imputation would invent a time value.
+- `T` is the integer-month copy of validated `tenure`; the two fields cannot silently diverge.
+- `E` is the current snapshot's `Churn == "Yes"` indicator.
+- The source does not supply event dates, account-start dates, a dated extraction boundary, or a documented cohort sampling design. Therefore, `E` and `T` are snapshot-derived exploratory fields, not validated longitudinal event records. See [the survival-data limitations](../../../docs/survival_data_limitations.md).
+
+## Feature handling
+
+| Type | Columns | Treatment |
+|---|---|---|
+| Metadata | `E`, `T`, `customerID` | Preserved; not model features |
+| Numeric | `tenure`, `MonthlyCharges`, `SeniorCitizen` | Median imputation fitted on training data; no scaling |
+| Categorical | Demographic, service, contract, billing, and payment fields | Most-frequent imputation followed by one-hot encoding |
+
+The numeric `tenure` feature and survival duration `T` both originate from the same validated source field. The Phase 2 feature contract excludes tenure from its CLV-proxy regression features.
+
+## Outputs
+
+- `data/splits/train.csv`, `val.csv`, `test.csv`: processed splits with `E`, `T`, `customerID`, and encoded features.
+- `artifacts/phase1/preprocessor.pkl`: fitted feature `ColumnTransformer`.
+- `artifacts/phase1/encoder.pkl`: fitted categorical pipeline.
+- `artifacts/phase1/scaler.pkl`: historical filename for the numeric median imputer; no scaling is performed.
+- `artifacts/phase1/manifest.json`: input provenance, split sizes, churn rates, and feature count.
+
+## Tests
+
+```bash
+pytest -q tests/test_phase1.py tests/test_phase1_atomic_publish.py
+```
+
+The tests cover the cleaned-data schema contract, rejection of missing/non-numeric/fractional tenure, feature preprocessing, metadata preservation, and staged-publication rollback.

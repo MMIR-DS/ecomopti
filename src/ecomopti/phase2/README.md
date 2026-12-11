@@ -1,15 +1,15 @@
 # Phase 2 — Survival analysis and six-month charge proxy
 
-Phase 2 is a predictive/educational analysis of the public Telco customer snapshot. It is not a causal model and does not estimate the residual six-month churn probability of customers who are already active at a current landmark.
+Phase 2 is a predictive/educational analysis of the public Telco customer snapshot. It is not a causal model and does not estimate residual six-month churn probability for customers who are active at a current landmark.
 
 ## Scope and interpretation
 
-- `T`: observed duration/tenure in months in the supplied snapshot.
-- `E`: churn event indicator.
-- Cox PH and Random Survival Forest outputs are predictive survival estimates under this dataset's observation-window assumptions.
+- `T`: reported tenure in whole months, used as the exploratory duration field.
+- `E`: current snapshot's churn event indicator.
+- Cox PH and Random Survival Forest outputs are predictive survival estimates under the dataset's observation-window assumptions.
 - The feature contract excludes `E`, `T`, `customerID`, and raw `tenure` from model features. The exact ordered feature columns are saved with each fitted model.
 - The `CLV_6_proxy` target is calculated as Cox six-month survival probability × monthly charges × six months. It is a model-derived illustrative charge proxy, **not observed future revenue, actual CLV, contribution margin, or a customer-specific next-six-month value forecast**.
-- The `actual_clv` CSV column is retained as a legacy alias for downstream compatibility only. New code should use `proxy_target`. The `predicted_clv` column is retained for the existing Phase 4 artifact contract; its semantics are the proxy above.
+- Prediction artifacts use `proxy_target` for the model-derived target and `predicted_clv_proxy` for model predictions. No `actual_clv` or generic `predicted_clv` alias is emitted.
 - No generated proxy, risk score, segment, or economic output should be represented as real campaign impact, treatment effect, ROI, or a CRM-ready recommendation.
 
 ## Reproducible pipeline
@@ -38,7 +38,7 @@ The build trains Cox PH and RSF, persists their feature contracts, computes the 
 - `models/phase2/cox_features.json`, `rsf_features.json`: ordered training feature contracts.
 - `models/phase2/*_metrics.json`: survival metrics and bootstrap diagnostics.
 - `models/phase2/clv_metrics.json`: metrics for the model-derived proxy target.
-- `artifacts/phase2/clv_{train,val,test}_predictions.csv`: customer ID, `proxy_target`, legacy `actual_clv` alias, and `predicted_clv`.
+- `artifacts/phase2/clv_{train,val,test}_predictions.csv`: `customerID`, `proxy_target`, and `predicted_clv_proxy`.
 - `artifacts/phase2/customer_segments_test.csv`: descriptive risk/proxy segments only.
 - `plots/phase2/*.png`: survival and proxy diagnostics.
 
@@ -58,7 +58,7 @@ python -m ecomopti.phase2.build
 pytest -q tests/test_phase2.py
 ```
 
-The CI workflow runs the unit suite on Python 3.9 and 3.11, and a clean Phase 1 → Phase 2 integration pipeline on Python 3.11.
+CI runs the unit suite on Python 3.9 and 3.11 and a clean Phase 1 → Phase 2 integration pipeline on Python 3.11.
 
 ## Limitations
 
