@@ -41,7 +41,7 @@ jobs:
       - name: Check formatting of remediation-critical files
         run: python -m black --check tests/conftest.py src/ecomopti/phase6/url_validation.py
       - name: Check syntax and undefined names
-        run: python -m flake8 --select=E9,F63,F7,F82,F401,F811 src/ecomopti/phase1/pipeline.py src/ecomopti/phase2/train_clv_model.py src/ecomopti/phase2/eval_clv.py src/ecomopti/phase2/plots.py src/ecomopti/phase2/classification.py src/ecomopti/phase2/synthetic/_common.py src/ecomopti/phase2/synthetic/classification.py src/ecomopti/phase2/synthetic/survival.py src/ecomopti/phase2/synthetic/build.py src/ecomopti/phase2/synthetic/evaluate.py src/ecomopti/phase3/research/benchmark.py src/ecomopti/phase4/engine.py src/ecomopti/phase5/main.py src/ecomopti/phase5/v1.py src/ecomopti/phase6/app.py src/ecomopti/phase6/url_validation.py tests/conftest.py tests/test_phase2.py tests/test_phase2_predictive.py tests/test_phase3_benchmark.py tests/test_phase4_engine.py tests/test_phase5_api.py tests/test_phase5_integration.py tests/test_phase3_pilot_script.py tests/test_phase6_dashboard_http.py scripts/build_phase4_synthetic_example.py scripts/export_phase2_evidence.py run_dashboard.py
+        run: python -m flake8 --select=E9,F63,F7,F82,F401,F811 src/ecomopti/phase1/pipeline.py src/ecomopti/phase2/train_clv_model.py src/ecomopti/phase2/eval_clv.py src/ecomopti/phase2/plots.py src/ecomopti/phase2/classification.py src/ecomopti/phase2/synthetic/_common.py src/ecomopti/phase2/synthetic/classification.py src/ecomopti/phase2/synthetic/survival.py src/ecomopti/phase2/synthetic/build.py src/ecomopti/phase2/synthetic/evaluate.py src/ecomopti/phase3/research/benchmark.py src/ecomopti/phase4/engine.py src/ecomopti/phase5/main.py src/ecomopti/phase5/v1.py src/ecomopti/phase6/app.py src/ecomopti/phase6/url_validation.py tests/conftest.py tests/test_phase2.py tests/test_phase2_predictive.py tests/test_phase3_benchmark.py tests/test_phase4_engine.py tests/test_phase5_api.py tests/test_phase5_integration.py tests/test_phase3_pilot_script.py tests/test_phase34_estimated_integration.py src/ecomopti/phase3/portfolio/phase4_adapter.py src/ecomopti/phase3/portfolio/integration.py src/ecomopti/phase4/estimated.py src/ecomopti/phase4/phase3_adapter.py tests/test_phase6_dashboard_http.py scripts/build_phase4_synthetic_example.py scripts/export_phase2_evidence.py run_dashboard.py
       - name: Audit pinned runtime dependencies
         run: python -m pip_audit -r requirements.txt -r src/ecomopti/phase2/requirements.txt -r src/ecomopti/phase3/requirements.txt -r src/ecomopti/phase5/requirements.txt -r src/ecomopti/phase6/requirements.txt
 
@@ -75,7 +75,7 @@ jobs:
       - name: Run artifact-independent unit tests
         env:
           PYTHONPATH: src
-        run: python -m pytest -q -rs --cov=ecomopti --cov-report=term-missing --cov-fail-under=80 tests/test_phase1.py tests/test_phase1_atomic_publish.py tests/test_phase2_unit.py tests/test_contracts.py tests/test_phase3_research_foundation.py tests/test_phase3_meta_learners.py tests/test_phase3_scenarios.py tests/test_phase3_benchmark.py tests/test_phase3_pilot_script.py tests/test_phase4_economics.py tests/test_phase4_engine.py tests/test_phase3_policy_ties.py
+        run: python -m pytest -q -rs --cov=ecomopti --cov-report=term-missing --cov-fail-under=80 tests/test_phase1.py tests/test_phase1_atomic_publish.py tests/test_phase2_unit.py tests/test_contracts.py tests/test_phase3_research_foundation.py tests/test_phase3_meta_learners.py tests/test_phase3_scenarios.py tests/test_phase3_benchmark.py tests/test_phase3_pilot_script.py tests/test_phase4_economics.py tests/test_phase4_engine.py tests/test_phase34_estimated_integration.py tests/test_phase3_policy_ties.py
 
   phase2-integration:
     name: Phase 1 to Phase 2 artifact integration
@@ -218,6 +218,32 @@ jobs:
           assert report["greedy_approximation"]["budget_feasible"] is True
           assert len(report["prediction_artifact_sha256"]) == 64
           print("Phase 4 synthetic workflow outputs verified.")
+          PY
+      - name: Run Phase 3 to Phase 4 estimated-input integration
+        env:
+          PYTHONPATH: src
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python scripts/run_phase3_phase4_integration.py --scenario exact_null --learner s --budget 500 --margin-rate 0.25 --max-customers 100 --random-repetitions 10
+      - name: Verify Phase 3 to Phase 4 evidence boundary
+        run: |
+          python - <<'PY'
+          import json
+          import pandas as pd
+          from pathlib import Path
+          root = Path("reports/phase3/phase4_integration")
+          report = json.loads((root / "phase3_phase4_integration_report.json").read_text())
+          artifact = pd.read_csv(report["artifact_path"])
+          assert report["status"] == "PHASE3_TO_PHASE4_ESTIMATED_SIMULATION_COMPLETE"
+          assert report["decision_grade"] is False
+          assert report["phase4"]["oracle_available"] is False
+          assert report["phase4"]["estimated_input_ilp_optimum"]["method"] == "estimated_input_ilp_optimum"
+          assert report["phase4"]["estimated_input_ilp_optimum"]["optimality_proven"] is True
+          assert report["evaluation_only_synthetic_truth_oracle"]["used_by_phase4_optimizer"] is False
+          assert report["evaluation_only_synthetic_truth_oracle"]["optimality_proven"] is True
+          assert "true_p1" not in artifact.columns
+          assert "true_effect_y1_minus_y0" not in artifact.columns
+          assert report["phase4"]["evidence_status"] == "estimated_effect_known_synthetic_baseline"
+          print("Phase 3 -> Phase 4 Version A integration verified.")
           PY
       - name: Run real API to Phase 4 subprocess integration smoke test
         env:
