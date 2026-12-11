@@ -1,0 +1,108 @@
+name: Phase 3 exploratory benchmark pilot
+
+on:
+  push:
+    branches:
+      - research/phase3-pilot-run-20261211
+    paths:
+      - scripts/run_phase3_exploratory_pilot.py
+      - .github/workflows/phase3-exploratory-pilot.yml
+  pull_request:
+    branches:
+      - main
+    paths:
+      - scripts/run_phase3_exploratory_pilot.py
+      - .github/workflows/phase3-exploratory-pilot.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase3-exploratory-pilot-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  exploratory-pilot:
+    if: github.event_name != 'pull_request' || github.event.action == 'opened'
+    name: Run Phase 3 exploratory pilot on Phase 1 splits
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Generate Phase 1 splits
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+
+      - name: Run exploratory Phase 3 benchmark suite
+        env:
+          PYTHONPATH: src
+        run: python scripts/run_phase3_exploratory_pilot.py
+
+      - name: Add compact results to workflow summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(
+              Path("reports/phase3/exploratory_pilot/suite_summary.json").read_text()
+          )
+          lines = [
+              "## Phase 3 exploratory pilot",
+              "",
+              "**Exploratory only — not confirmatory, not decision-grade, no GO/NO-GO.**",
+              "",
+              "Results are conditional on the fixed Phase 1 customer rows and the stated semi-synthetic DGP.",
+              "",
+              "| Scenario | Learner | Test CATE RMSE / PEHE | CATE net value / eligible at 10% | Risk-only net value / eligible at 10% |",
+              "|---|---|---:|---:|---:|",
+          ]
+          for scenario, learners in report["summary_across_replicates"].items():
+              for learner, values in learners.items():
+                  effect = values["test_effect_metrics"]["cate_rmse_pehe"]
+                  policies = values["test_policy_metrics"].get("0.100000", {})
+                  cate = policies.get("cate_policy", {}).get("true_incremental_net_value_per_eligible", {})
+                  risk = policies.get("risk_only", {}).get("true_incremental_net_value_per_eligible", {})
+                  def fmt(item):
+                      if item.get("mean") is None:
+                          return "n/a"
+                      return f'{item["mean"]:.4f} ± {item["std"]:.4f} (n={item["n"]})'
+                  lines.append(
+                      f"| {scenario} | {learner.upper()} | {fmt(effect)} | {fmt(cate)} | {fmt(risk)} |"
+                  )
+          lines += [
+              "",
+              "These figures are descriptive pilot summaries, not population confidence intervals. "
+              "Do not select a production model or tune against this test split.",
+          ]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+
+      - name: Upload pilot reports and reproducibility artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase3-exploratory-pilot
+          path: |
+            artifacts/phase3/exploratory_pilot/
+            reports/phase3/exploratory_pilot/
+          if-no-files-found: error
+          retention-days: 14
