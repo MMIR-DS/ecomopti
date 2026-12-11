@@ -88,7 +88,7 @@ def run_pipeline(raw_filename: str = "telco.csv"):
     if not raw_path.exists():
         raise FileNotFoundError(f"Raw data not found: {raw_path}")
     with open(raw_path, "rb") as f:
-        manifest["raw_data_hash"] = hashlib.sha256(f.read()).hexdigest()
+        manifest["raw_data_sha256"] = hashlib.sha256(f.read()).hexdigest()
     df_raw = pd.read_csv(raw_path)
 
     # The staging directory is on the same filesystem as final outputs. A failed
