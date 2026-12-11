@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 from typing import Mapping, Sequence
 
 import numpy as np
@@ -160,7 +161,7 @@ def run_phase3_to_phase4(
         "decision_grade": False,
         "used_by_phase4_optimizer": False,
     }
-    return {
+    result = {
         "status": "PHASE3_TO_PHASE4_ESTIMATED_SIMULATION_COMPLETE",
         "decision_grade": False,
         "scenario": scenario,
@@ -187,3 +188,11 @@ def run_phase3_to_phase4(
             "Decision-grade targeting and real campaign use are not supported.",
         ],
     }
+    report_path = root / "phase3_phase4_integration_report.json"
+    result["artifacts"] = {
+        "integration_report": str(report_path),
+        "prediction_artifact": str(artifact_path),
+        "phase4_report": phase4_report["artifacts"]["report"],
+    }
+    report_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    return result
