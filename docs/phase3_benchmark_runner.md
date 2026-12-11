@@ -40,6 +40,7 @@ For DGP v3, pass the splits returned by generate_v3_splits into the scenario gen
 - Random-feasible policy results average over the predeclared number of random draws. The same random draws are used across learners for fair comparison.
 - Oracle policy is a known-truth upper bound for simulation diagnosis only.
 - Exact-null reports the fraction of customers selected by the CATE policy as a false-action diagnostic.
+- Effect diagnostics include prediction spread and quantiles, benefit/harm sign fractions, predicted positive-net-value fraction, and predicted net-value quantiles.
 - The output is always marked decision_grade: false and confirmatory: false.
 
 ## Interpretation
