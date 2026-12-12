@@ -1,0 +1,245 @@
+"""Modular semi-synthetic causal simulator v1.
+
+The simulator separates factual learner data from evaluator-only oracle truth.
+It supports randomized, observed-confounded, latent-confounded, poor-overlap,
+and structural-nonoverlap assignment regimes. Treatment assignment is also
+treatment receipt in this version; non-compliance and longitudinal treatment
+are intentionally out of scope.
+
+For churn-style outcomes, Y=1 means the adverse event. delta is the absolute
+event-risk reduction p0 - p1, so positive values are beneficial.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Dict, Optional
+
+import numpy as np
+import pandas as pd
+
+
+SIMULATOR_VERSION = "1.0.0"
+ASSIGNMENT_REGIMES = (
+    "randomized",
+    "observed_confounding",
+    "latent_confounding",
+    "poor_overlap",
+    "structural_nonoverlap",
+)
+EFFECT_REGIMES = (
+    "exact_null",
+    "constant_benefit",
+    "smooth_heterogeneous",
+    "mixed_benefit_harm",
+)
+
+
+@dataclass(frozen=True)
+class SimulatorConfig:
+    """Predeclared causal mechanism settings for one simulator run."""
+
+    assignment_regime: str = "randomized"
+    effect_regime: str = "smooth_heterogeneous"
+    assignment_rate: float = 0.35
+    confounding_strength: float = 1.0
+    overlap_strength: float = 4.0
+    effect_amplitude: float = 0.04
+    treatment_value: float = 100.0
+    treatment_cost: float = 2.0
+    seed: int = 20261213
+
+
+def _sigmoid(values: np.ndarray) -> np.ndarray:
+    values = np.asarray(values, dtype=float)
+    return 1.0 / (1.0 + np.exp(-np.clip(values, -35.0, 35.0)))
+
+
+def _calibrate_intercept(scores: np.ndarray, target_rate: float) -> float:
+    """Find a logistic offset whose empirical mean equals target_rate."""
+    lower, upper = -40.0, 40.0
+    for _ in range(100):
+        midpoint = (lower + upper) / 2.0
+        if float(_sigmoid(scores + midpoint).mean()) < target_rate:
+            lower = midpoint
+        else:
+            upper = midpoint
+    return (lower + upper) / 2.0
+
+
+def _validate_config(config: SimulatorConfig) -> None:
+    if config.assignment_regime not in ASSIGNMENT_REGIMES:
+        raise ValueError(f"unsupported assignment_regime: {config.assignment_regime}")
+    if config.effect_regime not in EFFECT_REGIMES:
+        raise ValueError(f"unsupported effect_regime: {config.effect_regime}")
+    if not 0.0 < config.assignment_rate < 1.0:
+        raise ValueError("assignment_rate must be strictly between 0 and 1")
+    if config.confounding_strength < 0.0:
+        raise ValueError("confounding_strength must be non-negative")
+    if config.overlap_strength <= 0.0:
+        raise ValueError("overlap_strength must be positive")
+    if not 0.0 <= config.effect_amplitude <= 0.10:
+        raise ValueError("effect_amplitude must be between 0 and 0.10")
+    if config.treatment_value < 0.0 or config.treatment_cost < 0.0:
+        raise ValueError("treatment_value and treatment_cost must be non-negative")
+    if config.seed < 0:
+        raise ValueError("seed must be non-negative")
+
+
+def _effect_function(
+    x_standardized: np.ndarray, config: SimulatorConfig
+) -> np.ndarray:
+    x0 = x_standardized[:, 0]
+    if config.effect_regime == "exact_null":
+        return np.zeros(len(x_standardized), dtype=float)
+    if config.effect_regime == "constant_benefit":
+        return np.full(len(x_standardized), config.effect_amplitude, dtype=float)
+    if config.effect_regime == "smooth_heterogeneous":
+        return config.effect_amplitude * np.tanh(x0)
+    return config.effect_amplitude * np.tanh(1.5 * x0)
+
+
+def generate_causal_dataset(
+    features: pd.DataFrame,
+    config: Optional[SimulatorConfig] = None,
+    *,
+    id_column: Optional[str] = None,
+) -> Dict[str, object]:
+    """Generate factual data and a separate evaluator-only oracle.
+
+    Parameters
+    ----------
+    features:
+        Pre-treatment numeric covariates only. If id_column is supplied,
+        it is removed from the learner feature matrix and returned as unit_id.
+    config:
+        Versioned assignment/effect mechanism settings.
+    id_column:
+        Optional unique identifier column. Identifiers are never model features.
+
+    Returns
+    -------
+    dict
+        factual contains unit_id, X, assignment A, and factual outcome Y.
+        oracle contains potential-outcome probabilities, true effects,
+        assignment propensities, and hidden U. Do not pass oracle to learners.
+        manifest records assumptions, mechanism settings, and hashes.
+    """
+    config = config or SimulatorConfig()
+    _validate_config(config)
+    if not isinstance(features, pd.DataFrame) or features.empty:
+        raise ValueError("features must be a non-empty pandas DataFrame")
+    if id_column is not None and id_column not in features.columns:
+        raise ValueError(f"id_column not found: {id_column}")
+
+    if id_column is None:
+        unit_ids = pd.Series([f"unit-{i}" for i in range(len(features))], name="unit_id")
+        x_frame = features.copy()
+    else:
+        unit_ids = features[id_column].astype(str).reset_index(drop=True)
+        x_frame = features.drop(columns=[id_column]).copy()
+
+    if unit_ids.isna().any() or unit_ids.duplicated().any():
+        raise ValueError("unit identifiers must be non-null and unique")
+    if x_frame.empty:
+        raise ValueError("at least one pre-treatment feature is required")
+    if any(str(column).startswith(("true_", "oracle_", "synthetic_")) for column in x_frame):
+        raise ValueError("oracle/economic columns are not permitted in input features")
+    try:
+        x = x_frame.to_numpy(dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("all pre-treatment features must be numeric") from exc
+    if x.ndim != 2 or not np.isfinite(x).all():
+        raise ValueError("pre-treatment features must be a finite numeric matrix")
+
+    means = x.mean(axis=0)
+    scales = x.std(axis=0)
+    scales = np.where(scales > 1e-8, scales, 1.0)
+    x_standardized = (x - means) / scales
+    n = len(x_standardized)
+
+    hidden_rng, assignment_rng, outcome_rng = [
+        np.random.default_rng(child)
+        for child in np.random.SeedSequence(config.seed).spawn(3)
+    ]
+    hidden_u = (
+        hidden_rng.normal(size=n)
+        if config.assignment_regime == "latent_confounding"
+        else np.zeros(n, dtype=float)
+    )
+
+    x0 = x_standardized[:, 0]
+    x1 = x_standardized[:, 1] if x_standardized.shape[1] > 1 else np.zeros(n)
+    baseline_score = -0.7 + 0.45 * x0 - 0.20 * x1
+    if config.assignment_regime == "latent_confounding":
+        baseline_score = baseline_score + 0.35 * hidden_u
+    p0 = 0.15 + 0.45 * _sigmoid(baseline_score)
+
+    delta = _effect_function(x_standardized, config)
+    p1 = p0 - delta
+    if (p0 <= 0.0).any() or (p0 >= 1.0).any() or (p1 <= 0.0).any() or (p1 >= 1.0).any():
+        raise ValueError("invalid potential-outcome probability; reduce effect_amplitude")
+
+    assignment_score = 0.9 * x0 + 0.35 * x1
+    if config.assignment_regime == "randomized":
+        propensity = np.full(n, config.assignment_rate, dtype=float)
+    elif config.assignment_regime == "structural_nonoverlap":
+        propensity = (assignment_score >= 0.0).astype(float)
+    else:
+        if config.assignment_regime == "latent_confounding":
+            assignment_score = assignment_score + config.confounding_strength * hidden_u
+        if config.assignment_regime == "poor_overlap":
+            assignment_score = config.overlap_strength * x0 + 0.25 * x1
+        intercept = _calibrate_intercept(assignment_score, config.assignment_rate)
+        propensity = _sigmoid(assignment_score + intercept)
+        if config.assignment_regime == "poor_overlap":
+            propensity = np.clip(propensity, 0.005, 0.995)
+
+    assignment = assignment_rng.binomial(1, propensity).astype(np.int8)
+    factual_probability = np.where(assignment == 1, p1, p0)
+    outcome = outcome_rng.binomial(1, factual_probability).astype(np.int8)
+
+    factual = x_frame.reset_index(drop=True).copy()
+    factual.insert(0, "unit_id", unit_ids.to_numpy())
+    factual["A"] = assignment
+    factual["Y"] = outcome
+
+    oracle = pd.DataFrame({
+        "unit_id": unit_ids.to_numpy(),
+        "true_propensity": propensity,
+        "true_p0": p0,
+        "true_p1": p1,
+        "true_delta_p": delta,
+        "true_effect_y1_minus_y0": p1 - p0,
+        "hidden_u": hidden_u,
+        "true_incremental_net_value": delta * config.treatment_value - config.treatment_cost,
+    })
+
+    manifest = {
+        "simulator_version": SIMULATOR_VERSION,
+        "config": asdict(config),
+        "n_units": int(n),
+        "feature_names": list(x_frame.columns),
+        "feature_mean": means.tolist(),
+        "feature_scale": scales.tolist(),
+        "assignment_rate_observed": float(assignment.mean()),
+        "propensity_min": float(propensity.min()),
+        "propensity_max": float(propensity.max()),
+        "beneficial_fraction": float((delta > 0.0).mean()),
+        "harmful_fraction": float((delta < 0.0).mean()),
+        "oracle_columns_excluded_from_factual": list(oracle.columns[1:]),
+        "identification_notes": {
+            "randomized": "Assignment is randomized with known constant propensity.",
+            "observed_confounding": "Assignment depends on observed pre-treatment X only.",
+            "latent_confounding": "Hidden U affects assignment and baseline outcome; U is absent from factual features.",
+            "poor_overlap": "Propensity is concentrated near 0/1 but bounded away from exact zero/one.",
+            "structural_nonoverlap": "Assignment is deterministic for part of feature space; positivity fails by construction.",
+        }[config.assignment_regime],
+        "scope_limits": [
+            "Assignment A is treated as treatment receipt; no non-compliance model.",
+            "One static binary outcome; no censoring, repeated treatment, or interference.",
+            "Oracle probabilities define expected effects; no individual Y0/Y1 coupling is specified.",
+            "Economic value and treatment cost are synthetic configuration inputs.",
+            "Results are conditional on the supplied covariate population and DGP assumptions.",
+        ],
+    }
+    return {"factual": factual, "oracle": oracle, "manifest": manifest}
