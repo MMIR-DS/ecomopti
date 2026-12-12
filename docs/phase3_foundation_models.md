@@ -52,6 +52,25 @@ create a model-seed axis: CausalPFN is a fixed pretrained estimator and the
 upstream API does not expose a per-fit random seed comparable to the five
 meta-learners.
 
+## Side-by-side comparison
+
+For a direct comparison against the current five learners, use:
+
+    from ecomopti.phase3.research.comparison import run_meta_and_causalpfn_comparison
+
+    report = run_meta_and_causalpfn_comparison(
+        {"train": train_frame, "val": validation_frame},
+        historical_train,
+        feature_names,
+        capacity_fractions=[0.05, 0.10, 0.20],
+        device="cpu",
+    )
+
+This runs S/T/X/R/DR and CausalPFN against identical train and validation
+inputs, with the same policy metrics and no-action comparator. CausalPFN's
+pretrained weights are not refit across model seeds, so its benchmark metadata
+explicitly records that its model-seed axis is not applicable.
+
 ## Evaluation protocol
 
 - Keep S/T/X/R/DR as mandatory comparators.
