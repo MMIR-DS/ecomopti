@@ -13,29 +13,100 @@ from sklearn.model_selection import StratifiedKFold
 
 SUPPORTED_LEARNERS = ("s", "t", "x", "r", "dr")
 PROPENSITY_CLIP = (0.05, 0.95)
+DEFAULT_N_SPLITS = 5
+ESTIMATOR_CONFIG_VERSION = "1.0.0"
+HIST_GRADIENT_BOOSTING_PARAMS = {
+    "learning_rate": 0.06,
+    "max_iter": 80,
+    "max_leaf_nodes": 7,
+    "min_samples_leaf": 15,
+    "l2_regularization": 1.0,
+    "early_stopping": False,
+}
+PROPENSITY_LOGISTIC_PARAMS = {
+    "C": 1.0,
+    "max_iter": 3000,
+    "solver": "lbfgs",
+}
+
+
+def learner_configuration_manifest(
+    kind: str, *, random_state: int, n_splits: int = DEFAULT_N_SPLITS
+) -> dict:
+    """Return the explicit, JSON-safe configuration used by one meta-learner."""
+    if kind not in SUPPORTED_LEARNERS:
+        raise ValueError(f"kind must be one of {SUPPORTED_LEARNERS}")
+    if isinstance(n_splits, bool) or not isinstance(n_splits, int) or n_splits < 2:
+        raise ValueError("n_splits must be an integer of at least 2")
+    hgb = dict(HIST_GRADIENT_BOOSTING_PARAMS)
+    logistic = dict(PROPENSITY_LOGISTIC_PARAMS)
+    base = {
+        "estimator_config_version": ESTIMATOR_CONFIG_VERSION,
+        "learner": kind,
+        "random_state": int(random_state),
+        "n_splits": int(n_splits) if kind in {"r", "dr"} else None,
+        "base_estimator": {"class": "HistGradientBoosting", "parameters": hgb},
+        "propensity_estimator": None,
+        "propensity_clip": None,
+    }
+    if kind == "s":
+        base["base_estimator"]["class"] = "HistGradientBoostingClassifier"
+        base["components"] = {"outcome_model_seed_offset": 0, "treatment_feature": "appended_to_X"}
+    elif kind == "t":
+        base["base_estimator"]["class"] = "HistGradientBoostingClassifier"
+        base["components"] = {"control_model_seed_offset": 0, "treated_model_seed_offset": 1}
+    elif kind == "x":
+        base["components"] = {
+            "control_outcome_seed_offset": 0,
+            "treated_outcome_seed_offset": 1,
+            "control_effect_seed_offset": 2,
+            "treated_effect_seed_offset": 3,
+            "propensity_seed_offset": 4,
+        }
+        base["propensity_estimator"] = {
+            "class": "LogisticRegression",
+            "parameters": logistic,
+            "prediction_clip": list(PROPENSITY_CLIP),
+        }
+        base["propensity_clip"] = list(PROPENSITY_CLIP)
+    elif kind == "r":
+        base["components"] = {
+            "cross_fitting": "StratifiedKFold(shuffle=True)",
+            "final_effect_seed_offset": 500,
+            "nuisance_seed_offsets": "fold-specific; propensity=random_state+fold; outcome=random_state+100+fold",
+        }
+        base["base_estimator"]["role"] = "marginal_outcome_and_final_effect"
+        base["propensity_estimator"] = {
+            "class": "LogisticRegression",
+            "parameters": logistic,
+            "prediction_clip": list(PROPENSITY_CLIP),
+        }
+        base["propensity_clip"] = list(PROPENSITY_CLIP)
+    elif kind == "dr":
+        base["components"] = {
+            "cross_fitting": "StratifiedKFold(shuffle=True)",
+            "final_effect_seed_offset": 500,
+            "nuisance_seed_offsets": "fold-specific; propensity=random_state+fold; arm outcomes=random_state+100+2*fold+arm",
+        }
+        base["base_estimator"]["role"] = "arm_specific_outcomes_and_final_effect"
+        base["propensity_estimator"] = {
+            "class": "LogisticRegression",
+            "parameters": logistic,
+            "prediction_clip": list(PROPENSITY_CLIP),
+        }
+        base["propensity_clip"] = list(PROPENSITY_CLIP)
+    return base
 
 
 def _hgb(seed: int) -> HistGradientBoostingRegressor:
     return HistGradientBoostingRegressor(
-        learning_rate=0.06,
-        max_iter=80,
-        max_leaf_nodes=7,
-        min_samples_leaf=15,
-        l2_regularization=1.0,
-        early_stopping=False,
-        random_state=seed,
+        **HIST_GRADIENT_BOOSTING_PARAMS, random_state=seed
     )
 
 
 def _hgb_classifier(seed: int) -> HistGradientBoostingClassifier:
     return HistGradientBoostingClassifier(
-        learning_rate=0.06,
-        max_iter=80,
-        max_leaf_nodes=7,
-        min_samples_leaf=15,
-        l2_regularization=1.0,
-        early_stopping=False,
-        random_state=seed,
+        **HIST_GRADIENT_BOOSTING_PARAMS, random_state=seed
     )
 
 
@@ -50,7 +121,7 @@ def _probability_of_one(model, X: np.ndarray) -> np.ndarray:
 
 def _propensity_model(seed: int) -> LogisticRegression:
     return LogisticRegression(
-        C=1.0, max_iter=3000, solver="lbfgs", random_state=seed
+        **PROPENSITY_LOGISTIC_PARAMS, random_state=seed
     )
 
 
@@ -81,7 +152,9 @@ def _validate_prediction_data(X, n_features):
 class MetaLearner:
     """S-, T-, X-, R- or DR-Learner using shared HistGradientBoosting bases."""
 
-    def __init__(self, kind: str, random_state: int = 42, n_splits: int = 5):
+    def __init__(
+        self, kind: str, random_state: int = 42, n_splits: int = DEFAULT_N_SPLITS
+    ):
         if kind not in SUPPORTED_LEARNERS:
             raise ValueError(f"kind must be one of {SUPPORTED_LEARNERS}")
         if n_splits < 2:
