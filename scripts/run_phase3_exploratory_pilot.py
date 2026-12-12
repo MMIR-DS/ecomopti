@@ -21,6 +21,14 @@ PHASE1_SPLITS_DIR = ROOT / "data" / "splits"
 BASE_OUTPUT_DIR = ROOT / "artifacts" / "phase3" / "exploratory_pilot" / "base"
 REPORT_DIR = ROOT / "reports" / "phase3" / "exploratory_pilot"
 
+# Separate model randomness from response-parameter and assignment/outcome
+# randomness. This is still an exploratory sensitivity grid, not a
+# preregistered inferential design or a source-population uncertainty estimate.
+PARAMETER_SEEDS = (101, 202)
+RANDOM_SEEDS = (11, 22)
+MODEL_SEEDS = (7, 17, 27)
+CAPACITY_FRACTIONS = (0.05, 0.10, 0.20)
+
 
 def main() -> None:
     phase1_splits = {
@@ -44,10 +52,10 @@ def main() -> None:
         historical_train=phase1_splits["train"],
         feature_names=base["manifest"]["feature_names"],
         scenarios=SCENARIOS,
-        parameter_seeds=(101, 202),
-        random_seeds=(11, 22),
-        model_seeds=(7,),
-        capacity_fractions=(0.05, 0.10, 0.20),
+        parameter_seeds=PARAMETER_SEEDS,
+        random_seeds=RANDOM_SEEDS,
+        model_seeds=MODEL_SEEDS,
+        capacity_fractions=CAPACITY_FRACTIONS,
         output_dir=REPORT_DIR,
         effect_amplitude=0.035,
         sparse_quantile=0.70,
@@ -56,7 +64,12 @@ def main() -> None:
         n_splits=5,
     )
 
-    expected_replicates = len(SCENARIOS) * 2 * 2 * 1
+    expected_replicates = (
+        len(SCENARIOS)
+        * len(PARAMETER_SEEDS)
+        * len(RANDOM_SEEDS)
+        * len(MODEL_SEEDS)
+    )
     if suite["total_replicates"] != expected_replicates:
         raise RuntimeError(
             f"pilot replicate count mismatch: {suite['total_replicates']} != {expected_replicates}"
@@ -69,11 +82,23 @@ def main() -> None:
         "status": "exploratory_pilot_only",
         "decision_grade": False,
         "confirmatory": False,
+        "seed_design": {
+            "parameter_seeds": list(PARAMETER_SEEDS),
+            "assignment_outcome_seeds": list(RANDOM_SEEDS),
+            "model_seeds": list(MODEL_SEEDS),
+            "replicates_per_scenario": (
+                len(PARAMETER_SEEDS) * len(RANDOM_SEEDS) * len(MODEL_SEEDS)
+            ),
+            "total_replicates": expected_replicates,
+        },
+        "evaluation_split": "validation",
+        "test_split_evaluated": False,
         "base_dgp_manifest": base["manifest"],
         "suite_report": suite,
         "important_boundary": (
-            "One small seed grid on fixed Phase 1 rows. Results are conditional "
-            "Monte Carlo diagnostics, not population uncertainty or a GO/NO-GO gate."
+            "Multi-seed conditional Monte Carlo diagnostics on fixed Phase 1 rows. "
+            "These do not estimate source-population uncertainty, establish "
+            "confirmatory performance, or authorize a GO/NO-GO decision."
         ),
     }
     (REPORT_DIR / "pilot_manifest.json").write_text(
@@ -84,6 +109,9 @@ def main() -> None:
         "status": suite["suite_status"],
         "scenarios": suite["scenario_names"],
         "total_replicates": suite["total_replicates"],
+        "seed_design": pilot_manifest["seed_design"],
+        "evaluation_split": pilot_manifest["evaluation_split"],
+        "test_split_evaluated": pilot_manifest["test_split_evaluated"],
         "summary_file": suite["summary_file"],
         "pilot_manifest": str(REPORT_DIR / "pilot_manifest.json"),
     }, indent=2))
