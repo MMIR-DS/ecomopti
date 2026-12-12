@@ -38,8 +38,14 @@ def test_pilot_script_writes_nonconfirmatory_manifest_from_phase1_splits(tmp_pat
 
     def fake_suite(**kwargs):
         captured.update(kwargs)
+        expected = (
+            len(PILOT.SCENARIOS)
+            * len(PILOT.PARAMETER_SEEDS)
+            * len(PILOT.RANDOM_SEEDS)
+            * len(PILOT.MODEL_SEEDS)
+        )
         return {
-            "total_replicates": len(PILOT.SCENARIOS) * 2 * 2,
+            "total_replicates": expected,
             "decision_grade": False,
             "confirmatory": False,
             "suite_status": "exploratory_only_not_preregistered",
@@ -54,7 +60,14 @@ def test_pilot_script_writes_nonconfirmatory_manifest_from_phase1_splits(tmp_pat
     assert manifest["status"] == "exploratory_pilot_only"
     assert manifest["decision_grade"] is False
     assert manifest["confirmatory"] is False
+    assert manifest["evaluation_split"] == "validation"
+    assert manifest["test_split_evaluated"] is False
+    assert manifest["seed_design"]["total_replicates"] == 96
+    assert manifest["seed_design"]["model_seeds"] == [7, 17, 27]
     assert captured["historical_train"].equals(frames["train"])
     assert captured["feature_names"] == ["tenure", "MonthlyCharges"]
     assert captured["base_splits"] is base["splits"]
+    assert captured["parameter_seeds"] == PILOT.PARAMETER_SEEDS
+    assert captured["random_seeds"] == PILOT.RANDOM_SEEDS
+    assert captured["model_seeds"] == PILOT.MODEL_SEEDS
     assert captured["capacity_fractions"] == (0.05, 0.10, 0.20)
