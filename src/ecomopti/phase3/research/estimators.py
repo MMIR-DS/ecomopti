@@ -45,7 +45,7 @@ def learner_configuration_manifest(
         "learner": kind,
         "random_state": int(random_state),
         "n_splits": int(n_splits) if kind in {"r", "dr"} else None,
-        "base_estimator": {"class": "HistGradientBoosting", "parameters": hgb},
+        "base_estimator": {"class": "HistGradientBoostingRegressor", "parameters": hgb},
         "propensity_estimator": None,
         "propensity_clip": None,
     }
