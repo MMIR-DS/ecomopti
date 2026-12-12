@@ -82,42 +82,6 @@ For a real identifier column, pass `id_column="customerID"`. IDs are returned as
 
 ## Frozen development calibration
 
-The default generator path fits feature means/scales and assignment calibration on the frame passed to that call. That frame-local behavior remains for compatibility and is not suitable for cross-partition confirmatory evaluation.
-
-Fit calibration once using development covariates only, then pass the same object to validation or locked-test generation:
-
-```python
-from ecomopti.phase3.research.simulator_v1 import (
-    SimulatorConfig,
-    fit_simulator_calibration,
-    generate_causal_dataset,
-)
-
-config = SimulatorConfig(
-    assignment_regime="observed_confounding",
-    effect_regime="sparse_benefit",
-    seed=101,
-)
-calibration = fit_simulator_calibration(
-    development_covariates,
-    config,
-    id_column="customerID",
-)
-validation_result = generate_causal_dataset(
-    validation_covariates,
-    config,
-    id_column="customerID",
-    calibration=calibration,
-)
-```
-
-The calibration freezes feature names/order, development means/scales, and the assignment intercept. It contains no outcomes or oracle truth. The assignment regime, assignment rate, confounding strength, and overlap strength must match at generation time; the random seed may change for independent Monte Carlo replicates. The calibration source-feature hash and calibration seed are recorded in the manifest. For latent confounding, calibration uses a separate deterministic hidden-U stream and generation draws fresh hidden U values.
-
-The calibration primitive does not itself create independent customer populations, lock outcomes, or implement the cross-family benchmark runner.
-
-
-## Frozen development calibration
-
 The default generator path fits feature means/scales and assignment calibration on the frame passed to that call. That frame-local behavior is retained for compatibility and is **not suitable for cross-partition confirmatory evaluation**.
 
 Fit calibration once using development covariates only, then pass the same object to validation and locked-test generation:
