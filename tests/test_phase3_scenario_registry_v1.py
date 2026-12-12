@@ -36,7 +36,7 @@ def test_registry_is_complete_unique_and_family_disjoint():
     manifest = registry_manifest()
     assert manifest["counts"] == {
         "development": 6,
-        "validation": 1,
+        "validation": 2,
         "locked_test": 4,
     }
     groups = manifest["mechanism_family_partition"]
@@ -66,7 +66,7 @@ def test_new_effect_families_have_distinct_shapes():
     features = _features()
     effects = {}
     for index, effect_regime in enumerate(
-        ("sparse_benefit", "nonlinear_interaction", "nonmonotone")
+        ("sparse_benefit", "piecewise_benefit_harm", "nonlinear_interaction", "nonmonotone")
     ):
         spec = next(spec for spec in SCENARIO_SPECS if spec.effect_regime == effect_regime)
         result = generate_causal_dataset(
@@ -75,6 +75,9 @@ def test_new_effect_families_have_distinct_shapes():
         effects[effect_regime] = result["oracle"]["true_delta_p"].to_numpy()
     assert np.unique(effects["sparse_benefit"]).size == 2
     assert (effects["sparse_benefit"] >= 0.0).all()
+    assert (effects["piecewise_benefit_harm"] > 0.0).any()
+    assert (effects["piecewise_benefit_harm"] < 0.0).any()
+    assert (effects["piecewise_benefit_harm"] == 0.0).any()
     assert np.ptp(effects["nonlinear_interaction"]) > 0.02
     assert np.ptp(effects["nonmonotone"]) > 0.02
     assert not np.allclose(
