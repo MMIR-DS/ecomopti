@@ -68,3 +68,20 @@ The independent audit correctly identified repeated evaluation, but the GitHub A
 ## 12 December 2026 remediation artifact
 
 The validation-only pilot rerun completed successfully on exact commit `9df13190599f0ea0eb258d89d37229bc3c8bb75e` in [workflow run #48956500128](https://github.com/MMIR-DS/ecomopti/actions/runs/48956500128). The uploaded artifact is ID `16608309766`, with SHA-256 `c2b8c70129dbed0eb821902793e5e909e5094cc82c1d065587dca36975da0088` (166 files; 17,295,917 bytes). The run completed 32 replicates over eight scenarios and five learners. It used the validation split only; the historical test split remains contaminated by the four earlier exploratory executions recorded above. The suite remains exploratory, non-preregistered, and not decision-grade.
+
+
+## 12 December 2026 model-seed robustness extension
+
+The latest 96-replicate validation-only extension completed successfully in [workflow run #48981409076](https://github.com/MMIR-DS/ecomopti/actions/runs/48981409076), on draft [PR #50](https://github.com/MMIR-DS/ecomopti/pull/50), exact source commit `28d48048e7171f81976d945ee5e1a44896759004` on branch `research/phase3-model-seed-robustness`.
+
+- Design: 8 scenarios × 2 parameter seeds × 2 assignment/outcome seeds × 3 model seeds = 96 replicates; 12 per scenario; five learners.
+- Seeds: parameter 101/202; assignment/outcome 11/22; model 7/17/27.
+- Evaluation split: validation only; `test_split_evaluated=false`; historical test split remains contaminated.
+- Artifact: `phase3-exploratory-pilot`, ID `16619662686`, 230 files, 17,770,908 bytes; expires 26 December 2026.
+- Artifact SHA-256: `e4d6a8731b02f8af05cf71cdc0d0ab6a4ff9d0ed69b9f61d482f2fdca292af7e`, verified against downloaded bytes.
+- Suite: `exploratory_only_not_preregistered`; `confirmatory=false`; `decision_grade=false`; `model_selection_performed=false`.
+- Standard PR CI: [run #48981409059](https://github.com/MMIR-DS/ecomopti/actions/runs/48981409059), all seven jobs passed.
+- Interpretation: expanded conditional Monte Carlo diagnostics on fixed Phase 1 rows. No-action matched or exceeded all learned policies in six of eight scenarios at the illustrative 10% capacity point. Exact-null and mixed benefit/harm diagnostics remain safety warnings.
+- Decision: NO-GO for real-customer targeting and production learner selection. No population-level or confirmatory inference is supported.
+
+The full scenario-level interpretation and numeric summary are appended to [phase3_pilot_report.md](phase3_pilot_report.md). This 96-replicate run supersedes the 32-replicate run #48956500128 as the latest exploratory pilot evidence; earlier provenance is retained for audit history.
