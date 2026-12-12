@@ -22,7 +22,7 @@ from ecomopti.phase1.preprocess import (  # noqa: E402
     get_feature_preprocessor,
     transform_split,
 )
-from ecomopti.phase1.schemas import validate_cleaned  # noqa: E402
+from ecomopti.phase1.schemas import validate_cleaned, validate_processed  # noqa: E402
 
 logging.basicConfig(level=logging.WARNING)
 
@@ -171,3 +171,40 @@ class TestTransformSplit:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+
+def test_validate_processed_preserves_all_numeric_features():
+    frame = pd.DataFrame({
+        "E": [0, 1],
+        "T": [4, 8],
+        "customerID": ["C1", "C2"],
+        "feature_a": [0.25, 0.75],
+        "feature_b": [10, 20],
+    })
+    validated = validate_processed(frame)
+    pd.testing.assert_frame_equal(validated, frame)
+    assert {"feature_a", "feature_b"}.issubset(validated.columns)
+
+
+def test_validate_processed_rejects_string_feature_instead_of_filtering():
+    frame = pd.DataFrame({
+        "E": [0, 1],
+        "T": [4, 8],
+        "customerID": ["C1", "C2"],
+        "feature_a": [0.25, 0.75],
+        "corrupt_feature": ["0.1", "not-a-number"],
+    })
+    with pytest.raises(ValueError, match="must be numeric"):
+        validate_processed(frame)
+
+
+def test_validate_processed_rejects_non_finite_feature_values():
+    frame = pd.DataFrame({
+        "E": [0, 1],
+        "T": [4, 8],
+        "customerID": ["C1", "C2"],
+        "feature_a": [0.25, np.inf],
+    })
+    with pytest.raises(ValueError, match="finite"):
+        validate_processed(frame)

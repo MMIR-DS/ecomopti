@@ -6,8 +6,8 @@ Pandera provides runtime validation to catch data drift early.
 Using lazy=True reports ALL schema violations at once (better for debugging
 than failing on first error).
 """
+import numpy as np
 import pandas as pd
-import pandera as pa
 from pandera import Column, DataFrameSchema, Check
 
 def validate_cleaned(df: pd.DataFrame) -> pd.DataFrame:
@@ -48,17 +48,29 @@ def validate_cleaned(df: pd.DataFrame) -> pd.DataFrame:
     return schema.validate(df, lazy=True)
 
 def validate_processed(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Validate processed split after one-hot encoding.
-    
-    Ensures metadata columns (E, T, customerID) are present and all 
-    other columns are numeric (encoded features).
-    """
-    schema = DataFrameSchema({
-        "E": Column(int, Check.isin([0, 1]), nullable=False),
-        "T": Column(int, Check.greater_than_or_equal_to(0), nullable=False),
-        "customerID": Column(str, nullable=False),
-        # All other columns are numeric/binary features from one-hot encoding
-    }, strict="filter")  # Allow encoded feature columns (unknown count)
-    
-    return schema.validate(df, lazy=True)
+    """Validate metadata and preserve every finite numeric encoded feature."""
+    schema = DataFrameSchema(
+        {
+            "E": Column(int, Check.isin([0, 1]), nullable=False),
+            "T": Column(int, Check.greater_than_or_equal_to(0), nullable=False),
+            "customerID": Column(str, nullable=False),
+        },
+        strict=False,
+    )
+    validated = schema.validate(df, lazy=True)
+    metadata_columns = {"E", "T", "customerID"}
+    feature_columns = [name for name in validated.columns if name not in metadata_columns]
+    if not feature_columns:
+        raise ValueError("Processed data must contain at least one encoded feature.")
+    non_numeric = [
+        name for name in feature_columns
+        if not pd.api.types.is_numeric_dtype(validated[name].dtype)
+    ]
+    if non_numeric:
+        raise ValueError(
+            "Processed features must be numeric; invalid columns: {}".format(non_numeric)
+        )
+    values = validated.loc[:, feature_columns].to_numpy(dtype=float)
+    if not np.isfinite(values).all():
+        raise ValueError("Processed features must contain only finite numeric values.")
+    return validated

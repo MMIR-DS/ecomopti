@@ -106,6 +106,21 @@ def test_snapshot_classifier_excludes_metadata_and_writes_provenance(tmp_path):
         (tmp_path / "models" / "churn_classification_metrics.json").read_text()
     )
     assert saved["selected_model"] == metrics["selected_model"]
+    provenance = saved["artifact_provenance"]
+    assert set(provenance) == {
+        "phase1_manifest_sha256",
+        "validation_split_sha256",
+        "validation_prediction_sha256",
+        "selected_model_sha256",
+        "feature_schema_sha256",
+        "validation_customer_ids_sha256",
+    }
+    assert provenance["phase1_manifest_sha256"] is None
+    assert all(
+        len(value) == 64
+        for key, value in provenance.items()
+        if key != "phase1_manifest_sha256"
+    )
 
 
 def test_snapshot_classifier_rejects_overlapping_customer_ids():

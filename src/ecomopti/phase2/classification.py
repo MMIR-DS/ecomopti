@@ -3,6 +3,7 @@
 This module predicts the current Churn label in a cross-sectional snapshot.
 It does not produce a prospective next-month or next-six-month forecast.
 """
+import hashlib
 import json
 import logging
 import os
@@ -227,6 +228,43 @@ def train_telco_classifier(splits, output_dir, random_state=42):
             "Scores classify the observed snapshot label and are not validated next-month or next-six-month forecasts.",
             "Prediction is not a treatment effect; these scores do not estimate intervention benefit or ROI.",
         ],
+    }
+    phase1_manifest_path = ROOT / "artifacts" / "phase1" / "manifest.json"
+    phase1_manifest_sha256 = None
+    split_path = SPLITS_DIR / "val.csv"
+    if phase1_manifest_path.is_file() and split_path.is_file():
+        disk_validation = pd.read_csv(split_path)
+        if disk_validation.equals(splits["val"]):
+            phase1_manifest = json.loads(
+                phase1_manifest_path.read_text(encoding="utf-8")
+            )
+            split_record = phase1_manifest.get("split_artifacts", {}).get("val", {})
+            split_file_digest = hashlib.sha256(split_path.read_bytes()).hexdigest()
+            if (
+                split_record.get("rows") != len(disk_validation)
+                or split_record.get("sha256") != split_file_digest
+            ):
+                raise ValueError("Phase 1 validation split does not match its manifest.")
+            phase1_manifest_sha256 = hashlib.sha256(
+                phase1_manifest_path.read_bytes()
+            ).hexdigest()
+    metrics["artifact_provenance"] = {
+        "phase1_manifest_sha256": phase1_manifest_sha256,
+        "validation_split_sha256": hashlib.sha256(
+            splits["val"].to_csv(index=False, lineterminator="\n").encode("utf-8")
+        ).hexdigest(),
+        "validation_prediction_sha256": hashlib.sha256(
+            (artifact_dir / "churn_predictions_val.csv").read_bytes()
+        ).hexdigest(),
+        "selected_model_sha256": hashlib.sha256(
+            (model_dir / "churn_classifier.pkl").read_bytes()
+        ).hexdigest(),
+        "feature_schema_sha256": hashlib.sha256(
+            json.dumps(list(features), separators=(",", ":")).encode("utf-8")
+        ).hexdigest(),
+        "validation_customer_ids_sha256": hashlib.sha256(
+            "\n".join(str(value) for value in ids["val"]).encode("utf-8")
+        ).hexdigest(),
     }
     (model_dir / "churn_classification_metrics.json").write_text(
         json.dumps(metrics, indent=2, sort_keys=True), encoding="utf-8"

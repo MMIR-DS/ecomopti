@@ -8,7 +8,7 @@ from ecomopti.phase2.feature_contract import (
 )
 from ecomopti.phase2.metrics import (
     compute_brier_at_horizon, compute_dynamic_auc, validate_evaluation_horizon,
-    truncate_test_to_censoring_support,
+    supported_auc_horizons, truncate_test_to_censoring_support,
 )
 
 
@@ -78,3 +78,16 @@ def test_zero_censoring_survival_truncates_test_followup_without_extrapolation()
     assert limit == pytest.approx(3.0)
     assert truncated["T"].tolist() == [1.5, 2.5, 3.0]
     assert truncated["E"].tolist() == [1, 1, 0]
+
+
+
+def test_common_dynamic_auc_horizons_are_selected_from_shared_support():
+    train = _survival_frame(120)
+    test = _survival_frame(80, offset=-0.5)
+    horizons = supported_auc_horizons(train, test)
+    assert horizons == [6.0, 12.0, 18.0]
+    aucs, mean_auc = compute_dynamic_auc(
+        train, test, np.linspace(0.1, 2.0, len(test)), horizons
+    )
+    assert len(aucs) == len(horizons)
+    assert np.isfinite(mean_auc)

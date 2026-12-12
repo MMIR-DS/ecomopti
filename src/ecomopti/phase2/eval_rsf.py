@@ -5,10 +5,13 @@ import joblib
 import numpy as np
 from sksurv.metrics import concordance_index_censored, integrated_brier_score
 from sksurv.util import Surv
-from .config import MODELS_DIR, HORIZON_MONTHS
+from .config import MODELS_DIR
 from .data_loader import load_processed
 from .feature_contract import load_feature_contract, survival_feature_frame
-from .metrics import compute_dynamic_auc, validate_evaluation_horizon, truncate_test_to_censoring_support
+from .metrics import (
+    compute_dynamic_auc, supported_auc_horizons,
+    truncate_test_to_censoring_support,
+)
 
 logger = logging.getLogger("phase2.eval_rsf")
 
@@ -55,9 +58,8 @@ def evaluate_split(split):
     ).any():
         raise ValueError("RSF survival predictions must be finite probabilities in [0, 1].")
     ibs = float(integrated_brier_score(y_train, y_test_ipcw, survival_estimates, times))
-    horizon = min(float(HORIZON_MONTHS), float(np.nextafter(times[-1], times[0])))
-    validate_evaluation_horizon(train, df, horizon)
-    aucs, mean_auc = compute_dynamic_auc(train, df, risk, [horizon])
+    auc_horizons = supported_auc_horizons(train, df)
+    aucs, mean_auc = compute_dynamic_auc(train, df, risk, auc_horizons)
     result = {
         "model": "Random Survival Forest",
         "split": split,
@@ -65,8 +67,11 @@ def evaluate_split(split):
         "integrated_brier_score_ipcw": ibs,
         "ibs_time_grid_months": [float(value) for value in times],
         "censoring_support_limit_months": float(censoring_limit),
-        "cumulative_dynamic_auc": {str(horizon): float(aucs[0])},
+        "cumulative_dynamic_auc": {
+            str(horizon): float(value) for horizon, value in zip(auc_horizons, aucs)
+        },
         "mean_cumulative_dynamic_auc": mean_auc,
+        "cumulative_dynamic_auc_horizons_months": auc_horizons,
         "evaluation_note": (
             "IPCW metrics use the training split's censoring distribution; test "
             "follow-up beyond the last positive G(t) support is administratively "

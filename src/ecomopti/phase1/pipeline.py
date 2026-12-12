@@ -142,6 +142,7 @@ def run_pipeline(raw_filename: str = "telco.csv"):
         joblib.dump(preprocessor, staged_artifacts / "preprocessor.pkl")
         joblib.dump(preprocessor.named_transformers_["cat"], staged_artifacts / "categorical_pipeline.pkl")
         joblib.dump(preprocessor.named_transformers_["num"], staged_artifacts / "numeric_imputer.pkl")
+        feature_names = [str(name) for name in preprocessor.get_feature_names_out()]
         manifest.update({
             "train_rows": len(train),
             "val_rows": len(val),
@@ -149,7 +150,23 @@ def run_pipeline(raw_filename: str = "telco.csv"):
             "churn_rate_train": float(train["E"].mean()),
             "churn_rate_val": float(val["E"].mean()),
             "churn_rate_test": float(test["E"].mean()),
-            "feature_count": len(preprocessor.get_feature_names_out()),
+            "feature_count": len(feature_names),
+            "feature_names": feature_names,
+            "feature_schema_sha256": hashlib.sha256(
+                json.dumps(feature_names, separators=(",", ":")).encode("utf-8")
+            ).hexdigest(),
+            "split_artifacts": {
+                name: {
+                    "rows": int(len(pd.read_csv(staged_splits / f"{name}.csv"))),
+                    "sha256": hashlib.sha256(
+                        (staged_splits / f"{name}.csv").read_bytes()
+                    ).hexdigest(),
+                }
+                for name in ("train", "val", "test")
+            },
+            "preprocessor_sha256": hashlib.sha256(
+                (staged_artifacts / "preprocessor.pkl").read_bytes()
+            ).hexdigest(),
             "artifact_layout_version": 2,
             "artifact_names": {
                 "categorical_pipeline": "categorical_pipeline.pkl",

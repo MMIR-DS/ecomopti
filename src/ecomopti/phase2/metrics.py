@@ -3,7 +3,6 @@
 import logging
 
 import numpy as np
-import pandas as pd
 from lifelines.utils import concordance_index
 from sksurv.metrics import brier_score, cumulative_dynamic_auc
 from sksurv.nonparametric import CensoringDistributionEstimator
@@ -67,6 +66,21 @@ def validate_evaluation_horizon(train_df, test_df, horizon):
             f"({lower_support}, {upper_support})."
         )
     return float(horizon)
+
+
+def supported_auc_horizons(train_df, test_df, candidates=(6, 12, 18)):
+    """Return common, supported AUC horizons in months for model comparisons."""
+    supported = []
+    for candidate in candidates:
+        try:
+            supported.append(
+                validate_evaluation_horizon(train_df, test_df, float(candidate))
+            )
+        except ValueError:
+            continue
+    if not supported:
+        raise ValueError("No common supported horizons available for cumulative/dynamic AUC.")
+    return supported
 
 
 def compute_brier_at_horizon(train_df, test_df, survival_probabilities, horizon):

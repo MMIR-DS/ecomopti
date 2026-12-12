@@ -1,0 +1,11 @@
+include README.md
+include DATA_NOTICE.md
+include requirements.txt
+include requirements-dev.txt
+recursive-include src/ecomopti/phase1 requirements*.txt
+recursive-include src/ecomopti/phase2 requirements*.txt
+recursive-include src/ecomopti/phase3 requirements*.txt
+recursive-include src/ecomopti/phase4 requirements*.txt
+recursive-include src/ecomopti/phase5 requirements*.txt
+recursive-include src/ecomopti/phase6 requirements*.txt
+exclude data/raw/telco.csv

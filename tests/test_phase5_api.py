@@ -105,7 +105,12 @@ def test_api_launcher_configures_src_package_path(monkeypatch):
     assert captured["workers"] == 1
 
 
-def test_liveness_is_separate_from_readiness(local_client):
+def test_liveness_is_separate_from_readiness(local_client, monkeypatch):
+    # The artifact-populated CI job must not turn this missing-artifact test ready.
+    monkeypatch.setenv(
+        "ECOMOPTI_PHASE4_ARTIFACT_VAL",
+        "artifacts/phase4/missing_readiness_fixture.csv",
+    )
     assert local_client.get("/health/live").json() == {"status": "alive"}
     ready = local_client.get("/health/ready").json()
     assert ready["status"] == "not_ready"
