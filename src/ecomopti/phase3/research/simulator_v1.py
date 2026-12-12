@@ -18,10 +18,11 @@ import numpy as np
 import pandas as pd
 
 
-SIMULATOR_VERSION = "1.2.0"
+SIMULATOR_VERSION = "1.3.0"
 ASSIGNMENT_REGIMES = (
     "randomized",
     "observed_confounding",
+    "nonlinear_observed_confounding",
     "latent_confounding",
     "poor_overlap",
     "structural_nonoverlap",
@@ -32,6 +33,7 @@ EFFECT_REGIMES = (
     "smooth_heterogeneous",
     "mixed_benefit_harm",
     "sparse_benefit",
+    "piecewise_benefit_harm",
     "nonlinear_interaction",
     "nonmonotone",
 )
@@ -161,6 +163,8 @@ def fit_simulator_calibration(
             assignment_score = assignment_score + config.confounding_strength * calibration_u
         if config.assignment_regime == "poor_overlap":
             assignment_score = config.overlap_strength * x0 + 0.25 * x1
+        if config.assignment_regime == "nonlinear_observed_confounding":
+            assignment_score = 0.65 * x0 + 0.45 * x1 + 0.65 * x0 * x1
         assignment_intercept = _calibrate_intercept(
             assignment_score, config.assignment_rate
         )
@@ -199,6 +203,12 @@ def _effect_function(
         return config.effect_amplitude * np.tanh(1.5 * x0)
     if config.effect_regime == "sparse_benefit":
         return config.effect_amplitude * (x0 >= 0.75).astype(float)
+    if config.effect_regime == "piecewise_benefit_harm":
+        return np.where(
+            x0 <= -0.75,
+            config.effect_amplitude,
+            np.where(x0 >= 0.75, -config.effect_amplitude, 0.0),
+        )
     if config.effect_regime == "nonlinear_interaction":
         return config.effect_amplitude * np.tanh(x0 * x1)
     if config.effect_regime == "nonmonotone":
@@ -322,6 +332,8 @@ def generate_causal_dataset(
             assignment_score = assignment_score + config.confounding_strength * hidden_u
         if config.assignment_regime == "poor_overlap":
             assignment_score = config.overlap_strength * x0 + 0.25 * x1
+        if config.assignment_regime == "nonlinear_observed_confounding":
+            assignment_score = 0.65 * x0 + 0.45 * x1 + 0.65 * x0 * x1
         intercept = (
             calibration.assignment_intercept
             if calibration is not None
@@ -384,7 +396,8 @@ def generate_causal_dataset(
         "oracle_sha256": hashlib.sha256(oracle.to_csv(index=False, lineterminator="\\n").encode("utf-8")).hexdigest(),
         "identification_notes": {
             "randomized": "Assignment is randomized with known constant propensity.",
-            "observed_confounding": "Assignment depends on observed pre-treatment X only.",
+            "observed_confounding": "Assignment depends linearly on observed pre-treatment X.",
+            "nonlinear_observed_confounding": "Assignment depends nonlinearly on observed pre-treatment X and their interaction.",
             "latent_confounding": "Hidden U affects assignment and baseline outcome; U is absent from factual features.",
             "poor_overlap": "Propensity is concentrated near 0/1 but bounded away from exact zero/one.",
             "structural_nonoverlap": "Assignment is deterministic for part of feature space; positivity fails by construction.",
