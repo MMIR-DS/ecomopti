@@ -8,7 +8,7 @@ the analysis protocol, metrics, thresholds, and seed precision plan are frozen.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Optional, Tuple
+from typing import Tuple
 
 from .simulator_v1 import ASSIGNMENT_REGIMES, EFFECT_REGIMES, SimulatorConfig
 
@@ -91,11 +91,9 @@ def validate_registry() -> None:
         raise ValueError("every partition must contain at least one scenario")
 
 
-def get_scenarios(partition: Optional[str] = None) -> Tuple[ScenarioSpec, ...]:
+def get_scenarios(partition: str = "development") -> Tuple[ScenarioSpec, ...]:
     """Return immutable specs; callers must explicitly request locked_test."""
     validate_registry()
-    if partition is None:
-        return SCENARIO_SPECS
     if partition not in PARTITIONS:
         raise ValueError(f"partition must be one of {PARTITIONS}")
     return tuple(spec for spec in SCENARIO_SPECS if spec.partition == partition)
