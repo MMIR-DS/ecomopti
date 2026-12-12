@@ -1,4 +1,4 @@
-name: Phase 3 CausalPFN pretrained-weight smoke pilot
+name: Phase 3 CausalPFN pretrained validation pilot
 
 on:
   push:
@@ -15,12 +15,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: phase3-causalpfn-smoke-${{ github.ref }}
+  group: phase3-causalpfn-validation-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  pretrained-smoke:
-    name: Install CausalPFN and run real pretrained inference
+  pretrained-validation:
+    name: Run 32 real pretrained CausalPFN validation fits
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
           cache: pip
@@ -46,58 +46,61 @@ jobs:
           PYTHONPATH: src
         run: python -m ecomopti.phase1.pipeline
 
-      - name: Run real pretrained CausalPFN smoke pilot
+      - name: Run full pretrained CausalPFN validation suite
         env:
           PYTHONPATH: src
           HF_HUB_DISABLE_TELEMETRY: "1"
         run: |
           python scripts/run_phase3_causalpfn_pilot.py \
-            --smoke \
             --device cpu \
-            --output-dir reports/phase3/causalpfn_pilot/smoke
+            --output-dir reports/phase3/causalpfn_pilot/full
 
-      - name: Verify smoke report evidence boundary
+      - name: Verify full-suite evidence boundary and replicate coverage
         run: |
           python - <<'PY'
           import json
           from pathlib import Path
 
           report = json.loads(
-              Path("reports/phase3/causalpfn_pilot/smoke/pilot_manifest.json").read_text()
+              Path("reports/phase3/causalpfn_pilot/full/pilot_manifest.json").read_text()
           )
           assert report["status"] == "exploratory_validation_only"
           assert report["decision_grade"] is False
           assert report["confirmatory"] is False
           assert report["test_split_evaluated"] is False
           suite = report["suite_report"]
-          assert suite["replicate_count"] == 3
+          assert suite["replicate_count"] == 32, suite["replicate_count"]
+          assert suite["scenario_count"] == 8, suite["scenario_count"]
+          assert suite["parameter_seed_count"] == 2
+          assert suite["random_seed_count"] == 2
           assert suite["decision_grade"] is False
           assert suite["confirmatory"] is False
           assert suite["test_split_evaluated"] is False
-          print("Verified 3 real CausalPFN validation-only fits; no test split evaluation.")
+          assert len(suite["replicates"]) == 32
+          print("Verified 32 real CausalPFN validation-only fits across 8 scenarios; no test split evaluation.")
           PY
 
-      - name: Add smoke result to workflow summary
+      - name: Add full pilot result to workflow summary
         if: always()
         run: |
           {
-            echo "## CausalPFN pretrained-weight smoke pilot"
+            echo "## CausalPFN pretrained validation pilot"
             echo
-            echo "This workflow installs the optional upstream package and attempts actual pretrained-model inference on CPU."
-            echo "The run is exploratory validation only; it cannot change Phase 3's NO-GO or authorize customer targeting."
+            echo "This workflow installs the optional upstream package and runs actual pretrained-model inference on CPU."
+            echo "The 32-fit suite is exploratory validation only; it cannot change Phase 3's NO-GO or authorize customer targeting."
             echo
-            if [ -f reports/phase3/causalpfn_pilot/smoke/pilot_manifest.json ]; then
-              echo "Pilot manifest was produced. See the uploaded artifact for metrics and provenance."
+            if [ -f reports/phase3/causalpfn_pilot/full/pilot_manifest.json ]; then
+              echo "Full pilot manifest was produced. See the uploaded artifact for metrics and provenance."
             else
-              echo "No pilot manifest was produced; inspect the failed step and logs."
+              echo "No full pilot manifest was produced; inspect the failed step and logs."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload CausalPFN smoke reports and provenance
+      - name: Upload full CausalPFN reports and provenance
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: phase3-causalpfn-pretrained-smoke
+          name: phase3-causalpfn-full-validation
           path: |
             artifacts/phase1/
             artifacts/phase3/causalpfn_pilot/
