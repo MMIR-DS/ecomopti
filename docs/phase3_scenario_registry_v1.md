@@ -14,17 +14,18 @@ The locked-test scenarios are named in source code. “Locked” therefore means
 
 ## Registry contents
 
-The registry contains 11 combinations: 6 development, 1 validation, and 4 locked-test scenarios.
+The registry contains 12 combinations: 6 development, 2 validation, and 4 locked-test scenarios.
 
 | Partition | Assignment mechanism families | Response mechanism families | Use |
 |---|---|---|---|
 | Development | Randomized; observed confounding | Exact null; constant benefit; monotone smooth heterogeneity | Fit and develop |
-| Validation | Poor overlap | Sparse threshold | Select models/policies only |
+| Validation | Poor overlap; nonlinear observed confounding | Sparse benefit; piecewise benefit/harm | Select models/policies only |
 | Locked test | Latent confounding; structural non-overlap | Feature interaction; non-monotone response | One-time final stress test |
 
 The family identifiers are intentionally disjoint across all three partitions. The legacy smooth_heterogeneous and mixed_benefit_harm regimes are both monotone tanh functions of the first standardized feature; they are one functional family, not independent forms of novelty. The new response forms are:
 
 - sparse_benefit: positive effect only above a fixed standardized-feature threshold.
+- piecewise_benefit_harm: benefit below a lower threshold, no effect in the middle, and harm above an upper threshold.
 - nonlinear_interaction: response depends on the product of the first two standardized features.
 - nonmonotone: response follows a sinusoidal feature function.
 
@@ -35,7 +36,8 @@ These are controlled mathematical stress mechanisms, not asserted models of actu
 Assignment families are mapped as follows:
 
 - randomized → randomized assignment.
-- observed_confounding → observed covariate-dependent assignment.
+- observed_confounding → linear observed covariate-dependent assignment.
+- nonlinear_observed_confounding → nonlinear observed assignment with an interaction term.
 - poor_overlap → weak-overlap logistic assignment.
 - latent_confounding → hidden-confounder assignment and baseline risk.
 - structural_nonoverlap → deterministic assignment with positivity failure.
@@ -45,7 +47,8 @@ Response families are mapped as follows:
 - exact_null → null response.
 - constant_benefit → constant response.
 - smooth_heterogeneous and mixed_benefit_harm → monotone tanh response family.
-- sparse_benefit → sparse threshold response.
+- sparse_benefit → sparse positive threshold response.
+- piecewise_benefit_harm → piecewise threshold response with benefit, neutral, and harm regions.
 - nonlinear_interaction → feature-interaction response.
 - nonmonotone → sinusoidal non-monotone response.
 
@@ -80,7 +83,7 @@ Structural non-overlap and latent confounding are identification stress tests. A
 
 - The simulator uses one static binary outcome; no offer-versus-receipt non-compliance, censoring, delayed outcomes, repeated treatment, interference, or survival process is modeled.
 - Economic values are synthetic inputs. No campaign ROI or actual contribution-margin claim is supported.
-- The simulator exposes fit_simulator_calibration so the future runner can fit scaling and assignment offsets on development covariates and apply them unchanged to validation and locked-test generation. The default frame-local generator path remains available for compatibility but must not be used for cross-partition confirmatory evaluation.
+- The simulator exposes fit_simulator_calibration so the runner can fit scaling and assignment offsets on development covariates and apply them unchanged to validation and locked-test generation. The default frame-local generator path remains available for compatibility but must not be used for cross-partition confirmatory evaluation.
 - The existing Telco covariate rows are a fixed empirical covariate sample. Reusing them across scenarios does not create independent customer populations or establish population generalization.
 - The historical Phase 1 test split is contaminated by previous exploratory use and must not be reused as a confirmatory holdout. A new covariate sample or a strictly conditional synthetic-population claim is required.
 - This registry does not make the existing Phase 3 pilot confirmatory. The previous NO-GO for real-customer targeting remains unchanged.
