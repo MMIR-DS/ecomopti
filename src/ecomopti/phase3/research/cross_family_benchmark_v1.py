@@ -377,7 +377,7 @@ def run_registry_validation_benchmark(
             "scenario_manifests": validation_manifests,
         },
         "limitations": [
-            "The fixed registry contains one validation scenario; validation breadth is limited.",
+            "The fixed registry contains two validation scenarios; validation breadth is still limited.",
             "All results are conditional on the supplied development and validation covariate frames.",
             "Repeated mechanism environments over the same development rows do not create a new customer population.",
             "No independent parameter-seed axis or precision-based replicate count is implemented.",
