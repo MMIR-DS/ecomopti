@@ -146,6 +146,8 @@ def generate_causal_dataset(
         raise ValueError("unit identifiers must be non-null and unique")
     if x_frame.empty:
         raise ValueError("at least one pre-treatment feature is required")
+    if "unit_id" in x_frame.columns:
+        raise ValueError("unit_id is reserved for the simulator identifier")
     if any(str(column).startswith(("true_", "oracle_", "synthetic_")) for column in x_frame):
         raise ValueError("oracle/economic columns are not permitted in input features")
     try:
