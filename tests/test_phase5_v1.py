@@ -1,5 +1,8 @@
+import hashlib
 import json
 
+import joblib
+import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
@@ -26,7 +29,8 @@ def client():
 
 
 @pytest.fixture(autouse=True)
-def reset_v1_jobs():
+def reset_v1_jobs(monkeypatch):
+    monkeypatch.delenv("ECOMOPTI_PHASE4_ARTIFACT_VAL", raising=False)
     with v1._lock:
         v1._jobs.clear()
         v1._active = 0
@@ -36,34 +40,87 @@ def reset_v1_jobs():
         v1._active = 0
 
 
+class FixedScoreClassifier:
+    classes_ = np.asarray([0, 1])
+
+    def predict_proba(self, X):
+        positive = np.asarray(X, dtype=float)[:, 0]
+        return np.column_stack([1.0 - positive, positive])
+
+
+def _sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _frame_sha256(frame):
+    return hashlib.sha256(
+        frame.to_csv(index=False, lineterminator="\n").encode("utf-8")
+    ).hexdigest()
+
+
 def configure_classifier(tmp_path, monkeypatch):
     root = tmp_path
-    metrics_dir = root / "artifacts/phase2/classification/models"
-    predictions_dir = root / "artifacts/phase2/classification/artifacts"
-    metrics_dir.mkdir(parents=True)
-    predictions_dir.mkdir(parents=True)
+    classification_dir = root / "artifacts/phase2/classification"
+    metrics_dir = classification_dir / "models"
+    predictions_dir = classification_dir / "artifacts"
+    split_dir = root / "data/splits"
+    metrics_dir.mkdir(parents=True, exist_ok=True)
+    predictions_dir.mkdir(parents=True, exist_ok=True)
+    split_dir.mkdir(parents=True, exist_ok=True)
+    validation = pd.DataFrame({
+        "customerID": ["C1", "C2", "C3"],
+        "E": [1, 0, 1],
+        "T": [12, 24, 36],
+        "feature_x": [0.9, 0.4, 0.7],
+    })
+    split_path = split_dir / "val.csv"
+    validation.to_csv(split_path, index=False)
+    phase1_manifest_path = root / "artifacts/phase1/manifest.json"
+    phase1_manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    phase1_manifest_path.write_text(json.dumps({
+        "split_artifacts": {
+            "val": {"rows": 3, "sha256": _sha256(split_path)}
+        }
+    }), encoding="utf-8")
+    model_path = metrics_dir / "churn_classifier.pkl"
+    joblib.dump(FixedScoreClassifier(), model_path)
+    prediction_path = predictions_dir / "churn_predictions_val.csv"
+    pd.DataFrame({
+        "customerID": validation["customerID"],
+        "observed_churn": validation["E"],
+        "snapshot_churn_probability": validation["feature_x"],
+        "model": ["fixed_score_test_model"] * 3,
+        "split": ["val"] * 3,
+    }).to_csv(prediction_path, index=False)
     metadata = {
         "schema_version": "phase2.snapshot_churn_classification.v1",
         "source_commit": "abc123",
-        "selected_model": "hist_gradient_boosting",
+        "selected_model": "fixed_score_test_model",
         "target": "current_snapshot_Churn_label",
+        "feature_columns": ["feature_x"],
+        "data_splits": {"val": {"rows": 3}},
         "test_selected_model": {"roc_auc": 0.83, "pr_auc": 0.65},
         "limitations": ["snapshot classification only"],
+        "artifact_provenance": {
+            "phase1_manifest_sha256": _sha256(phase1_manifest_path),
+            "validation_split_sha256": _frame_sha256(validation),
+            "validation_prediction_sha256": _sha256(prediction_path),
+            "selected_model_sha256": _sha256(model_path),
+            "feature_schema_sha256": hashlib.sha256(
+                json.dumps(["feature_x"], separators=(",", ":")).encode("utf-8")
+            ).hexdigest(),
+            "validation_customer_ids_sha256": hashlib.sha256(
+                "\n".join(validation["customerID"]).encode("utf-8")
+            ).hexdigest(),
+        },
     }
-    (metrics_dir / "churn_classification_metrics.json").write_text(
-        json.dumps(metadata), encoding="utf-8"
-    )
-    pd.DataFrame({
-        "customerID": ["C1", "C2", "C3"],
-        "observed_churn": [1, 0, 1],
-        "snapshot_churn_probability": [0.9, 0.4, 0.7],
-        "model": ["hist_gradient_boosting"] * 3,
-        "split": ["val"] * 3,
-    }).to_csv(predictions_dir / "churn_predictions_val.csv", index=False)
+    metrics_path = metrics_dir / "churn_classification_metrics.json"
+    metrics_path.write_text(json.dumps(metadata), encoding="utf-8")
     monkeypatch.setattr(v1, "PROJECT_ROOT", root)
-    monkeypatch.setattr(v1, "CLASSIFICATION_DIR", root / "artifacts/phase2/classification")
+    monkeypatch.setattr(v1, "CLASSIFICATION_DIR", classification_dir)
     monkeypatch.setattr(v1, "PREDICTIONS_DIR", predictions_dir)
-    monkeypatch.setattr(v1, "METRICS_PATH", metrics_dir / "churn_classification_metrics.json")
+    monkeypatch.setattr(v1, "METRICS_PATH", metrics_path)
+    monkeypatch.setattr(v1, "SPLITS_DIR", split_dir)
     return metadata
 
 
@@ -71,7 +128,7 @@ def test_v1_churn_analytics_returns_grounded_aggregate_and_candidates(tmp_path, 
     configure_classifier(tmp_path, monkeypatch)
     summary = client.get("/v1/analytics/churn/summary").json()
     assert summary["candidate_count"] == 3
-    assert summary["model"] == "hist_gradient_boosting"
+    assert summary["model"] == "fixed_score_test_model"
     assert summary["score_mean"] == pytest.approx(2.0 / 3.0)
     assert summary["evidence_class"] == "estimated_from_observed_snapshot"
     assert summary["decision_grade"] is False
@@ -152,7 +209,9 @@ def test_synthetic_benefit_uses_cost_overrides_without_mutating_source(
     assert population["treatment_cost"].tolist() == before
 
 
-def test_synthetic_benefit_job_contract_and_invalid_inputs(client):
+def test_synthetic_benefit_job_contract_and_invalid_inputs(client, monkeypatch, tmp_path):
+    # Isolate the negative-path contract from the artifact-populated CI workspace.
+    monkeypatch.setattr(v1, "PHASE4_DEFAULT", tmp_path / "missing-known-truth.csv")
     response = client.post("/v1/simulations/synthetic-benefit", json={
         "budget": 100, "margin_rate": 0.25, "default_intervention_cost": 5.0,
     })
@@ -270,3 +329,52 @@ def test_budget_sensitivity_endpoint_runs_as_opaque_job(tmp_path, monkeypatch, c
     assert len(job["result"]["points"]) == 3
     assert job["result"]["decision_grade"] is False
     assert job["report_path"].startswith("reports/phase5/jobs/")
+
+
+
+def _refresh_prediction_digest(metadata, prediction_path):
+    metadata["artifact_provenance"]["validation_prediction_sha256"] = _sha256(
+        prediction_path
+    )
+    metrics_path = prediction_path.parent.parent / "models" / "churn_classification_metrics.json"
+    metrics_path.write_text(json.dumps(metadata), encoding="utf-8")
+
+
+def test_v1_rejects_disjoint_or_truncated_prediction_cohorts(tmp_path, monkeypatch):
+    metadata = configure_classifier(tmp_path, monkeypatch)
+    prediction_path = v1.PREDICTIONS_DIR / "churn_predictions_val.csv"
+    frame = pd.read_csv(prediction_path)
+    frame.loc[0, "customerID"] = "OUTSIDE"
+    frame.to_csv(prediction_path, index=False)
+    _refresh_prediction_digest(metadata, prediction_path)
+    with pytest.raises(Exception, match="do not exactly match"):
+        v1._load_classifier("val")
+
+    metadata = configure_classifier(tmp_path, monkeypatch)
+    prediction_path = v1.PREDICTIONS_DIR / "churn_predictions_val.csv"
+    frame = pd.read_csv(prediction_path).iloc[:-1]
+    frame.to_csv(prediction_path, index=False)
+    _refresh_prediction_digest(metadata, prediction_path)
+    with pytest.raises(Exception, match="truncated or stale"):
+        v1._load_classifier("val")
+
+
+def test_v1_rejects_inverted_scores_even_if_prediction_digest_is_updated(tmp_path, monkeypatch):
+    metadata = configure_classifier(tmp_path, monkeypatch)
+    prediction_path = v1.PREDICTIONS_DIR / "churn_predictions_val.csv"
+    frame = pd.read_csv(prediction_path)
+    frame["snapshot_churn_probability"] = 1.0 - frame["snapshot_churn_probability"]
+    frame.to_csv(prediction_path, index=False)
+    _refresh_prediction_digest(metadata, prediction_path)
+    with pytest.raises(Exception, match="do not match the saved classifier"):
+        v1._load_classifier("val")
+
+
+def test_v1_rejects_stale_validation_split_digest(tmp_path, monkeypatch):
+    configure_classifier(tmp_path, monkeypatch)
+    split_path = v1.SPLITS_DIR / "val.csv"
+    validation = pd.read_csv(split_path)
+    validation.loc[0, "feature_x"] = 0.1
+    validation.to_csv(split_path, index=False)
+    with pytest.raises(Exception, match="stale or does not match its manifest"):
+        v1._load_classifier("val")

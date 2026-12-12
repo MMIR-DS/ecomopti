@@ -6,6 +6,7 @@ single-process/in-memory; responses contain aggregate metrics, never selections.
 from __future__ import annotations
 
 import hashlib
+import joblib
 import json
 import os
 import threading
@@ -19,6 +20,7 @@ import pandas as pd
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
+from ecomopti.phase1.config import SPLITS_DIR
 from ecomopti.phase4 import engine
 from ecomopti.phase4.economics import (
     CUSTOMER_ID,
@@ -70,28 +72,112 @@ def _load_classifier(split: str):
     if split != "val":
         raise HTTPException(status_code=422, detail="Only the predeclared validation cohort is enabled.")
     prediction_path = PREDICTIONS_DIR / "churn_predictions_val.csv"
-    if not METRICS_PATH.is_file() or not prediction_path.is_file():
+    split_path = SPLITS_DIR / "val.csv"
+    model_path = CLASSIFICATION_DIR / "models" / "churn_classifier.pkl"
+    if not METRICS_PATH.is_file() or not prediction_path.is_file() or not split_path.is_file() or not model_path.is_file():
         raise HTTPException(
             status_code=503,
-            detail="Phase 2 classifier artifacts are missing; run Phase 1 and Phase 2 classification first.",
+            detail="Phase 2 classifier, validation split, or provenance artifacts are missing; rerun Phase 2 classification.",
         )
     try:
         metadata = json.loads(METRICS_PATH.read_text(encoding="utf-8"))
         frame = pd.read_csv(prediction_path)
+        validation = pd.read_csv(split_path)
+        model = joblib.load(model_path)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Phase 2 classifier artifacts could not be read.") from exc
-    required = {"customerID", "snapshot_churn_probability", "split", "model"}
+
+    required = {"customerID", "observed_churn", "snapshot_churn_probability", "split", "model"}
     if not required.issubset(frame.columns) or frame.empty:
         raise HTTPException(status_code=503, detail="Phase 2 prediction artifact has an invalid schema.")
+    if not {"customerID", "E"}.issubset(validation.columns) or validation.empty:
+        raise HTTPException(status_code=503, detail="Phase 1 validation cohort has an invalid schema.")
     if frame["customerID"].isna().any() or frame["customerID"].astype(str).duplicated().any():
         raise HTTPException(status_code=503, detail="Phase 2 prediction IDs must be unique and non-null.")
+    if validation["customerID"].isna().any() or validation["customerID"].astype(str).duplicated().any():
+        raise HTTPException(status_code=503, detail="Phase 1 validation IDs must be unique and non-null.")
     if not frame["split"].eq("val").all() or not frame["model"].eq(metadata.get("selected_model")).all():
         raise HTTPException(status_code=503, detail="Phase 2 prediction provenance does not match its metrics.")
+
+    provenance = metadata.get("artifact_provenance")
+    phase1_manifest_path = PROJECT_ROOT / "artifacts" / "phase1" / "manifest.json"
+    if not phase1_manifest_path.is_file():
+        raise HTTPException(status_code=503, detail="Phase 1 manifest is missing; regenerate the validated cohort.")
+    try:
+        phase1_manifest = json.loads(phase1_manifest_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Phase 1 manifest cannot be read.") from exc
+    split_record = phase1_manifest.get("split_artifacts", {}).get("val", {})
+    split_file_digest = hashlib.sha256(split_path.read_bytes()).hexdigest()
+    if (
+        split_record.get("rows") != len(validation)
+        or split_record.get("sha256") != split_file_digest
+    ):
+        raise HTTPException(status_code=503, detail="Phase 1 validation split is stale or does not match its manifest.")
+    provenance_fields = {
+        "phase1_manifest_sha256": hashlib.sha256(phase1_manifest_path.read_bytes()).hexdigest(),
+        "validation_split_sha256": hashlib.sha256(
+            validation.to_csv(index=False, lineterminator="\n").encode("utf-8")
+        ).hexdigest(),
+        "validation_prediction_sha256": hashlib.sha256(prediction_path.read_bytes()).hexdigest(),
+        "selected_model_sha256": hashlib.sha256(model_path.read_bytes()).hexdigest(),
+    }
+    feature_columns = metadata.get("feature_columns")
+    if not isinstance(feature_columns, list) or not feature_columns or not all(
+        isinstance(name, str) for name in feature_columns
+    ):
+        raise HTTPException(status_code=503, detail="Phase 2 feature schema metadata is missing.")
+    expected_features = [
+        name for name in validation.columns
+        if name not in {"E", "T", "customerID", "Churn"}
+    ]
+    if feature_columns != expected_features:
+        raise HTTPException(status_code=503, detail="Phase 2 feature schema does not match the validation cohort.")
+    provenance_fields["feature_schema_sha256"] = hashlib.sha256(
+        json.dumps(feature_columns, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    validation_ids = validation["customerID"].astype(str).tolist()
+    provenance_fields["validation_customer_ids_sha256"] = hashlib.sha256(
+        "\n".join(validation_ids).encode("utf-8")
+    ).hexdigest()
+    if not isinstance(provenance, dict) or any(
+        provenance.get(key) != value for key, value in provenance_fields.items()
+    ):
+        raise HTTPException(status_code=503, detail="Phase 2 artifact digest or lineage validation failed.")
+
+    expected_rows = metadata.get("data_splits", {}).get("val", {}).get("rows")
+    if expected_rows != len(validation) or len(frame) != len(validation):
+        raise HTTPException(status_code=503, detail="Phase 2 prediction cohort is truncated or stale.")
+    frame = frame.copy()
+    frame["customerID"] = frame["customerID"].astype(str)
+    if set(frame["customerID"]) != set(validation_ids):
+        raise HTTPException(status_code=503, detail="Phase 2 prediction IDs do not exactly match the validation cohort.")
+    frame = frame.set_index("customerID", drop=False).loc[validation_ids].reset_index(drop=True)
+    expected_observed = validation.set_index(validation["customerID"].astype(str)).loc[
+        validation_ids, "E"
+    ].to_numpy(dtype=int)
+    if not np.array_equal(
+        pd.to_numeric(frame["observed_churn"], errors="coerce").to_numpy(dtype=float),
+        expected_observed.astype(float),
+    ):
+        raise HTTPException(status_code=503, detail="Phase 2 observed outcomes do not match the validation cohort.")
+
     scores = pd.to_numeric(frame["snapshot_churn_probability"], errors="coerce").to_numpy(dtype=float)
     if not np.isfinite(scores).all() or ((scores < 0) | (scores > 1)).any():
         raise HTTPException(status_code=503, detail="Phase 2 scores must be finite probabilities in [0, 1].")
-    frame = frame.copy()
-    frame["customerID"] = frame["customerID"].astype(str)
+    try:
+        X = validation.loc[:, feature_columns].apply(pd.to_numeric, errors="raise")
+        classes = np.asarray(model.classes_)
+        positive = np.flatnonzero(classes == 1)
+        if len(positive) != 1:
+            raise ValueError("classifier must expose exactly one positive class")
+        recomputed = np.asarray(model.predict_proba(X)[:, int(positive[0])], dtype=float)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Phase 2 classifier cannot reproduce its prediction artifact.") from exc
+    if len(recomputed) != len(scores) or not np.isfinite(recomputed).all() or not np.allclose(
+        scores, recomputed, rtol=0.0, atol=1e-10
+    ):
+        raise HTTPException(status_code=503, detail="Phase 2 prediction scores do not match the saved classifier.")
     frame["snapshot_churn_probability"] = scores
     return frame, metadata, prediction_path
 

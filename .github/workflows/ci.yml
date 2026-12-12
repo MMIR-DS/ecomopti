@@ -37,13 +37,62 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install -r src/ecomopti/phase2/requirements.txt
           python -m pip install -r src/ecomopti/phase3/requirements.txt
-          python -m pip install pytest==8.3.4 pytest-cov==6.0.0 black==24.10.0 flake8==7.1.1 pip-audit==2.7.3
+          python -m pip install -r requirements-dev.txt
+          python -m pip install pip-audit==2.7.3 build==1.3.0
       - name: Check formatting of remediation-critical files
         run: python -m black --check tests/conftest.py src/ecomopti/phase6/url_validation.py
       - name: Check syntax and undefined names
-        run: python -m flake8 --select=E9,F63,F7,F82,F401,F811 src/ecomopti/phase1/pipeline.py src/ecomopti/phase2/train_clv_model.py src/ecomopti/phase2/eval_clv.py src/ecomopti/phase2/plots.py src/ecomopti/phase2/classification.py src/ecomopti/phase2/synthetic/_common.py src/ecomopti/phase2/synthetic/classification.py src/ecomopti/phase2/synthetic/survival.py src/ecomopti/phase2/synthetic/build.py src/ecomopti/phase2/synthetic/evaluate.py src/ecomopti/phase3/research/benchmark.py src/ecomopti/phase4/engine.py src/ecomopti/phase5/main.py src/ecomopti/phase5/v1.py src/ecomopti/phase6/app.py src/ecomopti/phase6/url_validation.py tests/conftest.py tests/test_phase2.py tests/test_phase2_predictive.py tests/test_phase3_benchmark.py tests/test_phase4_engine.py tests/test_phase5_api.py tests/test_phase5_integration.py tests/test_phase3_pilot_script.py tests/test_phase34_estimated_integration.py src/ecomopti/phase3/portfolio/phase4_adapter.py src/ecomopti/phase3/portfolio/integration.py src/ecomopti/phase4/estimated.py src/ecomopti/phase4/phase3_adapter.py tests/test_phase6_dashboard_http.py scripts/build_phase4_synthetic_example.py scripts/export_phase2_evidence.py run_dashboard.py
+        run: python -m flake8 --select=E9,F63,F7,F82,F401,F811 src/ecomopti/phase1/pipeline.py src/ecomopti/phase1/schemas.py src/ecomopti/phase2/metrics.py src/ecomopti/phase2/eval_cox.py src/ecomopti/phase2/eval_rsf.py src/ecomopti/phase2/train_clv_model.py src/ecomopti/phase2/eval_clv.py src/ecomopti/phase2/plots.py src/ecomopti/phase2/classification.py src/ecomopti/phase2/synthetic/_common.py src/ecomopti/phase2/synthetic/classification.py src/ecomopti/phase2/synthetic/survival.py src/ecomopti/phase2/synthetic/build.py src/ecomopti/phase2/synthetic/evaluate.py src/ecomopti/phase3/research/benchmark.py src/ecomopti/phase4/engine.py src/ecomopti/phase5/main.py src/ecomopti/phase5/v1.py src/ecomopti/phase6/app.py src/ecomopti/phase6/url_validation.py tests/conftest.py tests/test_phase2.py tests/test_phase2_predictive.py tests/test_phase3_benchmark.py tests/test_phase4_engine.py tests/test_phase5_api.py tests/test_phase5_integration.py tests/test_phase3_pilot_script.py tests/test_phase34_estimated_integration.py src/ecomopti/phase3/portfolio/phase4_adapter.py src/ecomopti/phase3/portfolio/integration.py src/ecomopti/phase4/estimated.py src/ecomopti/phase4/phase3_adapter.py tests/test_phase6_dashboard_http.py scripts/build_phase4_synthetic_example.py scripts/export_phase2_evidence.py run_dashboard.py
       - name: Audit pinned runtime dependencies
         run: python -m pip_audit -r requirements.txt -r src/ecomopti/phase2/requirements.txt -r src/ecomopti/phase3/requirements.txt -r src/ecomopti/phase5/requirements.txt -r src/ecomopti/phase6/requirements.txt
+
+  packaging:
+    name: Wheel, sdist, and optional dependency smoke test
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Build wheel and source distribution
+        run: |
+          python -m pip install --upgrade pip build==1.3.0
+          python -m build --sdist --wheel
+      - name: Verify package contents and dataset exclusion
+        run: |
+          python - <<'PY'
+          import glob
+          import tarfile
+          import zipfile
+          sdist = glob.glob("dist/*.tar.gz")[0]
+          wheel = glob.glob("dist/*.whl")[0]
+          with tarfile.open(sdist, "r:gz") as archive:
+              names = archive.getnames()
+          assert any(name.endswith("DATA_NOTICE.md") for name in names)
+          assert any(name.endswith("phase6/requirements-dev.txt") for name in names)
+          assert not any(name.endswith("data/raw/telco.csv") for name in names)
+          with zipfile.ZipFile(wheel) as archive:
+              names = archive.namelist()
+          assert any(name.endswith("phase6/requirements-dev.txt") for name in names)
+          print("sdist/wheel contents verified; raw Telco CSV is excluded.")
+          PY
+      - name: Install all runtime extras
+        run: python -m pip install ".[phase2,phase3,phase5,phase6]"
+      - name: Verify phase imports and dependency consistency
+        run: |
+          python - <<'PY'
+          import ecomopti.phase1.schemas
+          import ecomopti.phase2.classification
+          import ecomopti.phase3.research.estimators
+          import ecomopti.phase4.estimated
+          import ecomopti.phase5.v1
+          import ecomopti.phase6.app
+          print("All optional phase imports succeeded.")
+          PY
+          python -m pip check
 
   unit:
     name: Python ${{ matrix.python-version }} unit tests
@@ -67,7 +116,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install -r src/ecomopti/phase2/requirements.txt
-          python -m pip install pytest==8.3.4 pytest-cov==6.0.0
+          python -m pip install -r requirements-dev.txt
       - name: Compile source and tests
         env:
           PYTHONPATH: src
@@ -80,7 +129,7 @@ jobs:
   phase2-integration:
     name: Phase 1 to Phase 2 artifact integration
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -95,8 +144,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install -r src/ecomopti/phase2/requirements.txt
+          python -m pip install -r src/ecomopti/phase3/requirements.txt
           python -m pip install -r src/ecomopti/phase5/requirements.txt
-          python -m pip install pytest==8.3.4 pytest-cov==6.0.0 httpx==0.27.2
+          python -m pip install -r src/ecomopti/phase6/requirements.txt
+          python -m pip install -r requirements-dev.txt
       - name: Compile source and tests
         env:
           PYTHONPATH: src
@@ -114,6 +165,13 @@ jobs:
           assert manifest["artifact_layout_version"] == 2
           assert manifest["raw_data_sha256"] == "16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91"
           assert manifest["train_rows"] + manifest["val_rows"] + manifest["test_rows"] == 7043
+          assert manifest["feature_count"] == len(manifest["feature_names"])
+          assert len(manifest["feature_schema_sha256"]) == 64
+          assert len(manifest["preprocessor_sha256"]) == 64
+          assert set(manifest["split_artifacts"]) == {"train", "val", "test"}
+          for split_name, split_record in manifest["split_artifacts"].items():
+              assert split_record["rows"] == manifest[f"{split_name}_rows"]
+              assert len(split_record["sha256"]) == 64
           expected = {
               "preprocessor.pkl",
               "categorical_pipeline.pkl",
@@ -239,6 +297,7 @@ jobs:
           import json
           import pandas as pd
           from pathlib import Path
+          import hashlib
           root = Path("reports/phase3/phase4_integration")
           report_paths = sorted(root.glob("runs/*/integration/*/phase3_phase4_integration_report.json"))
           assert len(report_paths) == 8, f"expected 8 isolated run reports, found {len(report_paths)}"
@@ -246,6 +305,12 @@ jobs:
           for report_path in report_paths:
               report = json.loads(report_path.read_text())
               artifact = pd.read_csv(report["artifact_path"])
+              manifest_path = Path(report["artifacts"]["run_manifest"])
+              manifest = json.loads(manifest_path.read_text())
+              assert manifest["schema_version"] == "ecomopti.run_bundle.v1"
+              assert manifest["run_id"] == report["run_id"]
+              assert len(manifest["bundle_sha256"]) == 64
+              assert manifest["artifact_files_sha256"]["phase3_phase4_integration_report.json"] == hashlib.sha256(report_path.read_bytes()).hexdigest()
               assert report["status"] == "PHASE3_TO_PHASE4_ESTIMATED_SIMULATION_COMPLETE"
               assert report["decision_grade"] is False
               assert report["phase4"]["oracle_available"] is False
@@ -263,13 +328,18 @@ jobs:
               for learner in ("s", "t")
           }
           assert observed == expected
-          print("All eight Version A scenario/learner combinations verified.")
+          print("All eight Version A scenario/learner bundles verified.")
           PY
       - name: Run real API to Phase 4 subprocess integration smoke test
         env:
           PYTHONPATH: src
           ECOMOPTI_PHASE4_ARTIFACT_VAL: artifacts/phase4/known_synthetic_truth_val.csv
         run: python -m pytest -q -rs tests/test_phase5_integration.py
+      - name: Run complete artifact-populated test suite
+        env:
+          PYTHONPATH: src
+          ECOMOPTI_PHASE4_ARTIFACT_VAL: artifacts/phase4/known_synthetic_truth_val.csv
+        run: python -m pytest -q -rs --cov=ecomopti --cov-report=term-missing
 
   phase5-api:
     name: Phase 5 local API safety and lifecycle tests
@@ -291,7 +361,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install -r src/ecomopti/phase5/requirements.txt
-          python -m pip install pytest==8.3.4 httpx==0.27.2
+          python -m pip install -r requirements-dev.txt
       - name: Compile source and tests
         env:
           PYTHONPATH: src

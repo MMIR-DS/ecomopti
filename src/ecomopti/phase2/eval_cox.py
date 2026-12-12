@@ -5,7 +5,10 @@ import joblib
 import numpy as np
 from lifelines.utils import concordance_index
 from .config import MODELS_DIR, HORIZON_MONTHS, BOOTSTRAP_N, RANDOM_STATE
-from .metrics import compute_brier_at_horizon, compute_dynamic_auc, bootstrap_c_index, censoring_support_limit
+from .metrics import (
+    compute_brier_at_horizon, compute_dynamic_auc, bootstrap_c_index,
+    censoring_support_limit, supported_auc_horizons,
+)
 from .data_loader import load_processed
 from .feature_contract import load_feature_contract, survival_feature_frame
 
@@ -31,12 +34,7 @@ def evaluate_split(split):
     survival_prob = np.asarray(survival.loc[HORIZON_MONTHS], dtype=float)
     brier = compute_brier_at_horizon(train, df, survival_prob, HORIZON_MONTHS)
     censoring_limit = censoring_support_limit(train)
-    horizons = [
-        h for h in (6, 12, 18)
-        if h < min(train["T"].max(), df["T"].max(), censoring_limit)
-    ]
-    if not horizons:
-        raise ValueError("No supported horizons available for cumulative/dynamic AUC.")
+    horizons = supported_auc_horizons(train, df)
     aucs, mean_auc = compute_dynamic_auc(train, df, risk, horizons)
     result = {
         "model": "Cox PH",
@@ -52,6 +50,7 @@ def evaluate_split(split):
             str(h): float(value) for h, value in zip(horizons, aucs)
         },
         "mean_cumulative_dynamic_auc": mean_auc,
+        "cumulative_dynamic_auc_horizons_months": horizons,
         "censoring_support_limit_months": float(censoring_limit),
         "evaluation_note": (
             "IPCW metrics use the training split's censoring distribution; test "

@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+import hashlib
 import json
 import uuid
+
+import joblib
 from typing import Mapping, Sequence
 
 import numpy as np
@@ -73,6 +76,9 @@ def run_phase3_to_phase4(
         train["A"].to_numpy(dtype=int),
         train["Y"].to_numpy(dtype=int),
     )
+    model_path = root / "model" / "phase3_meta_learner.joblib"
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(learner, model_path)
     # Version A has simulator-known baseline risk. Estimate P(Y=1|X,A=1)
     # directly with a probabilistic S/T outcome model, then contrast it with
     # the known p0. This preserves valid probabilities without row-wise clipping.
@@ -201,11 +207,96 @@ def run_phase3_to_phase4(
         ],
     }
     report_path = root / "phase3_phase4_integration_report.json"
+    manifest_path = root / "run_manifest.json"
     result["artifacts"] = {
         "integration_report": str(report_path),
         "run_directory": str(root.resolve()),
+        "model": str(model_path),
         "prediction_artifact": str(artifact_path),
         "phase4_report": phase4_report["artifacts"]["report"],
+        "run_manifest": str(manifest_path),
     }
     report_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+
+    def frame_digest(frame):
+        payload = frame.to_csv(index=False, lineterminator="\n").encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()
+
+    def file_digest(file_path):
+        return hashlib.sha256(Path(file_path).read_bytes()).hexdigest()
+
+    phase1_manifest_path = Path("artifacts/phase1/manifest.json")
+    phase1_manifest = (
+        json.loads(phase1_manifest_path.read_text(encoding="utf-8"))
+        if phase1_manifest_path.is_file() else {}
+    )
+    artifact_files = {
+        str(file_path.relative_to(root)): file_digest(file_path)
+        for file_path in sorted(root.rglob("*"))
+        if file_path.is_file() and file_path != manifest_path
+    }
+    run_manifest = {
+        "schema_version": "ecomopti.run_bundle.v1",
+        "run_id": run_id,
+        "source_commit": source_commit,
+        "scenario": scenario,
+        "learner": learner_name.upper(),
+        "model_seed": int(model_seed),
+        "random_seed": int(random_seed),
+        "effect_amplitude": float(effect_amplitude),
+        "budget_assumption": float(budget),
+        "margin_rate_assumption": float(margin_rate),
+        "feature_schema": {
+            "columns": list(names),
+            "sha256": hashlib.sha256(
+                json.dumps(list(names), separators=(",", ":")).encode("utf-8")
+            ).hexdigest(),
+        },
+        "source_data": {
+            "phase1_manifest_path": str(phase1_manifest_path),
+            "phase1_manifest_sha256": (
+                file_digest(phase1_manifest_path)
+                if phase1_manifest_path.is_file() else None
+            ),
+            "raw_data_sha256": phase1_manifest.get("raw_data_sha256"),
+        },
+        "input_splits": {
+            name: {"rows": int(len(frame)), "sha256": frame_digest(frame)}
+            for name, frame in base_splits.items()
+        },
+        "generated_splits": {
+            name: {"rows": int(len(frame)), "sha256": frame_digest(frame)}
+            for name, frame in generated["splits"].items()
+        },
+        "model": {"path": str(model_path), "sha256": file_digest(model_path)},
+        "prediction_artifact": {
+            "path": str(artifact_path),
+            "sha256": file_digest(artifact_path),
+        },
+        "phase4_report": {
+            "path": phase4_report["artifacts"]["report"],
+            "sha256": file_digest(phase4_report["artifacts"]["report"]),
+        },
+        "integration_report": {
+            "path": str(report_path),
+            "sha256": file_digest(report_path),
+        },
+        "metrics": {
+            "validation_effect_rmse": effect_rmse,
+            "validation_effect_rank_correlation": rank_correlation,
+            "phase4_status": phase4_report.get("status"),
+            "phase4_estimated_input_optimality_proven": phase4_report.get(
+                "estimated_input_ilp_optimum", {}
+            ).get("optimality_proven"),
+        },
+        "artifact_files_sha256": artifact_files,
+        "decision_grade": False,
+    }
+    run_manifest["bundle_sha256"] = hashlib.sha256(
+        json.dumps(run_manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    manifest_path.write_text(
+        json.dumps(run_manifest, indent=2, sort_keys=True), encoding="utf-8"
+    )
+    result["run_manifest"] = str(manifest_path)
     return result

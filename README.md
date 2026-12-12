@@ -90,14 +90,10 @@ The artifact-independent unit suite is tested on Python 3.9 and 3.11. The full P
 python -m venv .venv
 # Activate the environment using your operating system's instructions.
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-python -m pip install -r src/ecomopti/phase2/requirements.txt
-python -m pip install -r src/ecomopti/phase3/requirements.txt
-python -m pip install -r src/ecomopti/phase5/requirements.txt
-python -m pip install -r src/ecomopti/phase6/requirements.txt
+python -m pip install -e ".[phase2,phase3,phase5,phase6,dev]"
 ```
 
-The repository-root `requirements.txt` is the canonical pinned manifest for shared core dependencies. Phase-specific manifests in Phases 1 and 4 include it without adding dependencies; Phase 2 adds the required pinned LightGBM estimator, with no fallback to another model; Phase 3 adds the pinned exploratory causal/uplift research extras.
+The repository-root `requirements.txt` is the canonical pinned manifest for shared core dependencies. The installable package exposes explicit `phase2`, `phase3`, `phase5`, and `phase6` extras; the `all` extra includes every optional runtime. Per-phase `requirements-dev.txt` files include the shared pinned development toolchain. Phase 2's LightGBM dependency remains required, with no fallback to another estimator. See [dataset provenance and redistribution notice](DATA_NOTICE.md). The raw Telco CSV is intentionally excluded from built wheels and source distributions until its data-specific redistribution terms are confirmed; obtain the source data separately and verify the documented SHA-256 before running Phase 1.
 
 ## Run individual phases
 
@@ -133,7 +129,7 @@ PYTHONPATH=src python scripts/run_phase3_phase4_integration.py \
   --margin-rate 0.25
 ```
 
-This combines known synthetic baseline churn probability with a Phase 3 estimated treatment effect. The estimated-input ILP is exact only conditional on those estimates. A separate post-hoc synthetic-truth evaluation measures regret and false actions; truth is not supplied to the Phase 4 optimizer. All values remain synthetic and the result remains `decision_grade: false`. This runner is not exposed through Phase 5 or Phase 6.
+Each execution writes to a unique run directory under `reports/phase3/phase4_integration/runs/<run_id>/`; existing run outputs are not overwritten. This combines known synthetic baseline churn probability with a Phase 3 estimated treatment effect. The estimated-input ILP is exact only conditional on those estimates. A separate post-hoc synthetic-truth evaluation measures regret and false actions; truth is not supplied to the Phase 4 optimizer. All values remain synthetic and the result remains `decision_grade: false`. This runner is not exposed through Phase 5 or Phase 6.
 
 Phase 4 requires a separately constructed artifact that follows the exact schema and metadata contract. No legacy Phase 3 uplift array is accepted:
 
