@@ -11,6 +11,7 @@ event-risk reduction p0 - p1, so positive values are beneficial.
 """
 from __future__ import annotations
 
+import hashlib
 from dataclasses import asdict, dataclass
 from typing import Dict, Optional
 
@@ -122,7 +123,7 @@ def generate_causal_dataset(
         factual contains unit_id, X, assignment A, and factual outcome Y.
         oracle contains potential-outcome probabilities, true effects,
         assignment propensities, and hidden U. Do not pass oracle to learners.
-        manifest records assumptions, mechanism settings, and hashes.
+        manifest records assumptions, mechanism settings, and data hashes.
     """
     config = config or SimulatorConfig()
     _validate_config(config)
@@ -135,7 +136,10 @@ def generate_causal_dataset(
         unit_ids = pd.Series([f"unit-{i}" for i in range(len(features))], name="unit_id")
         x_frame = features.copy()
     else:
-        unit_ids = features[id_column].astype(str).reset_index(drop=True)
+        raw_ids = features[id_column].reset_index(drop=True)
+        if raw_ids.isna().any():
+            raise ValueError("unit identifiers must be non-null and unique")
+        unit_ids = raw_ids.astype(str)
         x_frame = features.drop(columns=[id_column]).copy()
 
     if unit_ids.isna().any() or unit_ids.duplicated().any():
@@ -227,6 +231,8 @@ def generate_causal_dataset(
         "beneficial_fraction": float((delta > 0.0).mean()),
         "harmful_fraction": float((delta < 0.0).mean()),
         "oracle_columns_excluded_from_factual": list(oracle.columns[1:]),
+        "factual_sha256": hashlib.sha256(factual.to_csv(index=False, lineterminator="\\n").encode("utf-8")).hexdigest(),
+        "oracle_sha256": hashlib.sha256(oracle.to_csv(index=False, lineterminator="\\n").encode("utf-8")).hexdigest(),
         "identification_notes": {
             "randomized": "Assignment is randomized with known constant propensity.",
             "observed_confounding": "Assignment depends on observed pre-treatment X only.",
