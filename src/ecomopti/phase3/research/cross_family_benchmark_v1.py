@@ -14,7 +14,12 @@ import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 
-from .estimators import MetaLearner, SUPPORTED_LEARNERS
+from .estimators import (
+    DEFAULT_N_SPLITS,
+    MetaLearner,
+    SUPPORTED_LEARNERS,
+    learner_configuration_manifest,
+)
 from .policy import fractional_top_k_weights
 from .scenario_registry_v1 import get_scenarios, make_config
 from .simulator_v1 import fit_simulator_calibration, generate_causal_dataset
@@ -168,7 +173,7 @@ def run_registry_validation_benchmark(
     data_seed: int,
     model_seed: int,
     learner_kinds: Sequence[str] = SUPPORTED_LEARNERS,
-    n_splits: int = 5,
+    n_splits: int = DEFAULT_N_SPLITS,
     config_overrides: Optional[Mapping[str, float]] = None,
     output_path: Optional[Path | str] = None,
 ) -> dict:
@@ -267,14 +272,21 @@ def run_registry_validation_benchmark(
         raise ValueError("pooled development data must contain both treatment arms")
 
     learner_models = {}
+    learner_configurations = {}
     for index, learner_name in enumerate(learner_names):
+        learner_random_state = model_seed + index * 101
         learner = MetaLearner(
             learner_name,
-            random_state=model_seed + index * 101,
+            random_state=learner_random_state,
             n_splits=n_splits,
         )
         learner.fit(train_x, train_a, train_y)
         learner_models[learner_name] = learner
+        learner_configurations[learner_name] = learner_configuration_manifest(
+            learner_name,
+            random_state=learner_random_state,
+            n_splits=n_splits,
+        )
 
     validation_results = {}
     validation_manifests = []
@@ -357,6 +369,7 @@ def run_registry_validation_benchmark(
         "development_scenario_ids": [spec.scenario_id for spec in development_specs],
         "validation_scenario_ids": [spec.scenario_id for spec in validation_specs],
         "learner_kinds": list(learner_names),
+        "learner_configurations": learner_configurations,
         "feature_names": list(feature_names),
         "seed_design": {
             "data_seed": int(data_seed),
