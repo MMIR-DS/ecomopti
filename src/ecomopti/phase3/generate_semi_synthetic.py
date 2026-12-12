@@ -7,6 +7,7 @@ import pandas as pd
 import numpy as np
 from pathlib import Path
 import logging
+import warnings
 from ecomopti.phase3.config import PROCESSED_DIR, TREATMENT_RATE, NOISE_STD, RANDOM_STATE, RNG
 
 logger = logging.getLogger("phase3.generate_semi_synthetic")
@@ -51,13 +52,18 @@ def generate_treatment_assignment(df):
     return df
 
 def generate_treatment_effects(df):
+    """Legacy DGP only; true_uplift is relative churn reduction, not Y(1)-Y(0).
+
+    Since Y=1 denotes churn and p1=p0*(1-tau), the outcome-scale estimand is
+    p1-p0 (approximately -p0*tau), not tau. Do not use this legacy field as a
+    CATE truth column, learner target, policy metric, or economic effect.
     """
-    ✅ REALISTIC: Industry-calibrated retention effects
-    - Mean uplift: +6.2% (benchmark: 4-8%)
-    - Positive responders: 62% (benchmark: 55-65%)
-    - Negative responders: 12% (benchmark: 10-15%)
-    - Max uplift: +28% (benchmark: 20-30%)
-    """
+    warnings.warn(
+        "Legacy Phase 3 generator: true_uplift is relative churn reduction, "
+        "not the outcome-scale effect E[Y(1)-Y(0)].",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     base_p = (
         0.05 + 0.02 * (df["tenure"] < 12) + 0.03 * df.get("is_monthly_contract", 0)
         + 0.01 * (1 - df["usage_intensity"]) + 0.02 * df["price_elasticity"]
@@ -116,6 +122,11 @@ def generate_treatment_effects(df):
     return df
 
 def main():
+    """Disabled legacy generator entry point."""
+    raise RuntimeError(
+        "The legacy Phase 3 semi-synthetic generator is quarantined because "
+        "true_uplift is relative churn reduction, not E[Y(1)-Y(0)]."
+    )
     for split in ["train", "val", "test"]:
         df = pd.read_csv(Path("data/splits") / f"{split}.csv")
         if 'T' in df.columns:

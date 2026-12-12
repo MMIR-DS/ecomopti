@@ -354,3 +354,36 @@ def test_dashboard_launcher_runs_app_as_package_module(monkeypatch):
         dashboard_launcher.os.pathsep
     )
     assert captured["cwd"] == dashboard_launcher.ROOT
+
+
+
+def test_demo_preset_is_explicitly_nontrivial_and_synthetic():
+    assert dashboard.DEMO_PRESET == {
+        "budget": 100.0,
+        "default_intervention_cost": 0.50,
+        "margin_rate": 0.50,
+        "sensitivity_budget_min": 25.0,
+        "sensitivity_budget_max": 250.0,
+        "sensitivity_budget_points": 7,
+    }
+
+
+def test_synthetic_benefit_results_render_break_even_and_eligible_count():
+    rendered = str(dashboard.render_results({
+        "mode": "synthetic_benefit",
+        "candidate_count": 1056,
+        "budget": 100.0,
+        "margin_rate_assumption": 0.5,
+        "eligibility_summary": {
+            "positive_net_value_eligible_count": 120,
+            "positive_net_value_eligible_share": 120 / 1056,
+            "break_even_churn_reduction_median": 0.025,
+        },
+        "synthetic_truth_risk_only_baseline": {"expected_net_value": 2.0},
+        "greedy_approximation": {"expected_net_value": 4.0},
+        "oracle_upper_bound": {"expected_net_value": 5.0, "optimality_proven": True},
+        "random_baseline": {"mean_expected_net_value": 1.0},
+    })).lower()
+    assert "positive-net-value eligible" in rendered
+    assert "median break-even reduction" in rendered
+    assert "2.5%" in rendered

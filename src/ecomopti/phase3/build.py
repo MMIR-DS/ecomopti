@@ -36,41 +36,12 @@ def check_phase_dependencies():
     logger.info("✅ Phase 2 dependencies verified")
 
 def main():
-    """Orchestrate complete Phase 3 pipeline with 5 steps."""
-    logger.info("=" * 60)
-    logger.info("PHASE 3 UPLIFT PIPELINE STARTED")
-    logger.info("=" * 60)
-    
-    check_phase_dependencies()
-    ensure_dirs()
-
-    # STEP 1: Generate semi-synthetic data with ground-truth uplift
-    logger.info("\n🔬 STEP 1: Generating Semi-Synthetic Data...")
-    generate_semi_synthetic.main()
-    
-    # STEP 2: Estimate calibrated propensity scores
-    logger.info("\n📊 STEP 2: Estimating Propensity Scores...")
-    estimate_propensity.main()
-    
-    # STEP 3: Train uplift models (S-Learner, DR-Learner, Ensemble)
-    logger.info("\n🌲 STEP 3: Training Uplift Models...")
-    train_uplift.main()
-    
-    # STEP 4: Run master diagnostics (DGP validation, signal check, AUOC debug)
-    logger.info("\n📈 STEP 4: Evaluating Production Models...")
-    eval_uplift.main()
-
-    # STEP 5: Run master diagnostics (DGP validation, signal check, AUOC debug)
-    logger.info("\n🔍 STEP 5: Running Master Diagnostics...")
-    run_phase3_diagnostics()
-
-    # STEP 6: Evaluate production models and revenue impact
-    logger.info("\n🎨 STEP 6: Generating Plots...")
-    plots.main()
-    
-    logger.info("\n" + "=" * 60)
-    logger.info("✅ PHASE 3 COMPLETE")
-    logger.info("=" * 60)
+    """Disabled legacy entry point: its stored uplift field has the wrong estimand."""
+    raise RuntimeError(
+        "The legacy Phase 3 build pipeline is quarantined. Its historical "
+        "true_uplift field is relative churn reduction, not E[Y(1)-Y(0)]. "
+        "Use scripts/run_phase3_exploratory_pilot.py for the current research path."
+    )
 
 if __name__ == "__main__":
     main()

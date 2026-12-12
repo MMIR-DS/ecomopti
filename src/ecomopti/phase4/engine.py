@@ -18,6 +18,7 @@ from .economics import (
     EXPECTED_NET_VALUE,
     GROSS_RETAINED_CONTRIBUTION, EconomicContractError,
     merge_economic_inputs, compute_synthetic_economics,
+    summarize_synthetic_eligibility,
 )
 from .config import DATA_DIR, REPORTS_DIR
 
@@ -382,6 +383,7 @@ def run_phase4(
             },
             "signed_effects_preserved": True,
             "cost_subtracted_once": True,
+            "eligibility_summary": summarize_synthetic_eligibility(population),
         },
         "risk_only_baseline": risk_metrics,
         "greedy_approximation": greedy_metrics,

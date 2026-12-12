@@ -5,6 +5,8 @@ import pytest
 
 from ecomopti.phase4.economics import (
     ABSOLUTE_CHURN_REDUCTION,
+    BREAK_EVEN_CHURN_REDUCTION,
+    POSITIVE_NET_VALUE_ELIGIBLE,
     BASE_CHURN,
     EXPECTED_NET_VALUE,
     GROSS_RETAINED_CONTRIBUTION,
@@ -14,6 +16,7 @@ from ecomopti.phase4.economics import (
     VALUE_AT_RISK,
     EconomicContractError,
     compute_synthetic_economics,
+    summarize_synthetic_eligibility,
 )
 
 
@@ -146,3 +149,18 @@ def test_prediction_ids_must_be_unique():
     )
     with pytest.raises(EconomicContractError, match="invalid customer IDs"):
         merge_economic_inputs(base, predictions)
+
+
+
+def test_break_even_and_positive_net_value_eligibility_are_explicit():
+    result = compute_synthetic_economics(_customers(), margin_rate=0.50)
+    np.testing.assert_allclose(
+        result[BREAK_EVEN_CHURN_REDUCTION],
+        [10.0 / 300.0, 5.0 / 240.0, 2.0 / 150.0],
+    )
+    assert result[POSITIVE_NET_VALUE_ELIGIBLE].tolist() == [True, False, False]
+    summary = summarize_synthetic_eligibility(result)
+    assert summary["positive_net_value_eligible_count"] == 1
+    assert summary["positive_net_value_eligible_share"] == pytest.approx(1 / 3)
+    assert summary["break_even_churn_reduction_median"] == pytest.approx(5 / 240)
+    assert summary["interpretation"].startswith("Synthetic per-customer hurdle")

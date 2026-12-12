@@ -1,5 +1,21 @@
-# plotly_factory.py - Complete Visualization Factory
+"""Deprecated orphaned plotting factory from the legacy Phase 3 UI.
+
+The supported Phase 6 dashboard lives in ecomopti.phase6.app and does not
+import this module. Its narrative helpers can produce unsupported ROI/profit
+language and its calibration plot assumes the legacy true_uplift convention;
+do not use it for current research or business claims.
+"""
 from __future__ import annotations
+
+import warnings
+
+warnings.warn(
+    "ecomopti.phase6.plotly_factory is deprecated and not used by the supported dashboard.",
+    DeprecationWarning,
+    stacklevel=2,
+)
+
+# plotly_factory.py - Complete Visualization Factory
 
 from pathlib import Path
 from typing import Optional, Dict, Any

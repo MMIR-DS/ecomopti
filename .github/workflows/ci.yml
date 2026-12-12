@@ -24,9 +24,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
           cache: pip
@@ -52,9 +52,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
       - name: Build wheel and source distribution
@@ -104,9 +104,9 @@ jobs:
         python-version: ["3.9", "3.11"]
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -132,9 +132,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
           cache: pip
@@ -236,7 +236,7 @@ jobs:
           PYTHONPATH: src
         run: python -m pytest -q -rs tests/test_phase2.py
       - name: Upload reproducible Phase 2 evidence bundle
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: phase2-evidence
           path: |
@@ -340,6 +340,26 @@ jobs:
           PYTHONPATH: src
           ECOMOPTI_PHASE4_ARTIFACT_VAL: artifacts/phase4/known_synthetic_truth_val.csv
         run: python -m pytest -q -rs --cov=ecomopti --cov-report=term-missing
+      - name: Verify the demo preset has positive-net-value eligibility
+        env:
+          PYTHONPATH: src
+          ECOMOPTI_PHASE4_ARTIFACT_VAL: artifacts/phase4/known_synthetic_truth_val.csv
+        run: |
+          python - <<'PY'
+          from ecomopti.phase5.v1 import _synthetic_benefit_result
+          from ecomopti.phase6.app import DEMO_PRESET
+          result = _synthetic_benefit_result({
+              "margin_rate": DEMO_PRESET["margin_rate"],
+              "default_intervention_cost": DEMO_PRESET["default_intervention_cost"],
+              "budget": DEMO_PRESET["budget"],
+              "cost_overrides": {},
+              "max_customers": None,
+          })
+          summary = result["eligibility_summary"]
+          assert summary["positive_net_value_eligible_count"] > 0, summary
+          assert result["greedy_approximation"]["expected_net_value"] > 0
+          print("Demo preset eligibility:", summary)
+          PY
 
   phase5-api:
     name: Phase 5 local API safety and lifecycle tests
@@ -347,9 +367,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
           cache: pip
@@ -377,9 +397,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
           cache: pip

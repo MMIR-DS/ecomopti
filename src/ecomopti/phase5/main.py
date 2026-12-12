@@ -21,6 +21,8 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
+from ecomopti.phase5.job_coordinator import GLOBAL_JOB_COORDINATOR
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_ARTIFACT = "artifacts/phase4/known_synthetic_truth_val.csv"
 JOB_TIMEOUT_SECONDS = 900
@@ -137,6 +139,7 @@ def _run_simulation(job_id: str, request_data: Dict[str, Any], artifact: Path) -
         job = _jobs.get(job_id)
         if job is None:
             _active_jobs = max(0, _active_jobs - 1)
+            GLOBAL_JOB_COORDINATOR.release(job_id)
             return
         job["status"] = "running"
 
@@ -226,6 +229,7 @@ def _run_simulation(job_id: str, request_data: Dict[str, Any], artifact: Path) -
     finally:
         with _jobs_lock:
             _active_jobs = max(0, _active_jobs - 1)
+        GLOBAL_JOB_COORDINATOR.release(job_id)
 
 
 @app.get("/")
@@ -270,6 +274,8 @@ def start_simulation(request: SimulationRequest, background_tasks: BackgroundTas
             raise HTTPException(status_code=429, detail="The local demo is already running a simulation.")
         _prune_jobs()
         job_id = uuid.uuid4().hex
+        if not GLOBAL_JOB_COORDINATOR.acquire(job_id, "legacy"):
+            raise HTTPException(status_code=429, detail="The local demo already has an active simulation.")
         _jobs[job_id] = {
             "job_id": job_id,
             "status": "queued",
@@ -279,12 +285,19 @@ def start_simulation(request: SimulationRequest, background_tasks: BackgroundTas
         }
         _active_jobs += 1
 
-    background_tasks.add_task(
-        _run_simulation,
-        job_id,
-        request.model_dump(),
-        artifact,
-    )
+    try:
+        background_tasks.add_task(
+            _run_simulation,
+            job_id,
+            request.model_dump(),
+            artifact,
+        )
+    except Exception:
+        with _jobs_lock:
+            _jobs.pop(job_id, None)
+            _active_jobs = max(0, _active_jobs - 1)
+        GLOBAL_JOB_COORDINATOR.release(job_id)
+        raise
     return {
         "job_id": job_id,
         "status": "queued",

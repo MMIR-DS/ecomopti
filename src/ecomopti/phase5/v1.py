@@ -26,7 +26,9 @@ from ecomopti.phase4.economics import (
     CUSTOMER_ID,
     TREATMENT_COST,
     compute_synthetic_economics,
+    summarize_synthetic_eligibility,
 )
+from ecomopti.phase5.job_coordinator import GLOBAL_JOB_COORDINATOR
 
 router = APIRouter()
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -214,6 +216,8 @@ def _new_job(mode: str, request_data: dict):
         while len(_jobs) >= MAX_JOBS and terminal:
             _jobs.pop(terminal.pop(0)[0], None)
         job_id = uuid.uuid4().hex
+        if not GLOBAL_JOB_COORDINATOR.acquire(job_id, "v1"):
+            raise HTTPException(status_code=429, detail="The local demo already has an active simulation.")
         _jobs[job_id] = {
             "job_id": job_id, "mode": mode, "status": "queued",
             "decision_grade": False, "phase3_policy_status": "NO_GO",
@@ -228,6 +232,7 @@ def _finish_job(job_id: str, function, request_data: dict):
     with _lock:
         if job_id not in _jobs:
             _active = max(0, _active - 1)
+            GLOBAL_JOB_COORDINATOR.release(job_id)
             return
         _jobs[job_id]["status"] = "running"
     try:
@@ -264,7 +269,21 @@ def _finish_job(job_id: str, function, request_data: dict):
     finally:
         with _lock:
             _active = max(0, _active - 1)
+        GLOBAL_JOB_COORDINATOR.release(job_id)
 
+
+
+
+def _schedule_job(job_id: str, background_tasks: BackgroundTasks, function, request_data: dict):
+    try:
+        background_tasks.add_task(_finish_job, job_id, function, request_data)
+    except Exception:
+        global _active
+        with _lock:
+            _jobs.pop(job_id, None)
+            _active = max(0, _active - 1)
+        GLOBAL_JOB_COORDINATOR.release(job_id)
+        raise
 
 def _risk_priority_result(data: dict):
     frame, metadata, path = _load_classifier(data["split"])
@@ -373,6 +392,7 @@ def _synthetic_benefit_result(data: dict):
     ))
     population[TREATMENT_COST] = costs
     population = compute_synthetic_economics(population, margin_rate=float(data["margin_rate"]))
+    eligibility_summary = summarize_synthetic_eligibility(population)
     budget = float(data["budget"])
     capacity = data.get("max_customers")
     _, risk_metrics = engine.risk_only_baseline(population, budget, capacity)
@@ -393,6 +413,7 @@ def _synthetic_benefit_result(data: dict):
         "budget": budget,
         "margin_rate_assumption": float(data["margin_rate"]),
         "candidate_count": int(len(population)),
+        "eligibility_summary": eligibility_summary,
         "synthetic_truth_risk_only_baseline": risk_metrics,
         "greedy_approximation": greedy_metrics,
         "oracle_upper_bound": oracle_metrics,
@@ -684,7 +705,7 @@ def survival_summary():
 @router.post("/simulations/risk-priority", status_code=202)
 def start_risk_priority(request: RiskPriorityRequest, background_tasks: BackgroundTasks):
     job_id = _new_job("risk_priority", request.model_dump())
-    background_tasks.add_task(_finish_job, job_id, _risk_priority_result, request.model_dump())
+    _schedule_job(job_id, background_tasks, _risk_priority_result, request.model_dump())
     return {"job_id": job_id, "status": "queued", "status_url": "/v1/jobs/{}".format(job_id),
             "decision_grade": False, "phase3_policy_status": "NO_GO"}
 
@@ -692,7 +713,7 @@ def start_risk_priority(request: RiskPriorityRequest, background_tasks: Backgrou
 @router.post("/simulations/synthetic-benefit", status_code=202)
 def start_synthetic_benefit(request: SyntheticBenefitRequest, background_tasks: BackgroundTasks):
     job_id = _new_job("synthetic_benefit", request.model_dump())
-    background_tasks.add_task(_finish_job, job_id, _synthetic_benefit_result, request.model_dump())
+    _schedule_job(job_id, background_tasks, _synthetic_benefit_result, request.model_dump())
     return {"job_id": job_id, "status": "queued", "status_url": "/v1/jobs/{}".format(job_id),
             "decision_grade": False, "phase3_policy_status": "NO_GO"}
 
@@ -705,7 +726,7 @@ def start_budget_sensitivity(request: BudgetSensitivityRequest, background_tasks
     if request_data["mode"] == "synthetic_benefit" and request_data.get("margin_rate") is None:
         raise HTTPException(status_code=422, detail="Synthetic-benefit sensitivity requires an explicit margin_rate.")
     job_id = _new_job("budget_sensitivity", request_data)
-    background_tasks.add_task(_finish_job, job_id, _budget_sensitivity_result, request_data)
+    _schedule_job(job_id, background_tasks, _budget_sensitivity_result, request_data)
     return {"job_id": job_id, "status": "queued", "status_url": "/v1/jobs/{}".format(job_id),
             "decision_grade": False, "phase3_policy_status": "NO_GO"}
 

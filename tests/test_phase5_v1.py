@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from ecomopti.phase5 import main as api
 from ecomopti.phase5 import v1
+from ecomopti.phase5.job_coordinator import GLOBAL_JOB_COORDINATOR
 
 
 class ClientAddressOverride:
@@ -30,6 +31,7 @@ def client():
 
 @pytest.fixture(autouse=True)
 def reset_v1_jobs(monkeypatch):
+    GLOBAL_JOB_COORDINATOR.reset_for_tests()
     monkeypatch.delenv("ECOMOPTI_PHASE4_ARTIFACT_VAL", raising=False)
     with v1._lock:
         v1._jobs.clear()
@@ -38,6 +40,7 @@ def reset_v1_jobs(monkeypatch):
     with v1._lock:
         v1._jobs.clear()
         v1._active = 0
+    GLOBAL_JOB_COORDINATOR.reset_for_tests()
 
 
 class FixedScoreClassifier:
