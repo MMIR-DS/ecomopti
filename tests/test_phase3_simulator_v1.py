@@ -59,6 +59,10 @@ def test_all_effect_regimes_have_expected_truth(regime):
     elif regime == "mixed_benefit_harm":
         assert (delta > 0.0).any()
         assert (delta < 0.0).any()
+    elif regime == "piecewise_benefit_harm":
+        assert (delta > 0.0).any()
+        assert (delta < 0.0).any()
+        assert (delta == 0.0).any()
 
 
 def test_latent_confounder_affects_assignment_and_outcome_but_is_hidden():
