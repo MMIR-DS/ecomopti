@@ -119,6 +119,7 @@ def run_monte_carlo_precision_pilot(
     metric_values: dict = {}
     replicate_rows = []
     learner_configurations = None
+    learner_random_states_by_model_seed = {}
     development_scenario_ids = None
     validation_scenario_ids = None
     training_rows = None
@@ -135,13 +136,22 @@ def run_monte_carlo_precision_pilot(
                 n_splits=n_splits,
                 config_overrides=config_overrides,
             )
+            current_configurations = run["learner_configurations"]
+            current_template = {
+                name: {**config, "random_state": None}
+                for name, config in current_configurations.items()
+            }
             if learner_configurations is None:
-                learner_configurations = run["learner_configurations"]
+                learner_configurations = current_template
                 development_scenario_ids = run["development_scenario_ids"]
                 validation_scenario_ids = run["validation_scenario_ids"]
                 training_rows = run["training"]["n_rows"]
-            elif learner_configurations != run["learner_configurations"]:
-                raise RuntimeError("learner configuration changed between Monte Carlo replicates")
+            elif learner_configurations != current_template:
+                raise RuntimeError("learner hyperparameters changed between Monte Carlo replicates")
+            learner_random_states_by_model_seed[str(model_seed)] = {
+                name: config["random_state"]
+                for name, config in current_configurations.items()
+            }
 
             replicate_rows.append({
                 "data_seed": data_seed,
@@ -214,6 +224,7 @@ def run_monte_carlo_precision_pilot(
             "treatment_cost": 2.0,
         },
         "learner_configurations": learner_configurations,
+        "learner_random_states_by_model_seed": learner_random_states_by_model_seed,
         "development_scenario_ids": development_scenario_ids,
         "validation_scenario_ids": validation_scenario_ids,
         "training_rows_per_replicate": training_rows,
