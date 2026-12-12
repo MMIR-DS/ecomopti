@@ -31,9 +31,12 @@ def main() -> None:
 
     env = os.environ.copy()
     env["ECOMOPTI_API_URL"] = api_url
-    command = [sys.executable, "src/ecomopti/phase6/app.py"]
+    env["PYTHONPATH"] = os.pathsep.join(
+        value for value in (str(ROOT / "src"), env.get("PYTHONPATH", "")) if value
+    )
+    command = [sys.executable, "-m", "ecomopti.phase6.app"]
     try:
-        subprocess.run(command, check=True, env=env)
+        subprocess.run(command, check=True, env=env, cwd=ROOT)
     except KeyboardInterrupt:
         return
 

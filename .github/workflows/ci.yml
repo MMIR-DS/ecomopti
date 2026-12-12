@@ -223,7 +223,16 @@ jobs:
         env:
           PYTHONPATH: src
           SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python scripts/run_phase3_phase4_integration.py --scenario exact_null --learner s --budget 500 --margin-rate 0.25 --max-customers 100 --random-repetitions 10
+        run: |
+          for scenario in exact_null constant_benefit smooth_heterogeneous mixed_benefit_harm; do
+            for learner in s t; do
+              echo "Version A matrix: scenario=${scenario}, learner=${learner}"
+              python scripts/run_phase3_phase4_integration.py \
+                --scenario "$scenario" --learner "$learner" \
+                --budget 500 --margin-rate 0.25 --max-customers 100 \
+                --random-repetitions 10
+            done
+          done
       - name: Verify Phase 3 to Phase 4 evidence boundary
         run: |
           python - <<'PY'

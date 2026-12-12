@@ -127,3 +127,33 @@ def test_estimated_optimizer_labels_ilp_as_conditional_optimum_not_oracle(tmp_pa
     assert "oracle_upper_bound" not in report
     saved = json.loads((tmp_path / "reports" / "economic_optimization_estimated_val.json").read_text())
     assert saved["optimization_interpretation"].startswith("The ILP is exact conditional")
+
+
+
+def test_estimated_loader_uses_the_supplied_validation_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setattr(estimated, "SPLITS_DIR", tmp_path / "splits")
+    estimated.SPLITS_DIR.mkdir()
+    _write_phase1_split(estimated.SPLITS_DIR)
+    artifact = build_estimated_prediction_artifact(
+        _scenario(), [-0.10, 0.05, 0.00], split="val",
+        source_commit="abc123", model_name="T-Learner",
+    )
+    artifact_path = tmp_path / "estimated.csv"
+    artifact.to_csv(artifact_path, index=False)
+
+    supplied = pd.DataFrame({
+        "customerID": ["C1", "C2", "C3"],
+        "MonthlyCharges": [200.0, 160.0, 100.0],
+    })
+    population = estimated.load_estimated_economic_population(
+        str(artifact_path), "val", margin_rate=0.25, base_customers=supplied
+    )
+    rows = population.set_index("customerID")
+    assert rows.loc["C1", "MonthlyCharges"] == pytest.approx(200.0)
+    assert rows.loc["C1", "synthetic_six_month_contribution_at_risk"] == pytest.approx(300.0)
+
+    mismatched = supplied.iloc[:-1].copy()
+    with pytest.raises(estimated.Phase4Error, match="coverage mismatch"):
+        estimated.load_estimated_economic_population(
+            str(artifact_path), "val", margin_rate=0.25, base_customers=mismatched
+        )
