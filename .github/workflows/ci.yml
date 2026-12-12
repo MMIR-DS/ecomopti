@@ -143,7 +143,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install -r src/ecomopti/phase2/requirements.txt
-          python -m pip install -r src/ecomopti/phase3/requirements.txt
           python -m pip install -r src/ecomopti/phase5/requirements.txt
           python -m pip install -r src/ecomopti/phase6/requirements.txt
           python -m pip install -r requirements-dev.txt
