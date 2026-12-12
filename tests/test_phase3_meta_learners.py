@@ -2,7 +2,13 @@
 import numpy as np
 import pytest
 
-from ecomopti.phase3.research.estimators import MetaLearner, SUPPORTED_LEARNERS
+from ecomopti.phase3.research.estimators import (
+    HIST_GRADIENT_BOOSTING_PARAMS,
+    PROPENSITY_LOGISTIC_PARAMS,
+    MetaLearner,
+    SUPPORTED_LEARNERS,
+    learner_configuration_manifest,
+)
 
 
 def _data(seed=19, n=1800):
@@ -83,3 +89,18 @@ def test_s_and_t_learners_predict_bounded_outcome_probabilities(kind):
     assert ((p0 >= 0.0) & (p0 <= 1.0)).all()
     assert ((p1 >= 0.0) & (p1 <= 1.0)).all()
     np.testing.assert_allclose(effect, p1 - p0)
+
+
+
+@pytest.mark.parametrize("kind", SUPPORTED_LEARNERS)
+def test_learner_configuration_manifest_is_explicit_and_reproducible(kind):
+    config = learner_configuration_manifest(kind, random_state=123, n_splits=5)
+    assert config["learner"] == kind
+    assert config["random_state"] == 123
+    assert config["estimator_config_version"] == "1.0.0"
+    assert config["base_estimator"]["parameters"] == HIST_GRADIENT_BOOSTING_PARAMS
+    if kind in {"x", "r", "dr"}:
+        assert config["propensity_estimator"]["parameters"] == PROPENSITY_LOGISTIC_PARAMS
+        assert config["propensity_clip"] == [0.05, 0.95]
+    if kind in {"r", "dr"}:
+        assert config["n_splits"] == 5
