@@ -42,6 +42,10 @@ def test_runner_trains_on_development_and_evaluates_validation_only(tmp_path):
     assert len(report["development_scenario_ids"]) == 6
     assert len(report["validation_scenario_ids"]) == 2
     assert set(report["learner_kinds"]) == {"s", "t", "x", "r", "dr"}
+    assert set(report["learner_configurations"]) == set(report["learner_kinds"])
+    assert report["learner_configurations"]["dr"]["n_splits"] == 3
+    assert report["learner_configurations"]["dr"]["propensity_clip"] == [0.05, 0.95]
+    assert report["learner_configurations"]["s"]["base_estimator"]["class"] == "HistGradientBoostingClassifier"
     assert report["training"]["n_rows"] == 6 * len(development)
     assert report["training"]["n_rows"] > len(development)
     assert set(report["validation"]["scenario_results"]) == set(
