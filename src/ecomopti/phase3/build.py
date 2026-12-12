@@ -1,7 +1,7 @@
 # src/ecomopti/phase3/build.py
 """
-Phase 3 Build Script: Complete uplift pipeline with ensemble.
-Enforces strict dependency order and runs comprehensive diagnostics.
+Legacy Phase 3 build entry point. This pipeline is quarantined because its
+historical uplift field does not use the outcome-scale causal estimand.
 """
 
 import logging
@@ -9,10 +9,6 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from ecomopti.phase3 import generate_semi_synthetic, estimate_propensity, train_uplift, eval_uplift, plots
-from ecomopti.phase3.config import ensure_dirs
-from ecomopti.phase3.diagnostics import run_phase3_diagnostics
 
 logging.basicConfig(
     level=logging.INFO,
