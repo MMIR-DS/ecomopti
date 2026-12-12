@@ -9,10 +9,12 @@ from fastapi.testclient import TestClient
 
 from ecomopti.phase4 import engine
 from ecomopti.phase5 import main as api
+from ecomopti.phase5.job_coordinator import GLOBAL_JOB_COORDINATOR
 
 
 @pytest.fixture(autouse=True)
 def reset_jobs(monkeypatch):
+    GLOBAL_JOB_COORDINATOR.reset_for_tests()
     with api._jobs_lock:
         api._jobs.clear()
         api._active_jobs = 0
@@ -21,6 +23,7 @@ def reset_jobs(monkeypatch):
     with api._jobs_lock:
         api._jobs.clear()
         api._active_jobs = 0
+    GLOBAL_JOB_COORDINATOR.reset_for_tests()
 
 
 class ClientAddressOverride:

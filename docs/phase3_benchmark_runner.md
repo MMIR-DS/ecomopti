@@ -86,3 +86,32 @@ The example seed values above are illustrative only; they are not an approved co
 ## Evaluation split policy after the December 2026 audit
 
 The Phase 1 test split was evaluated repeatedly in exploratory pilot iterations and is contaminated. The benchmark runner now accepts exactly `train` and `val`; its input validator rejects any mapping that includes `test`. It records `evaluation_split=validation` and `test_split_evaluated=false`. Historical test-split results are preserved only as descriptive records; they must not be used for tuning, model selection, confirmatory inference, or a GO decision. This code change prevents further reuse but does not restore holdout independence.
+
+
+## Current supported data-flow DAG
+
+The following is the repository's engineering data flow, not a validated causal pathway or deployment authorization.
+
+```mermaid
+flowchart TD
+    raw["Phase 1: source snapshot"] --> prep["Schema validation, preprocessing, immutable split manifest"]
+    prep --> p2["Phase 2: snapshot classification and survival diagnostics"]
+    prep --> dgp["Phase 3: v2/v3 semi-synthetic DGP on fixed covariate rows"]
+    dgp --> learners["Phase 3: S/T/X/R/DR benchmark and validation-only policy diagnostics"]
+    p2 --> api["Phase 5: risk-priority API and provenance/readiness checks"]
+    learners --> p4["Phase 4: estimated-input optimizer and synthetic economics"]
+    p4 --> api
+    api --> ui["Phase 6: local dashboard"]
+    legacy["Legacy Phase 3 build and relative-uplift generator"] -. "quarantined" .-> excluded["Not in supported data flow"]
+    orphan["Legacy plotly_factory"] -. "deprecated" .-> excluded
+```
+
+### Seed and covariate-noise contract
+
+There is no active `x_noise` argument in the supported v2/v3 DGP interface. The Phase 1 covariate rows are reused without feature-measurement perturbation. The parameter seed perturbs response-function coefficients; the assignment/outcome seed redraws treatment assignment and Bernoulli outcomes; the model seed controls learner randomness. None of these is a covariate measurement-noise experiment. Repeated-seed summaries therefore remain conditional on the fixed Phase 1 rows.
+
+If a future study adds covariate noise, it must define the perturbation distribution, whether perturbations are independent by feature/customer, and whether the same perturbed covariates are shared by both potential-outcome worlds. It must be reported as a separate sensitivity axis rather than silently folded into the current seed definitions.
+
+### Quarantined components
+
+The legacy `phase3.build` and `generate_semi_synthetic.main` entry points now raise a clear error. Their historical `true_uplift` field represents relative churn reduction, while the outcome-scale estimand for churn is `E[Y(1)-Y(0)|X] = p1-p0). Do not use the legacy output for CATE validation, policy ranking, or economics. The old Phase 6 `plotly_factory` is deprecated and is not imported by the supported dashboard.

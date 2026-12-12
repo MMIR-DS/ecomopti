@@ -19,6 +19,8 @@ ABSOLUTE_CHURN_REDUCTION = "absolute_churn_reduction"
 VALUE_AT_RISK = "synthetic_six_month_contribution_at_risk"
 GROSS_RETAINED_CONTRIBUTION = "gross_expected_retained_contribution"
 EXPECTED_NET_VALUE = "expected_net_value"
+BREAK_EVEN_CHURN_REDUCTION = "break_even_absolute_churn_reduction"
+POSITIVE_NET_VALUE_ELIGIBLE = "positive_net_value_eligible"
 VALUE_UNIT = "synthetic_value_unit"
 HORIZON_MONTHS = 6
 
@@ -156,7 +158,40 @@ def compute_synthetic_economics(
     result[EXPECTED_NET_VALUE] = (
         result[GROSS_RETAINED_CONTRIBUTION] - result[TREATMENT_COST]
     )
+    contribution = result[VALUE_AT_RISK].to_numpy(dtype=float)
+    costs = result[TREATMENT_COST].to_numpy(dtype=float)
+    break_even = np.full(len(result), np.inf, dtype=float)
+    np.divide(costs, contribution, out=break_even, where=contribution > 0)
+    break_even[(contribution == 0) & (costs == 0)] = 0.0
+    result[BREAK_EVEN_CHURN_REDUCTION] = break_even
+    result[POSITIVE_NET_VALUE_ELIGIBLE] = result[EXPECTED_NET_VALUE] > 0
     result.attrs[VALUE_UNIT] = "synthetic_value_unit"
     result.attrs["horizon_months"] = HORIZON_MONTHS
     result.attrs["margin_rate_assumption"] = margin
     return result
+
+
+
+def summarize_synthetic_eligibility(customers: pd.DataFrame) -> dict:
+    """Summarize break-even hurdles and eligible count under supplied assumptions."""
+    if not isinstance(customers, pd.DataFrame) or customers.empty:
+        raise EconomicContractError("customers must be a non-empty pandas DataFrame")
+    required = [BREAK_EVEN_CHURN_REDUCTION, POSITIVE_NET_VALUE_ELIGIBLE]
+    missing = [column for column in required if column not in customers.columns]
+    if missing:
+        raise EconomicContractError("missing eligibility columns: {}".format(missing))
+    eligible = customers[POSITIVE_NET_VALUE_ELIGIBLE].astype(bool)
+    thresholds = pd.to_numeric(
+        customers[BREAK_EVEN_CHURN_REDUCTION], errors="coerce"
+    ).replace([np.inf, -np.inf], np.nan).dropna()
+    return {
+        "positive_net_value_eligible_count": int(eligible.sum()),
+        "positive_net_value_eligible_share": float(eligible.mean()),
+        "break_even_churn_reduction_median": (
+            float(thresholds.median()) if not thresholds.empty else None
+        ),
+        "break_even_churn_reduction_p90": (
+            float(thresholds.quantile(0.90)) if not thresholds.empty else None
+        ),
+        "interpretation": "Synthetic per-customer hurdle: treatment_cost divided by six-month contribution at risk.",
+    }

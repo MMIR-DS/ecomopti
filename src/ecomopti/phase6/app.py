@@ -24,6 +24,17 @@ API_BASE_URL = validate_local_api_url(
 HEALTH_INTERVAL_MS = 10_000
 JOB_POLL_INTERVAL_MS = 2_000
 
+# Explicitly hypothetical preset chosen to make the synthetic optimizer demo
+# non-degenerate. These are not measured company economics.
+DEMO_PRESET = {
+    "budget": 100.0,
+    "default_intervention_cost": 0.50,
+    "margin_rate": 0.50,
+    "sensitivity_budget_min": 25.0,
+    "sensitivity_budget_max": 250.0,
+    "sensitivity_budget_points": 7,
+}
+
 
 def parse_cost_overrides(csv_text: str, candidate_ids=None) -> dict:
     """Parse the approved customerID,treatment_cost override format."""
@@ -279,6 +290,15 @@ def render_results(result):
             _metric_card("Oracle optimality", "Proven" if result.get(
                 "oracle_upper_bound", {}).get("optimality_proven") else "Not proven",
                 "Only for this known synthetic-truth candidate set"),
+            _metric_card("Positive-net-value eligible", "{:,} / {:,}".format(
+                result.get("eligibility_summary", {}).get("positive_net_value_eligible_count", 0),
+                result.get("candidate_count", 0)),
+                "Under the current synthetic assumptions"),
+            _metric_card("Median break-even reduction", (
+                "{:.1%}".format(result["eligibility_summary"]["break_even_churn_reduction_median"])
+                if result.get("eligibility_summary", {}).get("break_even_churn_reduction_median") is not None
+                else "n/a"
+            ), "Required absolute churn reduction per customer"),
         ]
         figure = _bar_figure(labels, values, "Synthetic scenario strategy comparison",
                              "Synthetic net value units")
@@ -410,10 +430,10 @@ app.layout = dbc.Container([
                     ),
                     html.Hr(),
                     dbc.Label("Total budget (synthetic cost units)"),
-                    dbc.Input(id="budget-input", type="number", min=0.01, value=2500, step="any"),
+                    dbc.Input(id="budget-input", type="number", min=0.01, value=DEMO_PRESET["budget"], step="any"),
                     html.Div(className="my-2"),
                     dbc.Label("Default intervention cost"),
-                    dbc.Input(id="default-cost-input", type="number", min=0, value=10, step="any"),
+                    dbc.Input(id="default-cost-input", type="number", min=0, value=DEMO_PRESET["default_intervention_cost"], step="any"),
                     html.Div(className="my-2"),
                     dbc.Label("Maximum customers (optional)"),
                     dbc.Input(id="capacity-input", type="number", min=0, step=1, placeholder="No capacity limit"),
@@ -428,24 +448,29 @@ app.layout = dbc.Container([
                     html.Div(id="margin-control", children=[
                         dbc.Label("Synthetic margin-rate assumption"),
                         dcc.Slider(
-                            id="margin-input", min=0, max=1, step=0.05, value=0.25,
+                            id="margin-input", min=0, max=1, step=0.05, value=DEMO_PRESET["margin_rate"],
                             marks={0: "0%", 0.25: "25%", 0.5: "50%", 0.75: "75%", 1: "100%"},
                             tooltip={"placement": "bottom", "always_visible": True},
                         ),
                     ]),
                     html.Div(className="my-3"),
                     dbc.Button("Simulate", id="run-simulation", color="primary", className="w-100"),
+                    html.Small(
+                        "Demo preset: 50% margin, 0.50 intervention cost, and 100 budget. "
+                        "These are hypothetical assumptions, not measured economics.",
+                        className="text-muted d-block mt-2",
+                    ),
                     html.Div(id="input-summary", className="small text-muted mt-2"),
                     html.Hr(),
                     html.H6("Budget sensitivity"),
                     dbc.Label("Minimum budget"),
-                    dbc.Input(id="sensitivity-min-budget", type="number", min=0.01, value=500, step="any"),
+                    dbc.Input(id="sensitivity-min-budget", type="number", min=0.01, value=DEMO_PRESET["sensitivity_budget_min"], step="any"),
                     html.Div(className="my-2"),
                     dbc.Label("Maximum budget"),
-                    dbc.Input(id="sensitivity-max-budget", type="number", min=0.02, value=5000, step="any"),
+                    dbc.Input(id="sensitivity-max-budget", type="number", min=0.02, value=DEMO_PRESET["sensitivity_budget_max"], step="any"),
                     html.Div(className="my-2"),
                     dbc.Label("Number of budget points (3–11)"),
-                    dbc.Input(id="sensitivity-points", type="number", min=3, max=11, step=1, value=7),
+                    dbc.Input(id="sensitivity-points", type="number", min=3, max=11, step=1, value=DEMO_PRESET["sensitivity_budget_points"]),
                     dbc.Button(
                         "Run budget sensitivity",
                         id="run-budget-sensitivity",

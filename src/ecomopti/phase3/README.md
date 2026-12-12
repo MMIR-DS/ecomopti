@@ -23,7 +23,7 @@ After Phase 1 splits exist:
 PYTHONPATH=src python scripts/run_phase3_exploratory_pilot.py
 ```
 
-The runner uses a fixed exploratory configuration. It does not tune hyperparameters, select a winner, or establish a confirmatory GO/NO-GO gate. The older `ecomopti.phase3.build` entry point is a legacy pipeline, not the current five-meta-learner benchmark.
+The runner uses a fixed exploratory configuration. It does not tune hyperparameters, select a winner, or establish a confirmatory GO/NO-GO gate. The older `ecomopti.phase3.build` and `generate_semi_synthetic.main` entry points are quarantined and raise an error; they are not the current five-meta-learner benchmark.
 
 ## Latest exploratory evidence
 
@@ -91,3 +91,12 @@ Outputs are written under reports/phase3/portfolio_demo/ as a Markdown report, J
 The workflow compares S- and T-Learners on synthetic treatment/outcome data; compares no action, random allocation, historical snapshot churn-risk ranking, estimated-uplift value ranking, and an exact synthetic oracle; and enforces both a synthetic monetary budget and a contact-capacity limit. It reports selected count, spend, expected incremental net value under known synthetic truth, harmful-action share, and regret versus the synthetic oracle.
 
 The uplift policy is a transparent greedy value-per-cost heuristic. The oracle solves the binary budget/capacity problem exactly using known simulator truth and is only an upper bound within that synthetic exercise. Neither output is a real campaign estimate or production recommendation. Validation is illustrative rather than confirmatory, the contaminated test split is excluded, and the Version A Phase 3 → Phase 4 path is a separate mixed-evidence engineering experiment, not a deployment policy.
+
+
+## Legacy pipeline quarantine and noise semantics
+
+The former `phase3.build` pipeline is disabled. Its legacy generator defines `tau` as a *relative churn reduction* and generates `p1 = p0 * (1 - tau)`. Since `Y=1` means churn, the outcome-scale effect is `E[Y(1)-Y(0)|X] = p1 - p0` (approximately `-p0 * tau`), not `tau`. The historical `true_uplift` column therefore has the wrong sign and scale for direct CATE validation or policy-value evaluation. It is retained only for historical inspection; do not feed it into the current learners, Phase 4, or business-value claims.
+
+The supported v2/v3 exploratory DGPs do **not** expose an `x_noise` parameter. They reuse the Phase 1 covariate rows without adding feature-measurement noise; the DGP/assignment/outcome seeds vary treatment assignment and generated outcomes, not the observed covariate matrix. Consequently, repeated-seed results are conditional Monte Carlo diagnostics on fixed covariates, not a test of measurement-noise robustness or new-population generalization. A future covariate-noise experiment must define its perturbation distribution and whether the same perturbed X is shared by both potential-outcome worlds before it is interpreted.
+
+The old `phase6.plotly_factory` module is also deprecated and is not imported by the supported dashboard. Its legacy narrative helpers can emit ROI/profit language and its calibration chart assumes the invalid legacy `true_uplift` convention.
