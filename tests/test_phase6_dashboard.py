@@ -302,3 +302,55 @@ def test_start_budget_sensitivity_posts_bounded_grid(monkeypatch):
     assert job["job_id"] == "c" * 32
     assert result is None
     assert poll_disabled is False
+
+
+def _find_component_props(node, component_id):
+    if isinstance(node, dict):
+        props = node.get("props", {})
+        if isinstance(props, dict) and props.get("id") == component_id:
+            return props
+        for value in node.values():
+            found = _find_component_props(value, component_id)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for value in node:
+            found = _find_component_props(value, component_id)
+            if found is not None:
+                return found
+    return None
+
+
+def test_currency_inputs_accept_ordinary_decimal_values():
+    layout = dashboard.server.test_client().get("/_dash-layout").get_json()
+    for component_id in (
+        "budget-input",
+        "default-cost-input",
+        "sensitivity-min-budget",
+        "sensitivity-max-budget",
+    ):
+        props = _find_component_props(layout, component_id)
+        assert props is not None
+        assert props["step"] == "any"
+
+
+def test_dashboard_launcher_runs_app_as_package_module(monkeypatch):
+    captured = {}
+
+    monkeypatch.setattr(
+        dashboard_launcher.requests,
+        "get",
+        lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None),
+    )
+
+    def fake_run(command, check, env, cwd):
+        captured.update(command=command, env=env, cwd=cwd)
+
+    monkeypatch.setattr(dashboard_launcher.subprocess, "run", fake_run)
+    dashboard_launcher.main()
+
+    assert captured["command"][1:3] == ["-m", "ecomopti.phase6.app"]
+    assert str(dashboard_launcher.ROOT / "src") in captured["env"]["PYTHONPATH"].split(
+        dashboard_launcher.os.pathsep
+    )
+    assert captured["cwd"] == dashboard_launcher.ROOT

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import uuid
 from pathlib import Path
 
 import pandas as pd
@@ -34,7 +35,9 @@ def main() -> None:
         name: pd.read_csv(split_dir / "{}.csv".format(name))
         for name in ("train", "val", "test")
     }
-    base_dir = Path("artifacts/phase3/phase4_integration/base")
+    run_id = uuid.uuid4().hex
+    run_root = args.output_dir / "runs" / run_id
+    base_dir = run_root / "base"
     base = generate_v2_splits(
         historical,
         base_dir,
@@ -48,7 +51,7 @@ def main() -> None:
     result = run_phase3_to_phase4(
         base["splits"],
         base["manifest"]["feature_names"],
-        output_dir=args.output_dir,
+        output_dir=run_root / "integration",
         source_commit=os.environ.get("SOURCE_COMMIT", "local-uncommitted"),
         scenario=args.scenario,
         learner_name=args.learner,
@@ -58,6 +61,7 @@ def main() -> None:
         margin_rate=args.margin_rate,
         max_customers=args.max_customers,
         random_repetitions=args.random_repetitions,
+        run_id=run_id,
     )
     print(
         "Phase 3 -> Phase 4 Version A complete: "

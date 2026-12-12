@@ -27,7 +27,10 @@ from .phase3_adapter import (
 
 
 def load_estimated_economic_population(
-    prediction_artifact: str, split: str, margin_rate: float
+    prediction_artifact: str,
+    split: str,
+    margin_rate: float,
+    base_customers: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Load and strictly validate a mixed-evidence Phase 3 artifact by customer ID."""
     if split not in {"train", "val", "test"}:
@@ -84,10 +87,21 @@ def load_estimated_economic_population(
     if not np.allclose(p1, p0 + tau, rtol=0.0, atol=1e-10):
         raise Phase4Error("treated_churn_probability must equal base_churn_probability + estimated_tau")
 
-    split_path = SPLITS_DIR / "{}.csv".format(split)
-    if not split_path.is_file():
-        raise Phase4Error("Phase 1 split not found: {}".format(split_path))
-    base = pd.read_csv(split_path, usecols=[CUSTOMER_ID, MONTHLY_CHARGES])
+    if base_customers is None:
+        split_path = SPLITS_DIR / "{}.csv".format(split)
+        if not split_path.is_file():
+            raise Phase4Error("Phase 1 split not found: {}".format(split_path))
+        base = pd.read_csv(split_path, usecols=[CUSTOMER_ID, MONTHLY_CHARGES])
+    else:
+        if not isinstance(base_customers, pd.DataFrame):
+            raise Phase4Error("base_customers must be a pandas DataFrame")
+        required_base = {CUSTOMER_ID, MONTHLY_CHARGES}
+        missing_base = required_base - set(base_customers.columns)
+        if missing_base:
+            raise Phase4Error(
+                "base_customers missing required fields: {}".format(sorted(missing_base))
+            )
+        base = base_customers[[CUSTOMER_ID, MONTHLY_CHARGES]].copy()
     try:
         merged = merge_economic_inputs(base, predictions)
         population = compute_synthetic_economics(merged, margin_rate=margin_rate)
@@ -114,9 +128,12 @@ def run_estimated_phase4(
     ilp_time_limit: int = 60,
     report_dir=None,
     selection_dir=None,
+    base_customers: pd.DataFrame | None = None,
 ) -> dict:
     """Optimize estimated values and report the ILP optimum conditional on estimates."""
-    population = load_estimated_economic_population(prediction_artifact, split, margin_rate)
+    population = load_estimated_economic_population(
+        prediction_artifact, split, margin_rate, base_customers=base_customers
+    )
     risk_selected, risk_metrics = risk_only_baseline(population, budget, max_customers)
     greedy_selected, greedy_metrics = greedy_optimize(population, budget, max_customers)
     ilp_selected, ilp_metrics = ilp_optimize(

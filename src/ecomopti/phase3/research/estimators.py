@@ -6,7 +6,7 @@ Y=1 denotes churn, negative effects indicate beneficial treatment.
 from __future__ import annotations
 
 import numpy as np
-from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold
 
@@ -25,6 +25,27 @@ def _hgb(seed: int) -> HistGradientBoostingRegressor:
         early_stopping=False,
         random_state=seed,
     )
+
+
+def _hgb_classifier(seed: int) -> HistGradientBoostingClassifier:
+    return HistGradientBoostingClassifier(
+        learning_rate=0.06,
+        max_iter=80,
+        max_leaf_nodes=7,
+        min_samples_leaf=15,
+        l2_regularization=1.0,
+        early_stopping=False,
+        random_state=seed,
+    )
+
+
+def _probability_of_one(model, X: np.ndarray) -> np.ndarray:
+    """Return P(Y=1|X), including estimators trained on a single class."""
+    classes = np.asarray(model.classes_)
+    positive = np.flatnonzero(classes == 1)
+    if len(positive):
+        return np.asarray(model.predict_proba(X)[:, int(positive[0])], dtype=float)
+    return np.full(len(X), 1.0 if len(classes) and classes[0] == 1 else 0.0)
 
 
 def _propensity_model(seed: int) -> LogisticRegression:
@@ -112,12 +133,17 @@ class MetaLearner:
         self.diagnostics_ = {"n_control": int(counts[0]), "n_treated": int(counts[1])}
 
         if self.kind == "s":
-            self.model_ = _hgb(self.random_state)
+            self.model_ = _hgb_classifier(self.random_state)
             self.model_.fit(np.column_stack([x, a]), y)
 
         elif self.kind == "t":
-            self.mu0_ = _hgb(self.random_state)
-            self.mu1_ = _hgb(self.random_state + 1)
+            for arm in (0, 1):
+                if set(np.unique(y[a == arm])) != {0.0, 1.0}:
+                    raise ValueError(
+                        "T-Learner requires both outcome classes in each treatment arm."
+                    )
+            self.mu0_ = _hgb_classifier(self.random_state)
+            self.mu1_ = _hgb_classifier(self.random_state + 1)
             self.mu0_.fit(x[a == 0], y[a == 0])
             self.mu1_.fit(x[a == 1], y[a == 1])
 
@@ -194,18 +220,30 @@ class MetaLearner:
         self.is_fitted_ = True
         return self
 
+    def predict_outcome(self, X, treatment: int) -> np.ndarray:
+        """Predict the bounded binary-outcome probability for S/T learners."""
+        if not getattr(self, "is_fitted_", False):
+            raise RuntimeError("Call fit before predict_outcome.")
+        if treatment not in (0, 1):
+            raise ValueError("treatment must be 0 or 1")
+        x = _validate_prediction_data(X, self.n_features_in_)
+        if self.kind == "s":
+            design = np.column_stack([x, np.full(len(x), int(treatment))])
+            return _probability_of_one(self.model_, design)
+        if self.kind == "t":
+            model = self.mu1_ if treatment == 1 else self.mu0_
+            return _probability_of_one(model, x)
+        raise ValueError("predict_outcome is available only for S- and T-Learners.")
+
     def effect(self, X) -> np.ndarray:
         if not getattr(self, "is_fitted_", False):
             raise RuntimeError("Call fit before effect.")
         x = _validate_prediction_data(X, self.n_features_in_)
 
-        if self.kind == "s":
-            treated = self.model_.predict(np.column_stack([x, np.ones(len(x))]))
-            control = self.model_.predict(np.column_stack([x, np.zeros(len(x))]))
+        if self.kind in {"s", "t"}:
+            treated = self.predict_outcome(x, 1)
+            control = self.predict_outcome(x, 0)
             return np.asarray(treated - control, dtype=float)
-
-        if self.kind == "t":
-            return np.asarray(self.mu1_.predict(x) - self.mu0_.predict(x), dtype=float)
 
         if self.kind == "x":
             e_hat = np.clip(

@@ -1,7 +1,8 @@
 # Phase 3 exploratory pilot report
 
 **Status:** exploratory research only; NO-GO for decision-grade customer targeting  
-**Evidence date:** 11 December 2026  
+**Original report date:** 11 December 2026  
+**Latest validation-only rerun:** 12 December 2026  
 **Repository main commit audited:** 43ec3f1a342ae9052725ceb1a63fbaca9890dbf0
 
 ## Evidence identity
@@ -46,7 +47,7 @@ Any future causal-targeting investigation is a new research phase. It should sta
 
 ## Provenance correction
 
-An earlier detailed summary referenced run 48734336682, head 2eb38f8…, and digest b630259…. Those values do not identify the latest pilot documented here and are superseded. The canonical current pilot references are run 48735823240 and digest d2d1711aabb1e6da9674e098bcef294ff7788ee6a0877967db26aac857384d13.
+An earlier detailed summary referenced run 48734336682, head 2eb38f8…, and digest b630259…. Those values do not identify the latest pilot documented here and are superseded. The canonical references for the 11 December report are run 48735823240 and digest d2d1711aabb1e6da9674e098bcef294ff7788ee6a0877967db26aac857384d13. The subsequent 12 December validation-only rerun is run 48956500128 with artifact digest c2b8c70129dbed0eb821902793e5e909e5094cc82c1d065587dca36975da0088.
 
 The original test split was evaluated in four actual exploratory pilot runs; it is now marked contaminated. The latest fully green PR #29 CI baseline is separate from the pilot: [run #48750451569](https://github.com/MMIR-DS/ecomopti/actions/runs/48750451569), PR head cb1a8540abbcebadcd57422180e5fa17921d6d72, merged as 43ec3f1a342ae9052725ceb1a63fbaca9890dbf0. CI verifies software contracts and synthetic fixtures, not scientific validity.
 
@@ -54,3 +55,20 @@ The original test split was evaluated in four actual exploratory pilot runs; it 
 ### Historical random baseline terminology
 
 Older pilot artifacts call the random comparator `random_feasible`. It was feasible only with respect to the top-k capacity limit; it did not enforce a treatment budget. The current benchmark output calls this comparator `random_capacity_limited` to avoid implying Phase 4 budget feasibility.
+
+
+## Subsequent remediation rerun — 12 December 2026
+
+The pilot workflow was rerun on the Stage 0 remediation branch after correcting the summary field names and making artifact upload unconditional.
+
+- Workflow: [successful run #48956500128](https://github.com/MMIR-DS/ecomopti/actions/runs/48956500128)
+- Event/branch: push on `remediation/stage-0-version-a-contract`
+- Exact source commit: `9df13190599f0ea0eb258d89d37229bc3c8bb75e`
+- Result: 32/32 benchmark replicates completed; eight scenarios, five learners, four parameter/assignment-outcome seed combinations per scenario/learner.
+- Seed design: parameter seeds 101/202; assignment/outcome seeds 11/22; model seed 7.
+- Evaluation split: validation only. The historical test split was not evaluated by this rerun.
+- Suite status: `exploratory_only_not_preregistered`; `confirmatory=false`; `decision_grade=false`; `model_selection_performed=false`.
+- Artifact: [phase3-exploratory-pilot, ID 16608309766](https://github.com/MMIR-DS/ecomopti/actions/runs/48956500128/artifacts/16608309766), 166 files, 17,295,917 bytes.
+- Artifact SHA-256: `c2b8c70129dbed0eb821902793e5e909e5094cc82c1d065587dca36975da0088`.
+
+This rerun confirms that the validation-only pilot completes and the corrected workflow summary/artifact upload work. It does **not** restore the historical test split: earlier exploratory runs evaluated that split, and the new run explicitly records it as contaminated. The 32 replicates condition on the same fixed Phase 1 covariates and are not independent-population uncertainty intervals. No model winner or GO decision is selected.

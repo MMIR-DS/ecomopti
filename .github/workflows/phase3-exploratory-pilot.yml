@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - research/phase3-pilot-run-20261211
+      - remediation/stage-0-version-a-contract
     paths:
       - scripts/run_phase3_exploratory_pilot.py
       - .github/workflows/phase3-exploratory-pilot.yml
@@ -30,10 +31,10 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
           cache: pip
@@ -71,13 +72,13 @@ jobs:
               "",
               "Results are conditional on the fixed Phase 1 customer rows and the stated semi-synthetic DGP.",
               "",
-              "| Scenario | Learner | Test CATE RMSE / PEHE | CATE net value / eligible at 10% | Risk-only net value / eligible at 10% |",
+              "| Scenario | Learner | Validation CATE RMSE / PEHE | CATE net value / eligible at 10% | Risk-only net value / eligible at 10% |",
               "|---|---|---:|---:|---:|",
           ]
           for scenario, learners in report["summary_across_replicates"].items():
               for learner, values in learners.items():
-                  effect = values["test_effect_metrics"]["cate_rmse_pehe"]
-                  policies = values["test_policy_metrics"].get("0.100000", {})
+                  effect = values["validation_effect_metrics"]["cate_rmse_pehe"]
+                  policies = values["validation_policy_metrics"].get("0.100000", {})
                   cate = policies.get("cate_policy", {}).get("true_incremental_net_value_per_eligible", {})
                   risk = policies.get("risk_only", {}).get("true_incremental_net_value_per_eligible", {})
                   def fmt(item):
@@ -90,7 +91,7 @@ jobs:
           lines += [
               "",
               "These figures are descriptive pilot summaries, not population confidence intervals. "
-              "Do not select a production model or tune against this test split.",
+              "Do not select a production model or tune against this validation split; the historical test split is contaminated.",
           ]
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
               handle.write("\n".join(lines) + "\n")
@@ -98,7 +99,8 @@ jobs:
           PY
 
       - name: Upload pilot reports and reproducibility artifacts
-        uses: actions/upload-artifact@v4
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: phase3-exploratory-pilot
           path: |

@@ -69,3 +69,17 @@ def test_prediction_rejects_wrong_feature_count_and_unfitted_model():
     learner.fit(x, a, y)
     with pytest.raises(ValueError, match="feature count"):
         learner.effect(x[:, :2])
+
+
+
+@pytest.mark.parametrize("kind", ("s", "t"))
+def test_s_and_t_learners_predict_bounded_outcome_probabilities(kind):
+    x, a, y, _ = _data()
+    learner = MetaLearner(kind, random_state=31, n_splits=3).fit(x, a, y)
+    p0 = learner.predict_outcome(x[:250], treatment=0)
+    p1 = learner.predict_outcome(x[:250], treatment=1)
+    effect = learner.effect(x[:250])
+    assert np.isfinite(p0).all() and np.isfinite(p1).all()
+    assert ((p0 >= 0.0) & (p0 <= 1.0)).all()
+    assert ((p1 >= 0.0) & (p1 <= 1.0)).all()
+    np.testing.assert_allclose(effect, p1 - p0)

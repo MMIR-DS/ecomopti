@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import json
+import uuid
 from typing import Mapping, Sequence
 
 import numpy as np
@@ -34,6 +35,7 @@ def run_phase3_to_phase4(
     margin_rate: float,
     max_customers: int | None = None,
     random_repetitions: int = 200,
+    run_id: str | None = None,
 ) -> dict:
     """Train one Phase 3 learner and pass its estimated effects into Phase 4.
 
@@ -48,8 +50,11 @@ def run_phase3_to_phase4(
     names = tuple(feature_names)
     if not names or len(set(names)) != len(names):
         raise ValueError("feature_names must be non-empty and unique")
-    root = Path(output_dir)
-    root.mkdir(parents=True, exist_ok=True)
+    run_id = run_id or uuid.uuid4().hex
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise ValueError("run_id must be a non-empty string")
+    root = Path(output_dir) / run_id
+    root.mkdir(parents=True, exist_ok=False)
 
     generated = generate_scenario_splits(
         base_splits,
@@ -68,7 +73,11 @@ def run_phase3_to_phase4(
         train["A"].to_numpy(dtype=int),
         train["Y"].to_numpy(dtype=int),
     )
-    estimated_tau = learner.effect(x_validation)
+    # Version A has simulator-known baseline risk. Estimate P(Y=1|X,A=1)
+    # directly with a probabilistic S/T outcome model, then contrast it with
+    # the known p0. This preserves valid probabilities without row-wise clipping.
+    estimated_p1 = learner.predict_outcome(x_validation, treatment=1)
+    estimated_tau = estimated_p1 - validation["true_p0"].to_numpy(dtype=float)
 
     artifact = build_estimated_prediction_artifact(
         validation,
@@ -101,6 +110,7 @@ def run_phase3_to_phase4(
         random_seed=random_seed,
         report_dir=root / "phase4_reports",
         selection_dir=root / "phase4_selections",
+        base_customers=validation[["customerID", "MonthlyCharges"]].copy(),
     )
 
     # Truth is introduced only after the estimated-input optimizer has finished.
@@ -163,6 +173,8 @@ def run_phase3_to_phase4(
     }
     result = {
         "status": "PHASE3_TO_PHASE4_ESTIMATED_SIMULATION_COMPLETE",
+        "run_id": run_id,
+        "run_directory": str(root.resolve()),
         "decision_grade": False,
         "scenario": scenario,
         "learner": learner_name.upper(),
@@ -191,6 +203,7 @@ def run_phase3_to_phase4(
     report_path = root / "phase3_phase4_integration_report.json"
     result["artifacts"] = {
         "integration_report": str(report_path),
+        "run_directory": str(root.resolve()),
         "prediction_artifact": str(artifact_path),
         "phase4_report": phase4_report["artifacts"]["report"],
     }

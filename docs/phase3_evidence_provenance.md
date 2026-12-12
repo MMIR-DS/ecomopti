@@ -2,21 +2,26 @@
 
 Canonical interpretation: [Phase 3 exploratory pilot report](phase3_pilot_report.md).
 
-**Record date:** 11 December 2026  
+**Record date:** 12 December 2026 (includes historical 11 December provenance)  
 **Provenance reconciliation:** [PR #30](https://github.com/MMIR-DS/ecomopti/pull/30)  
 **Repository:** MMIR-DS/ecomopti  
 **Audited main commit:** 43ec3f1a342ae9052725ceb1a63fbaca9890dbf0
 
-## Latest exploratory Phase 3 pilot
+## Latest exploratory Phase 3 pilot — validation-only remediation rerun
 
-- Workflow run: [#48735823240](https://github.com/MMIR-DS/ecomopti/actions/runs/48735823240)
-- Experiment: 32 benchmark replicates, eight scenarios, five meta-learners.
-- Source branch: research/phase3-pilot-run-20261211
-- Source commit: 623654bf5e36cd0fc988333baff634d468f30ac6
-- Artifact: phase3-exploratory-pilot (ID 16495799434; created 11 December 2026 07:26 UTC; expires 25 December 2026)
-- Artifact SHA-256: d2d1711aabb1e6da9674e098bcef294ff7788ee6a0877967db26aac857384d13
-- Interpretation: exploratory conditional Monte Carlo on the fixed Phase 1 customer rows. Four replicates per scenario are descriptive summaries, not population confidence intervals or independent-population validation.
+- Workflow run: [#48956500128](https://github.com/MMIR-DS/ecomopti/actions/runs/48956500128)
+- Event/branch: push on remediation/stage-0-version-a-contract
+- Exact source commit: 9df13190599f0ea0eb258d89d37229bc3c8bb75e
+- Experiment: 32 benchmark replicates, eight scenarios, five meta-learners; four parameter/assignment-outcome seed combinations per scenario/learner.
+- Seed design: parameter seeds 101/202; assignment/outcome seeds 11/22; model seed 7.
+- Evaluation split: validation only; the historical test split was not evaluated by this rerun.
+- Suite status: exploratory_only_not_preregistered; confirmatory=false; decision_grade=false; model_selection_performed=false.
+- Artifact: [phase3-exploratory-pilot, ID 16608309766](https://github.com/MMIR-DS/ecomopti/actions/runs/48956500128/artifacts/16608309766); 166 files, 17,295,917 bytes.
+- Artifact SHA-256: c2b8c70129dbed0eb821902793e5e909e5094cc82c1d065587dca36975da0088
+- Interpretation: exploratory conditional Monte Carlo on the fixed Phase 1 customer rows. These are not population confidence intervals or independent-population validation.
 - Decision: NO-GO for decision-grade customer targeting. No learner was selected for deployment.
+
+The prior 11 December run #48735823240 remains in the historical record below; this 12 December run is the current validation-only pilot evidence.
 
 ## Latest fully green PR #29 CI evidence
 
@@ -58,3 +63,8 @@ The independent audit correctly identified repeated evaluation, but the GitHub A
 - **Decision:** the original Phase 1 test split is contaminated for Phase 3 research. It must not be used for tuning, model selection, confirmatory inference, or a GO decision.
 - New benchmark code evaluates validation only and emits `evaluation_split=validation` and `test_split_evaluated=false`. This prevents further test reuse but does not restore the historical holdout.
 - Any future confirmatory study requires a newly designed evaluation protocol and independent population or genuinely new treatment/outcome data. Repartitioning the same snapshot alone does not establish external-population validity.
+
+
+## 12 December 2026 remediation artifact
+
+The validation-only pilot rerun completed successfully on exact commit `9df13190599f0ea0eb258d89d37229bc3c8bb75e` in [workflow run #48956500128](https://github.com/MMIR-DS/ecomopti/actions/runs/48956500128). The uploaded artifact is ID `16608309766`, with SHA-256 `c2b8c70129dbed0eb821902793e5e909e5094cc82c1d065587dca36975da0088` (166 files; 17,295,917 bytes). The run completed 32 replicates over eight scenarios and five learners. It used the validation split only; the historical test split remains contaminated by the four earlier exploratory executions recorded above. The suite remains exploratory, non-preregistered, and not decision-grade.
