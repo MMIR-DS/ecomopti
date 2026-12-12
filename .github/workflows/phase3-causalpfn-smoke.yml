@@ -6,6 +6,7 @@ on:
       - research/causal-foundation-models
     paths:
       - scripts/run_phase3_causalpfn_pilot.py
+      - scripts/run_phase3_causalpfn_comparison.py
       - src/ecomopti/phase3/research/foundation.py
       - src/ecomopti/phase3/research/foundation_benchmark.py
       - .github/workflows/phase3-causalpfn-smoke.yml
@@ -80,6 +81,34 @@ jobs:
           print("Verified 32 real CausalPFN validation-only fits across 8 scenarios; no test split evaluation.")
           PY
 
+      - name: Run matched S/T/X/R/DR plus CausalPFN comparison
+        env:
+          PYTHONPATH: src
+          HF_HUB_DISABLE_TELEMETRY: "1"
+        run: |
+          python scripts/run_phase3_causalpfn_comparison.py \
+            --device cpu \
+            --output-dir reports/phase3/causalpfn_comparison/full
+
+      - name: Verify matched comparison evidence boundary and coverage
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(
+            Path("reports/phase3/causalpfn_comparison/full/comparison_suite_summary.json").read_text()
+          )
+          assert report["replicate_count"] == 32
+          assert report["scenario_count"] == 8
+          assert report["decision_grade"] is False
+          assert report["confirmatory"] is False
+          assert report["test_split_evaluated"] is False
+          assert report["comparison_models"] == ["s", "t", "x", "r", "dr", "causalpfn"]
+          assert len(report["replicates"]) == 32
+          print("Verified matched six-learner comparison across 32 validation-only datasets; no test split evaluation.")
+          PY
+
       - name: Add full pilot result to workflow summary
         if: always()
         run: |
@@ -105,5 +134,6 @@ jobs:
             artifacts/phase1/
             artifacts/phase3/causalpfn_pilot/
             reports/phase3/causalpfn_pilot/
+            reports/phase3/causalpfn_comparison/
           if-no-files-found: warn
           retention-days: 14
