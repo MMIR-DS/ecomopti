@@ -71,6 +71,24 @@ inputs, with the same policy metrics and no-action comparator. CausalPFN's
 pretrained weights are not refit across model seeds, so its benchmark metadata
 explicitly records that its model-seed axis is not applicable.
 
+## Run the CausalPFN pilot
+
+After the Phase 1 split artifacts are available and the optional dependency is
+installed, run a small smoke pilot:
+
+    PYTHONPATH=src python scripts/run_phase3_causalpfn_pilot.py --smoke --device cpu
+
+Run the expanded exploratory grid with:
+
+    PYTHONPATH=src python scripts/run_phase3_causalpfn_pilot.py --device cpu
+
+The smoke configuration covers exact-null, constant-benefit, and mixed
+benefit/harm scenarios with one parameter and one assignment/outcome seed.
+The expanded configuration covers all eight scenarios with two parameter and
+two assignment/outcome seeds (32 CausalPFN fits). It deliberately has no
+model-seed axis because the pretrained upstream estimator does not expose one.
+The full grid may take substantial time and memory; start with smoke mode.
+
 ## Evaluation protocol
 
 - Keep S/T/X/R/DR as mandatory comparators.
