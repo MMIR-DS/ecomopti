@@ -240,19 +240,30 @@ jobs:
           import pandas as pd
           from pathlib import Path
           root = Path("reports/phase3/phase4_integration")
-          report = json.loads((root / "phase3_phase4_integration_report.json").read_text())
-          artifact = pd.read_csv(report["artifact_path"])
-          assert report["status"] == "PHASE3_TO_PHASE4_ESTIMATED_SIMULATION_COMPLETE"
-          assert report["decision_grade"] is False
-          assert report["phase4"]["oracle_available"] is False
-          assert report["phase4"]["estimated_input_ilp_optimum"]["method"] == "estimated_input_ilp_optimum"
-          assert report["phase4"]["estimated_input_ilp_optimum"]["optimality_proven"] is True
-          assert report["evaluation_only_synthetic_truth_oracle"]["used_by_phase4_optimizer"] is False
-          assert report["evaluation_only_synthetic_truth_oracle"]["optimality_proven"] is True
-          assert "true_p1" not in artifact.columns
-          assert "true_effect_y1_minus_y0" not in artifact.columns
-          assert report["phase4"]["evidence_status"] == "estimated_effect_known_synthetic_baseline"
-          print("Phase 3 -> Phase 4 Version A integration verified.")
+          report_paths = sorted(root.glob("runs/*/integration/*/phase3_phase4_integration_report.json"))
+          assert len(report_paths) == 8, f"expected 8 isolated run reports, found {len(report_paths)}"
+          observed = set()
+          for report_path in report_paths:
+              report = json.loads(report_path.read_text())
+              artifact = pd.read_csv(report["artifact_path"])
+              assert report["status"] == "PHASE3_TO_PHASE4_ESTIMATED_SIMULATION_COMPLETE"
+              assert report["decision_grade"] is False
+              assert report["phase4"]["oracle_available"] is False
+              assert report["phase4"]["estimated_input_ilp_optimum"]["method"] == "estimated_input_ilp_optimum"
+              assert report["phase4"]["estimated_input_ilp_optimum"]["optimality_proven"] is True
+              assert report["evaluation_only_synthetic_truth_oracle"]["used_by_phase4_optimizer"] is False
+              assert report["evaluation_only_synthetic_truth_oracle"]["optimality_proven"] is True
+              assert "true_p1" not in artifact.columns
+              assert "true_effect_y1_minus_y0" not in artifact.columns
+              assert report["phase4"]["evidence_status"] == "estimated_effect_known_synthetic_baseline"
+              observed.add((report["scenario"], report["learner"].lower()))
+          expected = {
+              (scenario, learner)
+              for scenario in ("exact_null", "constant_benefit", "smooth_heterogeneous", "mixed_benefit_harm")
+              for learner in ("s", "t")
+          }
+          assert observed == expected
+          print("All eight Version A scenario/learner combinations verified.")
           PY
       - name: Run real API to Phase 4 subprocess integration smoke test
         env:
