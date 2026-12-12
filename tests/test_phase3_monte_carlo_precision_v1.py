@@ -52,6 +52,8 @@ def test_precision_pilot_crosses_data_and_model_seeds_without_locked_test(tmp_pa
     assert report["status"] == "exploratory_monte_carlo_precision_pilot"
     assert report["replicate_count"] == 2
     assert report["parameter_seed_axis"] == "not_included_fixed_dgp_parameters"
+    assert report["learner_configurations"]["s"]["random_state"] is None
+    assert report["learner_random_states_by_model_seed"]["41"]["s"] == 41
     assert report["locked_test_generated"] is False
     assert report["locked_test_evaluated"] is False
     assert set(report["validation_scenario_ids"]) == {
