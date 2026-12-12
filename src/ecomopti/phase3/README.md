@@ -78,6 +78,10 @@ Any future causal-targeting investigation is a new research phase. It should beg
 
 Earlier Phase 3 documentation and metrics described an older S-/DR-Learner pipeline and should not be treated as current verified results. This README supersedes those legacy claims.
 
+## Stage 3 readiness gate
+
+A future real-world causal evaluation is blocked until prospective treatment/outcome data, event clocks, measured economics, an untouched independent holdout, and a pre-registered evaluation protocol are available. See the [Stage 3 research readiness gate](../../../docs/phase3_research_gate.md). Current status remains **NO-GO / NOT EVALUABLE**.
+
 ## Applied portfolio demonstration
 
 The research benchmark remains separate from the applied portfolio workflow. The latter answers a practical question: with limited contact budget, how does targeting by estimated treatment benefit differ from ranking customers by historical churn risk?
