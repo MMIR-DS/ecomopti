@@ -26,11 +26,11 @@ The policy sign convention is tau(x)=E[Y(1)-Y(0)|X=x]; negative tau indicates ch
 
 The caller must supply distinct development and validation covariate frames, an identifier column, capacity fractions, and independent data/model seeds. The runner rejects outcomes, treatment fields, IDs as model features, oracle columns, duplicate identifiers, overlapping development/validation identifiers, mismatched feature order, and unsupported learner/configuration settings.
 
-The registry currently has six development scenarios and one validation scenario. The runner uses those exact registry partitions; it does not accept arbitrary scenario lists and does not request the locked-test partition.
+The registry currently has six development scenarios and two validation scenarios. The runner uses those exact registry partitions; it does not accept arbitrary scenario lists and does not request the locked-test partition.
 
 ## Limitations
 
-- The single validation scenario limits validation breadth.
+- Two validation scenarios provide a wider but still limited validation surface; parameter and population diversity remain untested.
 - The development environments reuse the supplied development covariate rows; they are separate stochastic treatment/outcome draws, not independent customer populations.
 - The validation covariate frame must be genuinely separate from development rows, but this does not establish population generalization.
 - No parameter-seed axis, precision-based replicate count, uncertainty calibration, abstention, primary estimand, minimum effect of interest, or acceptance thresholds are implemented.
