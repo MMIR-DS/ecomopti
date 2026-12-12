@@ -40,19 +40,18 @@ def test_runner_trains_on_development_and_evaluates_validation_only(tmp_path):
     assert report["oracle_training_leakage"] is False
     assert report["prediction_frozen_before_oracle_read"] is True
     assert len(report["development_scenario_ids"]) == 6
-    assert len(report["validation_scenario_ids"]) == 1
+    assert len(report["validation_scenario_ids"]) == 2
     assert set(report["learner_kinds"]) == {"s", "t", "x", "r", "dr"}
     assert report["training"]["n_rows"] == 6 * len(development)
     assert report["training"]["n_rows"] > len(development)
     assert set(report["validation"]["scenario_results"]) == set(
         report["validation_scenario_ids"]
     )
-    for learner in report["learner_kinds"]:
-        result = report["validation"]["scenario_results"][
-            report["validation_scenario_ids"][0]
-        ][learner]
-        assert result["effect_metrics"]["cate_rmse_pehe"] >= 0.0
-        assert set(result["policy_metrics"]) == {"0.1", "0.2"}
+    for scenario_id in report["validation_scenario_ids"]:
+        for learner in report["learner_kinds"]:
+            result = report["validation"]["scenario_results"][scenario_id][learner]
+            assert result["effect_metrics"]["cate_rmse_pehe"] >= 0.0
+            assert set(result["policy_metrics"]) == {"0.1", "0.2"}
     saved = (tmp_path / "cross_family_report.json").read_text(encoding="utf-8")
     assert '"locked_test_generated": false' in saved
 
