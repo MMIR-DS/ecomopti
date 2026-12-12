@@ -23,6 +23,12 @@ def _features(n=2400):
     })
 
 
+def test_default_scenario_access_is_development_only():
+    assert get_scenarios() == get_scenarios("development")
+    with pytest.raises(ValueError, match="partition must be one of"):
+        get_scenarios("all")
+
+
 def test_registry_is_complete_unique_and_family_disjoint():
     validate_registry()
     assert len({spec.scenario_id for spec in SCENARIO_SPECS}) == len(SCENARIO_SPECS)
