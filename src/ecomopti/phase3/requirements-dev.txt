@@ -1,3 +1,0 @@
-# Phase 3 development dependencies.
--r requirements.txt
--r ../../../requirements-dev.txt
