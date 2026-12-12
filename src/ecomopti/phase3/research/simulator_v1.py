@@ -393,7 +393,7 @@ def generate_causal_dataset(
         "harmful_fraction": float((delta < 0.0).mean()),
         "oracle_columns_excluded_from_factual": list(oracle.columns[1:]),
         "factual_sha256": hashlib.sha256(factual.to_csv(index=False, lineterminator="\n").encode("utf-8")).hexdigest(),
-        "oracle_sha256": hashlib.sha256(oracle.to_csv(index=False, lineterminator="\\n").encode("utf-8")).hexdigest(),
+        "oracle_sha256": hashlib.sha256(oracle.to_csv(index=False, lineterminator="\n").encode("utf-8")).hexdigest(),
         "identification_notes": {
             "randomized": "Assignment is randomized with known constant propensity.",
             "observed_confounding": "Assignment depends linearly on observed pre-treatment X.",
