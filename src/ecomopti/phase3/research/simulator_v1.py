@@ -167,7 +167,7 @@ def fit_simulator_calibration(
 
     source_hash = hashlib.sha256(
         x_frame.reset_index(drop=True).to_csv(
-            index=False, lineterminator="\\n"
+            index=False, lineterminator="\n"
         ).encode("utf-8")
     ).hexdigest()
     return SimulatorCalibration(
