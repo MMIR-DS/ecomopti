@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import asdict, dataclass
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -52,6 +52,22 @@ class SimulatorConfig:
     seed: int = 20261213
 
 
+@dataclass(frozen=True)
+class SimulatorCalibration:
+    """Development-fitted transforms and assignment offset for reuse elsewhere."""
+
+    feature_names: Tuple[str, ...]
+    feature_mean: Tuple[float, ...]
+    feature_scale: Tuple[float, ...]
+    assignment_regime: str
+    assignment_rate: float
+    confounding_strength: float
+    overlap_strength: float
+    assignment_intercept: Optional[float]
+    source_feature_sha256: str
+    calibration_seed: int
+
+
 def _sigmoid(values: np.ndarray) -> np.ndarray:
     values = np.asarray(values, dtype=float)
     return 1.0 / (1.0 + np.exp(-np.clip(values, -35.0, 35.0)))
@@ -88,6 +104,86 @@ def _validate_config(config: SimulatorConfig) -> None:
         raise ValueError("seed must be non-negative")
 
 
+def fit_simulator_calibration(
+    features: pd.DataFrame,
+    config: Optional[SimulatorConfig] = None,
+    *,
+    id_column: Optional[str] = None,
+) -> SimulatorCalibration:
+    """Fit feature scaling and assignment calibration on development covariates.
+
+    Pass the returned object unchanged to generate_causal_dataset for
+    validation/locked populations. This function never reads outcomes or
+    evaluator truth. For latent confounding, a separate deterministic hidden-U
+    calibration stream is used; generation draws fresh hidden U values.
+    """
+    config = config or SimulatorConfig()
+    _validate_config(config)
+    if not isinstance(features, pd.DataFrame) or features.empty:
+        raise ValueError("features must be a non-empty pandas DataFrame")
+    if id_column is not None and id_column not in features.columns:
+        raise ValueError(f"id_column not found: {id_column}")
+
+    if id_column is None:
+        x_frame = features.copy()
+    else:
+        raw_ids = features[id_column]
+        if raw_ids.isna().any() or raw_ids.astype(str).duplicated().any():
+            raise ValueError("unit identifiers must be non-null and unique")
+        x_frame = features.drop(columns=[id_column]).copy()
+
+    if x_frame.empty or "unit_id" in x_frame.columns:
+        raise ValueError("features must contain columns other than the reserved unit_id")
+    if any(str(column).startswith(("true_", "oracle_", "synthetic_")) for column in x_frame):
+        raise ValueError("oracle/economic columns are not permitted in input features")
+    try:
+        x = x_frame.to_numpy(dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("all pre-treatment features must be numeric") from exc
+    if x.ndim != 2 or not np.isfinite(x).all():
+        raise ValueError("pre-treatment features must be a finite numeric matrix")
+
+    means = x.mean(axis=0)
+    scales = x.std(axis=0)
+    scales = np.where(scales > 1e-8, scales, 1.0)
+    standardized = (x - means) / scales
+    x0 = standardized[:, 0]
+    x1 = standardized[:, 1] if standardized.shape[1] > 1 else np.zeros(len(x0))
+
+    assignment_intercept = None
+    if config.assignment_regime not in {"randomized", "structural_nonoverlap"}:
+        assignment_score = 0.9 * x0 + 0.35 * x1
+        if config.assignment_regime == "latent_confounding":
+            calibration_hidden_rng = np.random.default_rng(
+                np.random.SeedSequence(config.seed).spawn(4)[3]
+            )
+            calibration_u = calibration_hidden_rng.normal(size=len(x0))
+            assignment_score = assignment_score + config.confounding_strength * calibration_u
+        if config.assignment_regime == "poor_overlap":
+            assignment_score = config.overlap_strength * x0 + 0.25 * x1
+        assignment_intercept = _calibrate_intercept(
+            assignment_score, config.assignment_rate
+        )
+
+    source_hash = hashlib.sha256(
+        x_frame.reset_index(drop=True).to_csv(
+            index=False, lineterminator="\\n"
+        ).encode("utf-8")
+    ).hexdigest()
+    return SimulatorCalibration(
+        feature_names=tuple(str(column) for column in x_frame.columns),
+        feature_mean=tuple(float(value) for value in means),
+        feature_scale=tuple(float(value) for value in scales),
+        assignment_regime=config.assignment_regime,
+        assignment_rate=float(config.assignment_rate),
+        confounding_strength=float(config.confounding_strength),
+        overlap_strength=float(config.overlap_strength),
+        assignment_intercept=assignment_intercept,
+        source_feature_sha256=source_hash,
+        calibration_seed=int(config.seed),
+    )
+
+
 def _effect_function(
     x_standardized: np.ndarray, config: SimulatorConfig
 ) -> np.ndarray:
@@ -115,6 +211,7 @@ def generate_causal_dataset(
     config: Optional[SimulatorConfig] = None,
     *,
     id_column: Optional[str] = None,
+    calibration: Optional[SimulatorCalibration] = None,
 ) -> Dict[str, object]:
     """Generate factual data and a separate evaluator-only oracle.
 
@@ -168,9 +265,28 @@ def generate_causal_dataset(
     if x.ndim != 2 or not np.isfinite(x).all():
         raise ValueError("pre-treatment features must be a finite numeric matrix")
 
-    means = x.mean(axis=0)
-    scales = x.std(axis=0)
-    scales = np.where(scales > 1e-8, scales, 1.0)
+    if calibration is None:
+        means = x.mean(axis=0)
+        scales = x.std(axis=0)
+        scales = np.where(scales > 1e-8, scales, 1.0)
+    else:
+        if not isinstance(calibration, SimulatorCalibration):
+            raise ValueError("calibration must be a SimulatorCalibration")
+        if tuple(str(column) for column in x_frame.columns) != calibration.feature_names:
+            raise ValueError("calibration feature names/order do not match generation features")
+        if (
+            calibration.assignment_regime != config.assignment_regime
+            or calibration.assignment_rate != float(config.assignment_rate)
+            or calibration.confounding_strength != float(config.confounding_strength)
+            or calibration.overlap_strength != float(config.overlap_strength)
+        ):
+            raise ValueError("calibration assignment settings do not match SimulatorConfig")
+        means = np.asarray(calibration.feature_mean, dtype=float)
+        scales = np.asarray(calibration.feature_scale, dtype=float)
+        if means.shape != (x.shape[1],) or scales.shape != (x.shape[1],):
+            raise ValueError("calibration feature scaling dimensions do not match")
+        if not np.isfinite(means).all() or not np.isfinite(scales).all() or (scales <= 0).any():
+            raise ValueError("calibration feature scaling must be finite and positive")
     x_standardized = (x - means) / scales
     n = len(x_standardized)
 
@@ -206,7 +322,13 @@ def generate_causal_dataset(
             assignment_score = assignment_score + config.confounding_strength * hidden_u
         if config.assignment_regime == "poor_overlap":
             assignment_score = config.overlap_strength * x0 + 0.25 * x1
-        intercept = _calibrate_intercept(assignment_score, config.assignment_rate)
+        intercept = (
+            calibration.assignment_intercept
+            if calibration is not None
+            else _calibrate_intercept(assignment_score, config.assignment_rate)
+        )
+        if intercept is None:
+            raise ValueError("assignment calibration intercept is required for this regime")
         propensity = _sigmoid(assignment_score + intercept)
         if config.assignment_regime == "poor_overlap":
             propensity = np.clip(propensity, 0.005, 0.995)
@@ -238,6 +360,17 @@ def generate_causal_dataset(
         "feature_names": list(x_frame.columns),
         "feature_mean": means.tolist(),
         "feature_scale": scales.tolist(),
+        "calibration": {
+            "mode": "frozen_development" if calibration is not None else "fit_on_generation_frame",
+            "source_feature_sha256": (
+                calibration.source_feature_sha256 if calibration is not None else None
+            ),
+            "assignment_intercept": (
+                calibration.assignment_intercept if calibration is not None
+                else None if config.assignment_regime in {"randomized", "structural_nonoverlap"}
+                else float(intercept)
+            ),
+        },
         "assignment_rate_observed": float(assignment.mean()),
         "propensity_min": float(propensity.min()),
         "propensity_max": float(propensity.max()),
