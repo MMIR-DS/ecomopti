@@ -13,7 +13,7 @@ from typing import Tuple
 from .simulator_v1 import ASSIGNMENT_REGIMES, EFFECT_REGIMES, SimulatorConfig
 
 
-REGISTRY_VERSION = "1.0.0"
+REGISTRY_VERSION = "1.1.0"
 PARTITIONS = ("development", "validation", "locked_test")
 
 
@@ -38,6 +38,7 @@ SCENARIO_SPECS: Tuple[ScenarioSpec, ...] = (
     ScenarioSpec("dev_observed_constant", "development", "observed_confounding", "observed_confounding", "constant_benefit", "constant_response", "Recovery case under measured confounding."),
     ScenarioSpec("dev_observed_smooth", "development", "observed_confounding", "observed_confounding", "smooth_heterogeneous", "monotone_tanh_response", "Heterogeneous response under measured confounding."),
     ScenarioSpec("val_poor_overlap_sparse", "validation", "poor_overlap", "weak_overlap_assignment", "sparse_benefit", "sparse_threshold_response", "Selection-only stress test: weak support with sparse benefit."),
+    ScenarioSpec("val_nonlinear_piecewise_harm", "validation", "nonlinear_observed_confounding", "nonlinear_observed_assignment", "piecewise_benefit_harm", "piecewise_threshold_response", "Selection-only stress test: nonlinear measured confounding with disjoint benefit/harm regions."),
     ScenarioSpec("locked_latent_interaction", "locked_test", "latent_confounding", "latent_confounding", "nonlinear_interaction", "feature_interaction_response", "Locked stress test: unmeasured confounding and interaction response."),
     ScenarioSpec("locked_latent_nonmonotone", "locked_test", "latent_confounding", "latent_confounding", "nonmonotone", "nonmonotone_response", "Locked stress test: unmeasured confounding and non-monotone response."),
     ScenarioSpec("locked_structural_interaction", "locked_test", "structural_nonoverlap", "structural_nonoverlap_assignment", "nonlinear_interaction", "feature_interaction_response", "Locked stress test: positivity violation and interaction response."),
