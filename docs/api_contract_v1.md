@@ -1,159 +1,189 @@
-# EcomOpti API contract v1 — design scaffold
+# EcomOpti Phase 5 v1 API contract
 
-**Status:** Implemented on `feature/product-workflow-scaffold`; Phase 6 two-mode dashboard implemented; all six feature-branch CI jobs pass  
-**Service boundary:** Phase 5  
-**Consumer:** Phase 6 dashboard  
-**Scope:** local-only single-user demonstration
+**Status:** Implemented in `src/ecomopti/phase5/v1.py` and mounted by `src/ecomopti/phase5/main.py` under the `/v1` prefix.  
+**Consumer:** Phase 6 local dashboard.  
+**Operating boundary:** Loopback-only, single-user, single-process local demonstration.  
+**Evidence boundary:** All responses remain `decision_grade: false`; Phase 3 policy status remains `NO_GO`.
 
-## Contract rules
+This document describes the current implementation, not a proposed future interface. The legacy unversioned Phase 4 endpoints are documented separately below.
 
-- JSON requests use strict validation; reject unknown fields.
-- All numeric inputs must be finite and within declared bounds.
-- Candidate IDs must be unique and belong to the selected Phase 1 split/artifact.
-- Cost schedules use a default cost plus sparse ID-keyed overrides.
-- Unknown override IDs, duplicate override rows, negative costs, NaN/Infinity, and malformed schedules fail closed.
-- Every response identifies mode, split, model/artifact version, assumptions, and evidence class.
-- Phase 6 calls HTTP endpoints only. It does not import Phase 2/4 internals.
-- Keep existing loopback-only protections and in-memory job limitations until separately redesigned.
+## Contract-wide behavior
 
-## Shared cost schedule
+- Pydantic request models reject unknown fields (`extra="forbid"`) and use strict validation.
+- The enabled cohort is the predeclared validation split only: `split` defaults to `"val"` and any other value is rejected.
+- Numeric request values must be finite and satisfy the field bounds.
+- Customer IDs in cost overrides must belong to the canonical candidate cohort. Unknown IDs and invalid costs fail closed.
+- The API does not accept caller-supplied artifact paths, CRM exports, or model/uplift predictions.
+- Simulation endpoints return HTTP 202 with an opaque job ID. Jobs move through `queued`, `running`, `completed`, or `failed`; retrieve their current state from the returned status URL.
+- At most one v1 simulation job runs at a time. A concurrent submission receives HTTP 429. Job state is in memory; completed job reports are written under `reports/phase5/jobs/`.
+- The API is not a durable job queue or a multi-worker service. Do not expose it to a public/shared network.
 
-Conceptual request fields:
+## Health
+
+### `GET /v1/health/live`
+
+Returns a liveness response:
 
 ```json
 {
-  "default_intervention_cost": 10.0,
-  "cost_overrides": {
-    "customer-id-001": 12.5,
-    "customer-id-002": 7.0
-  }
+  "status": "alive",
+  "schema_version": "ecomopti.phase5.health.v1"
 }
 ```
 
-- `default_intervention_cost`: finite, nonnegative cost applied to every candidate unless overridden.
-- `cost_overrides`: optional sparse mapping from exact `customerID` to finite, nonnegative cost.
-- Dashboard CSV import format: `customerID,treatment_cost`.
-- The server resolves the complete cost vector against the canonical candidate cohort. The client does not submit filesystem paths or arbitrary artifact locations.
+### `GET /v1/health/ready`
 
-## Proposed endpoints
+Checks the configured Phase 2 classifier artifacts, Phase 2 survival metric artifacts, the configured Phase 4 known-synthetic-truth artifact, and CBC solver availability. The response includes:
 
-### Health and readiness
+- `status`: `ready`, `partially_ready`, or `not_ready`
+- `classifier_artifacts_ready`
+- `survival_artifacts_ready`
+- `synthetic_truth_artifact_valid`
+- `solver_available`
+- `phase3_policy_status: "NO_GO"` and `decision_grade: false`
 
-- `GET /v1/health/live`
-- `GET /v1/health/ready`
+Readiness is an artifact/solver contract check, not scientific, business, or production approval.
 
-Readiness reports whether the configured Phase 1/2 score artifacts and Phase 4 synthetic-truth artifact pass their contracts. It does not imply scientific or production readiness.
+## Analytics endpoints
 
-### Observed-data analytics
+### `GET /v1/analytics/churn/summary?split=val`
 
-- `GET /v1/analytics/churn/summary?split=val`
-  - Aggregate score distribution, candidate count, model identifier, target name, and source provenance.
-- `GET /v1/analytics/churn/candidates?split=val`
-  - Local-demo candidate identifiers and snapshot churn-classification scores needed for the interactive cost editor/simulator. No names, contact data, or CRM fields.
-- `GET /v1/analytics/survival/summary`
-  - Aggregate Cox/RSF/segment diagnostics and the Telco survival-data limitations.
+Returns validation-cohort snapshot classifier summary data, including model and source metadata, candidate count, score distribution, observed churn rate when present, selected test metrics, prediction-artifact SHA-256, limitations, and the decision-grade flag.
 
-The churn endpoint must use the label **snapshot churn-classification score**. It must not claim next-six-month or prospective churn risk because the Telco snapshot has no prediction timestamp/follow-up.
+The score is a **snapshot churn-classification score**. It is not a prospective churn forecast, treatment effect, saved-churn estimate, or ROI measure.
 
-### Risk-priority simulation
+### `GET /v1/analytics/churn/candidates?split=val`
 
-- `POST /v1/simulations/risk-priority`
+Returns the validation cohort's synthetic/public-dataset customer identifiers and snapshot churn-classification scores for the local dashboard's cost editor and risk-priority simulation. It is not a CRM export or customer-targeting list.
 
-Conceptual request:
+### `GET /v1/analytics/survival/summary`
+
+Returns selected validation diagnostics for Cox PH and Random Survival Forest, including available discrimination and censoring-aware metrics. The underlying Telco snapshot lacks event dates, account-start dates, extraction cutoff, and documented cohort sampling; these results remain exploratory and are not validated future-churn or residual-life forecasts.
+
+## Shared cost schedule
+
+The two single-budget simulation request models and the budget-sensitivity request inherit this cost schedule:
+
+| Field | Type | Required | Meaning |
+|---|---|---:|---|
+| `default_intervention_cost` | number, finite, 0–1,000,000 | Yes | Cost assigned to each candidate without an override. |
+| `cost_overrides` | object mapping customer ID to number | No | Sparse customer-specific costs; defaults to an empty object. Unknown IDs and negative/non-finite values are rejected. |
+
+The dashboard's CSV import format is exactly:
+
+```csv
+customerID,treatment_cost
+ID-001,12.5
+ID-002,8.0
+```
+
+The server resolves the cost vector against the canonical cohort. The client does not submit filesystem paths or arbitrary artifact locations.
+
+## Simulation endpoints
+
+### `POST /v1/simulations/risk-priority`
+
+Request body:
 
 ```json
 {
   "split": "val",
   "budget": 2500.0,
-  "max_customers": 250,
   "default_intervention_cost": 10.0,
-  "cost_overrides": {
-    "customer-id-001": 12.5
-  }
+  "cost_overrides": {"customer-id-001": 12.5},
+  "max_customers": 250
 }
 ```
 
-Objective:
+- `split`: optional; only `"val"` is accepted.
+- `budget`: required, finite, greater than 0 and at most 1,000,000.
+- `default_intervention_cost`: required, finite, nonnegative, at most 1,000,000.
+- `cost_overrides`: optional sparse ID-to-cost object.
+- `max_customers`: optional integer from 0 to 100,000.
 
-[
-max sum_i s_i x_i
-]
+The objective maximizes selected Phase 2 snapshot churn-classification score mass subject to the budget and optional capacity. It does not estimate treatment benefit, saved churn, incremental value, or ROI.
 
-subject to:
+A completed result reports the candidate count, selected count, budget use, score-mass coverage, random-feasible comparator, solver status, optimality proof, source/model metadata, and prediction-artifact digest. The result remains `decision_grade: false`.
 
-[
-sum_i c_i x_i le B,quad sum_i x_i le K,quad x_i in {0,1}
-]
+### `POST /v1/simulations/synthetic-benefit`
 
-where (s_i) is the Phase 2 snapshot churn-classification score, (c_i) is the resolved user cost, (B) is budget, and (K) is optional capacity.
-
-Return a queued job with opaque ID. The completed result reports selected count, total/remaining budget, snapshot score mass covered, fraction of total score mass covered, average selected score, comparator summaries, and `decision_grade: false`. Do not return CRM exports or imply treatment benefit.
-
-### Synthetic treatment-benefit simulation
-
-- `POST /v1/simulations/synthetic-benefit`
-
-Conceptual request:
+Request body:
 
 ```json
 {
   "split": "val",
   "budget": 2500.0,
   "margin_rate": 0.25,
-  "max_customers": 250,
   "default_intervention_cost": 10.0,
-  "cost_overrides": {
-    "customer-id-001": 12.5
-  },
-  "scenario_id": "six_month_scenario_a"
+  "cost_overrides": {"customer-id-001": 12.5},
+  "max_customers": 250
 }
 ```
 
-The server loads a preconfigured known-synthetic-truth artifact, validates exact ID coverage, applies a job-scoped cost vector, and invokes Phase 4. It does not accept arbitrary input paths or model-generated predictions as known truth.
+Fields follow the risk-priority request, with required `margin_rate` (finite, 0–1). The API loads the configured Phase 4 validation artifact from within the repository; the request cannot choose an artifact path.
 
-Expected per-customer synthetic net value:
+The completed result compares the synthetic-truth risk-only baseline, greedy approximation, random baseline, and synthetic oracle upper bound. The oracle uses known generated truth and is not a deployable policy. The margin rate and intervention costs are user assumptions. Values use `synthetic_value_unit`, not observed currency, profit, or campaign ROI.
 
-[
-v_i = (p_{0,i} - p_{1,i}) (MonthlyCharges_i 	imes 6 	imes margin_rate) - c_i
-]
+### `POST /v1/simulations/budget-sensitivity`
 
-Return a queued job. Completed results include strategy metrics, budget utilization, solver/optimality status, synthetic value units, artifact digest, assumptions, and explicit `decision_grade: false` / `phase3_policy_status: NO_GO`.
+Request body:
 
-The oracle is an upper-bound diagnostic using known generated truth. It is not a deployable strategy. The existing Phase 4 synthetic-truth risk-only comparator must be named as such and not conflated with the Phase 2 score-based risk-priority strategy.
+```json
+{
+  "mode": "risk_priority",
+  "budget_min": 500.0,
+  "budget_max": 5000.0,
+  "budget_points": 7,
+  "default_intervention_cost": 10.0,
+  "cost_overrides": {},
+  "max_customers": 250
+}
+```
 
-### Job lifecycle
+Fields:
 
-- `GET /v1/jobs/{job_id}`
-- Status values: `queued`, `running`, `completed`, `failed`.
-- Job IDs are opaque random identifiers.
-- Every job owns isolated report/selection paths.
-- Failure includes a concise, safe diagnostic; stale results are never returned as a successful new run.
+- `mode`: required; `risk_priority` or `synthetic_benefit`.
+- `budget_min`: required, finite and positive.
+- `budget_max`: required, finite and greater than `budget_min`.
+- `budget_points`: integer from 3 to 11; defaults to 7.
+- Cost schedule: same fields and validation as above.
+- `max_customers`: optional integer from 0 to 100,000.
+- `margin_rate`: optional for risk-priority; required for synthetic-benefit (finite, 0–1).
 
-## Common response metadata
+The API evaluates a linearly spaced budget grid while holding cohort, costs, optional capacity, and (for synthetic-benefit) margin assumption fixed. It returns aggregate points only, not customer selections. Each point must prove optimality; if a point cannot do so, the job fails rather than mixing approximate results into the curve.
 
-Every completed analytics/simulation response should include:
+- Risk-priority metric: selected snapshot score mass.
+- Synthetic-benefit metric: expected net value in synthetic value units.
 
-- `schema_version`
-- `mode`
-- `split`
-- `source_commit`
-- `model_version` and/or `artifact_digest`
-- `evidence_class` (`observed`, `estimated`, `synthetic_truth`, `assumption`, or `derived_scenario`)
-- `decision_grade: false` while no validated causal targeting policy exists
-- `limitations`
+Neither curve is a treatment-effect estimate or business recommendation.
 
-## Compatibility and migration
+## Job lifecycle
 
-- Preserve the current `/phase4/simulations` and `/jobs/{job_id}` endpoints during implementation until the v1 endpoints pass tests.
-- Do not silently change the meaning of the existing Phase 4 report fields.
-- Migrate the dashboard to v1 only after endpoint and integration tests pass.
-- Remove or deprecate legacy endpoints only in a separately reviewed change.
+### `GET /v1/jobs/{job_id}`
 
+Poll the opaque 32-character lowercase hexadecimal job ID returned by a simulation endpoint.
 
-### Budget-sensitivity analysis
+- `queued` / `running`: job is in progress.
+- `completed`: includes the result and repository-relative report path.
+- `failed`: includes a concise error string.
+- Unknown or malformed IDs return HTTP 404.
 
-- `POST /v1/simulations/budget-sensitivity`
-- Request fields: `mode` (`risk_priority` or `synthetic_benefit`), positive `budget_min`, `budget_max` greater than the minimum, `budget_points` from 3 to 11, default cost, sparse cost overrides, and optional capacity. Synthetic-benefit mode also requires an explicit `margin_rate`.
-- Each point is independently solved to proven optimality. Candidate cohort, cost schedule, capacity, and margin assumption remain fixed; only budget varies.
-- Risk-priority output is selected snapshot score mass. Synthetic-benefit output is expected net value in synthetic value units. Neither is a real-world treatment-effect or campaign-ROI estimate.
-- Responses contain aggregate points only, never customer selections. Any unproven point fails the job; no approximate points are silently mixed into the curve.
+The in-memory job registry permits one active job and retains up to 100 job records, pruning terminal records when needed. Reports are written under `reports/phase5/jobs/{job_id}.json`.
+
+## Legacy Phase 4 compatibility endpoints
+
+The same FastAPI application retains these unversioned routes for compatibility:
+
+- `GET /health/live`
+- `GET /health/ready`
+- `POST /phase4/simulations`
+- `GET /jobs/{job_id}`
+
+These are the older Phase 4 simulation interface, not aliases for the v1 API. In particular, the legacy readiness response checks the configured Phase 4 artifact and solver; v1 readiness checks a broader set of Phase 2/Phase 4 artifacts.
+
+## Explicitly unsupported
+
+- Production/public-network deployment or multi-user access.
+- Authentication/authorization, durable job storage, multiple workers, cancellation, or distributed coordination.
+- Real-customer targeting, CRM export, campaign execution, or measured ROI/profit claims.
+- Passing arbitrary filesystem paths, scenario identifiers, treatment predictions, or model outputs in API requests.
