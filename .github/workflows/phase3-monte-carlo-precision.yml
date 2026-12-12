@@ -1,0 +1,87 @@
+name: Phase 3 Monte Carlo precision pilot
+
+on:
+  push:
+    branches:
+      - research/phase3-monte-carlo-precision-v1
+    paths:
+      - scripts/run_phase3_monte_carlo_precision.py
+      - src/ecomopti/phase3/research/monte_carlo_precision_v1.py
+      - src/ecomopti/phase3/research/estimators.py
+      - src/ecomopti/phase3/research/cross_family_benchmark_v1.py
+      - src/ecomopti/phase3/research/simulator_v1.py
+      - src/ecomopti/phase3/research/scenario_registry_v1.py
+      - .github/workflows/phase3-monte-carlo-precision.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase3-monte-carlo-precision-v1
+  cancel-in-progress: false
+
+jobs:
+  precision-pilot:
+    name: Run conditional Monte Carlo precision pilot
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Generate Phase 1 covariate splits
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+
+      - name: Run multi-seed Monte Carlo precision pilot
+        env:
+          PYTHONPATH: src
+        run: python scripts/run_phase3_monte_carlo_precision.py
+
+      - name: Add precision summary to workflow summary
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(
+              Path("reports/phase3/monte_carlo_precision_v1/precision_report.json").read_text()
+          )
+          lines = [
+              "## Phase 3 Monte Carlo precision pilot",
+              "",
+              "**Exploratory only — conditional on fixed Phase 1 covariates; not confirmatory.**",
+              "",
+              f"- Replicates: {report['replicate_count']}",
+              f"- Data seeds: {len(report['data_seed_design']['data_seeds'])}",
+              f"- Model seeds: {len(report['model_seed_design']['model_seeds'])}",
+              f"- Locked test generated/evaluated: {report['locked_test_generated']}/{report['locked_test_evaluated']}",
+              "",
+              "No learner selection, hyperparameter tuning, or acceptance-gate decision is performed.",
+          ]
+          with open("${{GITHUB_STEP_SUMMARY}}", "a", encoding="utf-8") as handle:
+              handle.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+
+      - name: Upload precision report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phase3-monte-carlo-precision-v1
+          path: reports/phase3/monte_carlo_precision_v1/
+          if-no-files-found: error
+          retention-days: 14
