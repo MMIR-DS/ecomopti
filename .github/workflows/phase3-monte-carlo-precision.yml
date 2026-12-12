@@ -55,6 +55,7 @@ jobs:
         run: |
           python - <<'PY'
           import json
+          import os
           from pathlib import Path
 
           report = json.loads(
@@ -72,7 +73,7 @@ jobs:
               "",
               "No learner selection, hyperparameter tuning, or acceptance-gate decision is performed.",
           ]
-          with open("${{GITHUB_STEP_SUMMARY}}", "a", encoding="utf-8") as handle:
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
               handle.write("\n".join(lines) + "\n")
           print("\n".join(lines))
           PY
