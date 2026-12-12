@@ -77,7 +77,7 @@ def _summarize(values: Sequence[float], *, confidence: float = 0.95) -> dict:
 
 
 def _feature_hash(frame: pd.DataFrame) -> str:
-    payload = frame.reset_index(drop=True).to_csv(index=False, lineterminator="\\n")
+    payload = frame.reset_index(drop=True).to_csv(index=False, lineterminator="\n")
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
