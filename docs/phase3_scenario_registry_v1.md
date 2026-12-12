@@ -80,7 +80,7 @@ Structural non-overlap and latent confounding are identification stress tests. A
 
 - The simulator uses one static binary outcome; no offer-versus-receipt non-compliance, censoring, delayed outcomes, repeated treatment, interference, or survival process is modeled.
 - Economic values are synthetic inputs. No campaign ROI or actual contribution-margin claim is supported.
-- The current simulator standardizes features on the supplied feature frame. The future runner must freeze preprocessing on development data and apply it unchanged to validation and locked-test data; it must not standardize each partition independently.
+- The simulator exposes fit_simulator_calibration so the future runner can fit scaling and assignment offsets on development covariates and apply them unchanged to validation and locked-test generation. The default frame-local generator path remains available for compatibility but must not be used for cross-partition confirmatory evaluation.
 - The existing Telco covariate rows are a fixed empirical covariate sample. Reusing them across scenarios does not create independent customer populations or establish population generalization.
 - The historical Phase 1 test split is contaminated by previous exploratory use and must not be reused as a confirmatory holdout. A new covariate sample or a strictly conditional synthetic-population claim is required.
 - This registry does not make the existing Phase 3 pilot confirmatory. The previous NO-GO for real-customer targeting remains unchanged.
