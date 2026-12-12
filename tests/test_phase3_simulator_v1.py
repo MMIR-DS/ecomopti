@@ -134,6 +134,16 @@ def test_rejects_bad_ids_non_numeric_and_oracle_feature_leakage():
         generate_causal_dataset(frame, id_column="customerID")
 
     frame = _features(20)
+    frame.loc[0, "customerID"] = None
+    with pytest.raises(ValueError, match="non-null"):
+        generate_causal_dataset(frame, id_column="customerID")
+
+    frame = _features(20)
+    frame["unit_id"] = [f"other-{i}" for i in range(len(frame))]
+    with pytest.raises(ValueError, match="reserved"):
+        generate_causal_dataset(frame)
+
+    frame = _features(20)
     frame.loc[0, "x_risk"] = np.nan
     with pytest.raises(ValueError, match="finite"):
         generate_causal_dataset(frame, id_column="customerID")
