@@ -7,6 +7,7 @@ from ecomopti.phase3.research.simulator_v1 import (
     ASSIGNMENT_REGIMES,
     EFFECT_REGIMES,
     SimulatorConfig,
+    fit_simulator_calibration,
     generate_causal_dataset,
 )
 
@@ -162,4 +163,107 @@ def test_rejects_invalid_probability_and_config():
     with pytest.raises(ValueError, match="assignment_regime"):
         generate_causal_dataset(
             _features(), SimulatorConfig(assignment_regime="magic")
+        )
+
+
+
+def test_frozen_calibration_reuses_development_scaling_and_assignment_offset():
+    development = _features(1600)
+    validation = _features(1200)
+    validation["x_risk"] = validation["x_risk"] + 2.5
+
+    calibration_config = SimulatorConfig(
+        assignment_regime="observed_confounding",
+        assignment_rate=0.35,
+        seed=1212,
+    )
+    calibration = fit_simulator_calibration(
+        development, calibration_config, id_column="customerID"
+    )
+    generation_config = SimulatorConfig(
+        assignment_regime="observed_confounding",
+        assignment_rate=0.35,
+        seed=3434,
+    )
+    frozen = generate_causal_dataset(
+        validation,
+        generation_config,
+        id_column="customerID",
+        calibration=calibration,
+    )
+    frame_local = generate_causal_dataset(
+        validation, generation_config, id_column="customerID"
+    )
+
+    np.testing.assert_allclose(
+        frozen["manifest"]["feature_mean"], calibration.feature_mean
+    )
+    assert frozen["manifest"]["calibration"]["mode"] == "frozen_development"
+    assert (
+        frozen["manifest"]["calibration"]["source_feature_sha256"]
+        == calibration.source_feature_sha256
+    )
+    assert frozen["manifest"]["calibration"]["calibration_seed"] == 1212
+    assert (
+        frozen["oracle"]["true_propensity"].mean()
+        > frame_local["oracle"]["true_propensity"].mean() + 0.20
+    )
+    assert frame_local["manifest"]["calibration"]["mode"] == "fit_on_generation_frame"
+
+
+def test_frozen_calibration_is_reproducible_and_checks_contracts():
+    development = _features(300)
+    validation = _features(300)
+    config = SimulatorConfig(
+        assignment_regime="latent_confounding",
+        confounding_strength=1.2,
+        seed=5151,
+    )
+    first = fit_simulator_calibration(
+        development, config, id_column="customerID"
+    )
+    repeated = fit_simulator_calibration(
+        development, config, id_column="customerID"
+    )
+    assert first == repeated
+    assert first.assignment_intercept is not None
+
+    generated = generate_causal_dataset(
+        validation,
+        SimulatorConfig(
+            assignment_regime="latent_confounding",
+            confounding_strength=1.2,
+            seed=6161,
+        ),
+        id_column="customerID",
+        calibration=first,
+    )
+    assert generated["manifest"]["calibration"]["mode"] == "frozen_development"
+    assert generated["oracle"]["hidden_u"].std() > 0.8
+    assert abs(
+        np.corrcoef(
+            generated["oracle"]["hidden_u"],
+            generated["oracle"]["true_propensity"],
+        )[0, 1]
+    ) > 0.05
+
+    with pytest.raises(ValueError, match="assignment settings"):
+        generate_causal_dataset(
+            validation,
+            SimulatorConfig(assignment_regime="poor_overlap", seed=6161),
+            id_column="customerID",
+            calibration=first,
+        )
+
+    renamed = validation.rename(columns={"x_risk": "renamed_risk"})
+    with pytest.raises(ValueError, match="feature names/order"):
+        generate_causal_dataset(
+            renamed,
+            SimulatorConfig(
+                assignment_regime="latent_confounding",
+                confounding_strength=1.2,
+                seed=6161,
+            ),
+            id_column="customerID",
+            calibration=first,
         )
