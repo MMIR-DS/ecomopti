@@ -185,9 +185,19 @@ Both services bind to loopback. The API rejects non-loopback clients and the das
 
 ## CI and verification
 
-The post-merge main-branch CI run [#618](https://github.com/MMIR-DS/ecomopti/actions/runs/48785596731) passed on commit `089bbb168974b59ffe24225f8701918ea3691931`. All six jobs completed successfully, including Python 3.9 and 3.11 unit suites, lint/coverage/dependency audit, Phase 1–2 artifact integration with the Phase 4 synthetic workflow, Phase 5 API tests, and Phase 6 dashboard tests.\n\nThe current feature-branch implementation, including budget-sensitivity analysis, was independently verified by [CI run #661](https://github.com/MMIR-DS/ecomopti/actions/runs/48868935099) on commit `013baca85c339cc2af817e30f48edd6ba1091034`. All six jobs passed: lint/coverage/dependency audit; Python 3.9 and 3.11 unit suites; Phase 5 API tests; Phase 6 dashboard tests; and the Phase 1→2→4 integration workflow, including the real-artifact budget-sensitivity endpoint. The branch remains unmerged; main was not changed.
+The post-merge main-branch CI run [#699](https://github.com/MMIR-DS/ecomopti/actions/runs/48895006258) passed on commit `120c8f5afb71435f581bb304edd4f786934c8ac8`. All six jobs completed successfully:
 
-CI success demonstrates software-contract behavior on declared synthetic fixtures; it does not establish causal validity, real campaign impact, production readiness, or external security validation.
+- Core unit tests: 129 passed on each of Python 3.9 and Python 3.11.
+- Configured core coverage subset: 81.21% (this is not whole-repository coverage).
+- Phase 5 API tests: 21 passed.
+- Phase 6 dashboard tests: 33 passed.
+- Phase 1 → Phase 2 → Phase 4 integration passed.
+- Phase 3 → Phase 4 Version A integration passed.
+- The runtime dependency audit reported no known vulnerabilities in the audited manifests.
+
+The six CI jobs verify the declared software contracts and synthetic workflows on this commit. They do not establish causal validity, real campaign impact, production readiness, or external security validation. Lint/format checks are selective rather than repository-wide; Phase 5 and Phase 6 tests are reported separately from the configured core coverage subset.
+
+The Phase 5 v1 API is mounted under `/v1`, including `GET /v1/health/live` and `GET /v1/health/ready`. The unversioned `/health/live` and `/health/ready` routes remain as legacy Phase 4 API compatibility endpoints; their readiness check is narrower and should not be confused with v1 readiness.
 
 The current Phase 3 findings are summarized in the [canonical exploratory pilot report](docs/phase3_pilot_report.md), with immutable run/commit/digest references in the [evidence provenance record](docs/phase3_evidence_provenance.md). Both supersede earlier summaries whose run metadata does not match the latest pilot.
 
