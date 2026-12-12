@@ -1,13 +1,12 @@
 """Modular semi-synthetic causal simulator v1.
 
-The simulator separates factual learner data from evaluator-only oracle truth.
-It supports randomized, observed-confounded, latent-confounded, poor-overlap,
-and structural-nonoverlap assignment regimes. Treatment assignment is also
-treatment receipt in this version; non-compliance and longitudinal treatment
-are intentionally out of scope.
+Factual learner data is separated from evaluator-only oracle truth. Assignment
+and response mechanisms are explicit, versioned, and reproducible. Assignment
+A is also treatment receipt; non-compliance and longitudinal treatment are
+outside this version.
 
-For churn-style outcomes, Y=1 means the adverse event. delta is the absolute
-event-risk reduction p0 - p1, so positive values are beneficial.
+For churn-style outcomes, Y=1 is the adverse event and delta=p0-p1, so positive
+delta means a reduction in churn.
 """
 from __future__ import annotations
 
@@ -19,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 
-SIMULATOR_VERSION = "1.0.0"
+SIMULATOR_VERSION = "1.1.0"
 ASSIGNMENT_REGIMES = (
     "randomized",
     "observed_confounding",
@@ -32,6 +31,9 @@ EFFECT_REGIMES = (
     "constant_benefit",
     "smooth_heterogeneous",
     "mixed_benefit_harm",
+    "sparse_benefit",
+    "nonlinear_interaction",
+    "nonmonotone",
 )
 
 
@@ -90,13 +92,22 @@ def _effect_function(
     x_standardized: np.ndarray, config: SimulatorConfig
 ) -> np.ndarray:
     x0 = x_standardized[:, 0]
+    x1 = x_standardized[:, 1] if x_standardized.shape[1] > 1 else np.zeros(len(x0))
     if config.effect_regime == "exact_null":
         return np.zeros(len(x_standardized), dtype=float)
     if config.effect_regime == "constant_benefit":
         return np.full(len(x_standardized), config.effect_amplitude, dtype=float)
     if config.effect_regime == "smooth_heterogeneous":
         return config.effect_amplitude * np.tanh(x0)
-    return config.effect_amplitude * np.tanh(1.5 * x0)
+    if config.effect_regime == "mixed_benefit_harm":
+        return config.effect_amplitude * np.tanh(1.5 * x0)
+    if config.effect_regime == "sparse_benefit":
+        return config.effect_amplitude * (x0 >= 0.75).astype(float)
+    if config.effect_regime == "nonlinear_interaction":
+        return config.effect_amplitude * np.tanh(x0 * x1)
+    if config.effect_regime == "nonmonotone":
+        return config.effect_amplitude * np.sin(x0)
+    raise ValueError(f"unsupported effect_regime: {config.effect_regime}")
 
 
 def generate_causal_dataset(
@@ -233,8 +244,8 @@ def generate_causal_dataset(
         "beneficial_fraction": float((delta > 0.0).mean()),
         "harmful_fraction": float((delta < 0.0).mean()),
         "oracle_columns_excluded_from_factual": list(oracle.columns[1:]),
-        "factual_sha256": hashlib.sha256(factual.to_csv(index=False, lineterminator="\n").encode("utf-8")).hexdigest(),
-        "oracle_sha256": hashlib.sha256(oracle.to_csv(index=False, lineterminator="\n").encode("utf-8")).hexdigest(),
+        "factual_sha256": hashlib.sha256(factual.to_csv(index=False, lineterminator="\\n").encode("utf-8")).hexdigest(),
+        "oracle_sha256": hashlib.sha256(oracle.to_csv(index=False, lineterminator="\\n").encode("utf-8")).hexdigest(),
         "identification_notes": {
             "randomized": "Assignment is randomized with known constant propensity.",
             "observed_confounding": "Assignment depends on observed pre-treatment X only.",
