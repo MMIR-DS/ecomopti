@@ -77,6 +77,43 @@ manifest = result["manifest"]
 
 For a real identifier column, pass `id_column="customerID"`. IDs are returned as `unit_id` and are not model features.
 
+## Frozen development calibration
+
+The default generator path fits feature means/scales and assignment calibration on the frame passed to that call. That frame-local behavior is retained for compatibility and is **not suitable for cross-partition confirmatory evaluation**.
+
+Fit calibration once using development covariates only, then pass the same object to validation and locked-test generation:
+
+```python
+from ecomopti.phase3.research.simulator_v1 import (
+    SimulatorConfig,
+    fit_simulator_calibration,
+    generate_causal_dataset,
+)
+
+config = SimulatorConfig(
+    assignment_regime="observed_confounding",
+    effect_regime="sparse_benefit",
+    seed=101,
+)
+
+calibration = fit_simulator_calibration(
+    development_covariates,
+    config,
+    id_column="customerID",
+)
+
+validation_result = generate_causal_dataset(
+    validation_covariates,
+    config,
+    id_column="customerID",
+    calibration=calibration,
+)
+```
+
+The calibration freezes feature names/order, development means/scales, and the assignment intercept. It contains no outcomes or oracle truth. The assignment regime, assignment rate, confounding strength, and overlap strength must match at generation time; the random seed may change for independent Monte Carlo replicates. The calibration source-feature hash and calibration seed are recorded in the generated manifest. For latent confounding, the assignment intercept is calibrated using a separate deterministic hidden-confounder stream; generation draws fresh hidden confounders.
+
+The calibration primitive does not itself create independent customer populations, lock outcomes, or implement the cross-family benchmark runner.
+
 ## Causal and statistical assumptions
 
 1. A is both assignment and treatment receipt. There is no non-compliance or treatment-version model.
@@ -108,7 +145,7 @@ Tests cover assignment/effect regimes, factual/oracle separation, hidden-U behav
 ## Next research steps
 
 1. Validate the simulator and mechanism-family registry in full repository CI.
-2. Implement a cross-family runner with development-only fitting, validation-only selection, frozen preprocessing and assignment calibration, and one-time locked evaluation.
+2. Implement a cross-family runner with development-only fitting, validation-only selection, the frozen calibration API, and one-time locked evaluation.
 3. Add a precision-based independent seed plan and predeclared acceptance thresholds.
 4. Add evaluator-only diagnostics for overlap, effective sample size, bias, policy value, regret, harmful actions, and uncertainty calibration.
 5. Implement conservative abstention only after uncertainty estimates are calibrated.
