@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 
-SIMULATOR_VERSION = "1.1.0"
+SIMULATOR_VERSION = "1.2.0"
 ASSIGNMENT_REGIMES = (
     "randomized",
     "observed_confounding",
@@ -364,6 +364,9 @@ def generate_causal_dataset(
             "mode": "frozen_development" if calibration is not None else "fit_on_generation_frame",
             "source_feature_sha256": (
                 calibration.source_feature_sha256 if calibration is not None else None
+            ),
+            "calibration_seed": (
+                calibration.calibration_seed if calibration is not None else None
             ),
             "assignment_intercept": (
                 calibration.assignment_intercept if calibration is not None
