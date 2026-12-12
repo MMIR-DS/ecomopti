@@ -33,8 +33,18 @@ The poor-overlap regime is finite-sample weak support, not structural non-positi
 - constant_benefit
 - smooth_heterogeneous
 - mixed_benefit_harm
+- sparse_benefit
+- nonlinear_interaction
+- nonmonotone
 
-Effect heterogeneity is currently a function of the first standardized feature. The baseline risk uses the first two standardized features. This is an intentionally small first release, not a claim of realistic churn-response mechanisms.
+Response-function details:
+
+- smooth_heterogeneous and mixed_benefit_harm are both monotone tanh functions of the first standardized feature, with different slopes; they belong to the same functional family.
+- sparse_benefit applies a positive effect only above a fixed standardized first-feature threshold.
+- nonlinear_interaction applies a tanh function to the product of the first two standardized features.
+- nonmonotone applies a sinusoidal function to the first standardized feature.
+
+The baseline risk uses the first two standardized features. These deliberately simple functions are mechanism stress tests, not claims of realistic churn-response mechanisms. The simulator currently standardizes and calibrates assignment on the supplied feature frame; a cross-partition benchmark must fit these transformations/calibration on development covariates and freeze them before validation or locked-test generation.
 
 ## Usage
 
@@ -82,7 +92,7 @@ For a real identifier column, pass `id_column="customerID"`. IDs are returned as
 - No delayed outcomes, censoring, survival estimands, repeated decisions, or interference.
 - No feature measurement error or generated population model.
 - No calibrated effect uncertainty or abstention policy.
-- No independent held-out DGP-family protocol yet.
+- A mechanism-family registry is now defined in scenario_registry_v1.py, but the multi-family benchmark runner, seed-precision plan, and confirmatory acceptance thresholds are not yet implemented.
 - No claim of real-world treatment-effect validity.
 
 ## Tests
@@ -97,9 +107,10 @@ Tests cover assignment/effect regimes, factual/oracle separation, hidden-U behav
 
 ## Next research steps
 
-1. Validate the simulator on the existing test fixture and full repository CI.
-2. Add a scenario registry and explicit train/validation/locked mechanism-family protocol.
-3. Add evaluator-only diagnostics for overlap, effective sample size, bias, policy value, regret, harmful actions, and uncertainty calibration.
-4. Implement conservative abstention only after uncertainty estimates are calibrated.
-5. Add non-compliance and temporal outcomes as separate, independently tested extensions.
-6. Do not choose another learner based on this first simulator release.
+1. Validate the simulator and mechanism-family registry in full repository CI.
+2. Implement a cross-family runner with development-only fitting, validation-only selection, frozen preprocessing and assignment calibration, and one-time locked evaluation.
+3. Add a precision-based independent seed plan and predeclared acceptance thresholds.
+4. Add evaluator-only diagnostics for overlap, effective sample size, bias, policy value, regret, harmful actions, and uncertainty calibration.
+5. Implement conservative abstention only after uncertainty estimates are calibrated.
+6. Add non-compliance and temporal outcomes as separate, independently tested extensions.
+7. Do not choose another learner based on this first simulator release.
