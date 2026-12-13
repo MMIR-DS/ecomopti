@@ -122,7 +122,12 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
             if config.effect_regime == "exact_null"
             else np.full(n, 0.03, dtype=float)
         )
+        p0 = np.full(n, 0.35, dtype=float)
+        p1 = p0 - delta
         oracle = pd.DataFrame({
+            "true_propensity": np.full(n, 0.35, dtype=float),
+            "true_p0": p0,
+            "true_p1": p1,
             "true_delta_p": delta,
             "true_incremental_net_value": delta * config.treatment_value - config.treatment_cost,
         })
