@@ -23,7 +23,6 @@ from .estimators import (
     DEFAULT_N_SPLITS,
     MetaLearner,
     SUPPORTED_LEARNERS,
-    learner_configuration_manifest,
 )
 from .scenario_registry_v1 import get_scenarios, make_config
 from .simulator_v1 import fit_simulator_calibration, generate_causal_dataset
