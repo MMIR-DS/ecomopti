@@ -1,4 +1,4 @@
-name: Phase 3 multiplier max-t development seed study
+name: Phase 3 v1.7 exact-null randomization and variance diagnostic seed study
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: phase3-multiplier-seed-study-${{ github.ref }}
+  group: phase3-v1-7-randomization-seed-study-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -329,7 +329,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: phase3-abstention-multiplier-seed-study-v1
+          name: phase3-abstention-multiplier-seed-study-v1-7
           path: reports/phase3/abstention_policy_multiplier_seed_study_v1/
           if-no-files-found: warn
           retention-days: 30
