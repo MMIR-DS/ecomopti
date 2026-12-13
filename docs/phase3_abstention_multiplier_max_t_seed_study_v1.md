@@ -196,21 +196,64 @@ Keep `harmful_fraction_selected` as the share of selected weight with a negative
 
 ### v1.7.0 execution status
 
-- Five-replicate v1.7.0 smoke workflow [49106733671](https://github.com/MMIR-DS/ecomopti/actions/runs/49106733671) completed successfully: unit tests, simulation, evidence-boundary verification, summary, and artifact upload passed.
-- The verified smoke artifact matched the earlier artifact byte-for-byte, confirming exact repeatability for the five-replicate execution.
-- Full CI [49107136612](https://github.com/MMIR-DS/ecomopti/actions/runs/49107136612): Python 3.9/3.11 unit tests, lint/syntax/dependency checks, packaging, Phase 5 API tests, and Phase 6 dashboard tests passed; the artifact-populated integration job was still running at the last check.
-- Fifty-replicate v1.7.0 study [49106805688](https://github.com/MMIR-DS/ecomopti/actions/runs/49106805688) is running its main simulation step. It includes 100 exact-null units and 1,999 conditional-randomization draws per exact-null unit, alongside the existing 9,999 multiplier draws.
-- No v1.7.0 50-replicate statistical result is claimed until the artifact is uploaded and verified.
+- Five-replicate v1.7.0 smoke workflow [49106733671](https://github.com/MMIR-DS/ecomopti/actions/runs/49106733671) completed successfully. Its verified artifact matched the earlier smoke artifact byte-for-byte.
+- Fifty-replicate v1.7.0 study [49106805688](https://github.com/MMIR-DS/ecomopti/actions/runs/49106805688) completed successfully. All protocol/evidence-boundary checks, summary generation, and artifact upload passed.
+- Artifact: `phase3-abstention-multiplier-seed-study-v1-7`, 1,023,897 bytes, SHA-256 `50f5837bef9bfbab63cb40c66180fe6f7ba02705ac0cae41f7bd396b3981b0ff`.
+- Full CI [49107341177](https://github.com/MMIR-DS/ecomopti/actions/runs/49107341177) completed successfully; all seven jobs passed, including Python 3.9/3.11 tests, Phase 1→2 artifact integration, packaging, lint/coverage/dependency audit, Phase 5 API, and Phase 6 dashboard.
 
-### v1.7.0 five-replicate smoke findings — preliminary only
+### v1.7.0 50-replicate results
 
-- Conditional-randomization max-t rejected the sharp no-effect null in 0/10 exact-null replicates. With only 10 units, the one-sided 95% exact upper bound is about 25.9%; this does not establish a 5% false-rejection guarantee.
-- Student-t/Bonferroni and multiplier max-t each made one exact-null false action, in the observed-confounding-null mechanism.
-- In that false-action replicate, the selected T-learner policy had estimated-nuisance LCB +0.186 per eligible customer and true oracle value -0.1993. Replacing only the propensity with its known value still gave LCB +0.146; replacing both nuisance functions with oracle values changed the T-learner LCB to -0.173 (no action).
-- The conditional-randomization p-value for that replicate was 0.0795, above 0.05. Its sample standard error was about 1.033 times the exact oracle conditional standard error. For this particular false action, the evidence points more toward outcome-nuisance estimation bias than an underestimated standard error.
-- In observed-constant smoke replicates, average sample/oracle conditional-SE ratios for T/R/X/DR were about 0.872/0.915/0.926/0.953. This suggests possible standard-error underestimation in that mechanism, but five replicates are insufficient for a stable conclusion.
-- The new negative-net-value metric reports a 100% negative-net-value share for the exact-null false-action selection, despite a zero negative-treatment-effect share.
+The primary 95% policy-inference results remained unchanged from v1.6.0:
 
-These are case-study diagnostics from five replicates per mechanism. They refine the hypotheses but do not resolve the broader undercoverage. The 50-replicate v1.7.0 study must determine whether these patterns persist.
+| Metric | Student-t / Bonferroni | Multiplier max-t |
+|---|---:|---:|
+| Pooled joint family-wise coverage | 277/300 = 92.3% | 275/300 = 91.7% |
+| Exact-null false actions | 8/100 = 8% | 9/100 = 9% |
+| One-sided 95% upper bound on exact-null false-action rate | 14.0% | 15.2% |
+
+The multiplier method still does not improve coverage or false-action control.
+
+The conditional-randomization max-t test rejected the sharp no-effect null in 6/100 exact-null replicates (2/50 randomized-null; 4/50 observed-confounding-null). Its one-sided 95% exact upper bound is 11.5%; this is too imprecise to establish a 5% false-rejection guarantee. It is a simulator-only benchmark, not a deployable policy rule.
+
+### False-action decomposition
+
+| Method / diagnostic | Randomized null | Observed-confounding null | Pooled |
+|---|---:|---:|---:|
+| Student-t / Bonferroni, estimated nuisances | 2/50 | 6/50 | 8/100 |
+| Student-t / Bonferroni, known propensity | 2/50 | 4/50 | 6/100 |
+| Student-t / Bonferroni, oracle nuisances | 1/50 | 4/50 | 5/100 |
+| Oracle nuisances + exact oracle conditional SE (counterfactual) | 1/50 | 2/50 | 3/100 |
+| Multiplier max-t, estimated nuisances | 2/50 | 7/50 | 9/100 |
+
+The oracle conditional-SE row is a diagnostic counterfactual: it retains the oracle-nuisance point estimates and Bonferroni critical value but replaces the empirical sample SE with the exact conditional SE from simulator truth. It is not available in real deployment. It reduces the oracle-nuisance false actions from 5/100 to 3/100, with the two reductions occurring in observed confounding.
+
+### Selection-conditioned variance underestimation
+
+Across all policies and replicates, average sample/oracle conditional-SE ratios were close to 1.0. However, among the false-action selections the ratios were substantially lower:
+- Student-t false-action selections: mean ratio 0.845 overall; 0.811 in observed-null cases.
+- Multiplier max-t false-action selections: mean ratio 0.819 overall; 0.782 in observed-null cases.
+- The multiplier-only observed-null false action had a ratio of 0.605.
+- Effective selected sample sizes in these cases were about 172 customers.
+
+This is a selection-conditioned pattern: the policies that cross the positive-LCB threshold tend to be precisely those whose empirical sample SE is unusually small relative to the exact conditional variance. The multiplier procedure reuses the same weighted score contributions and studentization, so it inherits this weakness rather than correcting it.
+
+The randomization test rejected in all three cases that remained positive under the oracle conditional-SE counterfactual. Three additional randomization rejections did not yield positive net-value LCBs under that counterfactual; the randomization test addresses the sharp no-effect null, not the business profitability threshold.
+
+### Updated interpretation
+
+The evidence now supports at least two interacting failure sources:
+1. Nuisance-estimation error can shift policy-value estimates and create additional false actions.
+2. Empirical standard errors can understate conditional variance in the selected tail, especially for T/R policies under observed confounding.
+
+A small number of exact-null randomization extremes remain even with oracle nuisances and oracle conditional SE; the 6/100 randomization rejections are statistically compatible with a 5% test given the current sample size. No single cause explains every false action. The multiplier max-t procedure is not a remedy.
+
+### Next: v1.8 conditional-variance estimator comparison
+
+1. Add an evaluator-only Bernoulli plug-in conditional SE using estimated propensity and outcome nuisance predictions.
+2. Add an evaluator-only residual-based inverse-propensity conditional variance estimator.
+3. Compare both against the existing empirical sample SE and the oracle conditional-SE benchmark.
+4. Report joint coverage, exact-null false actions, selected-policy net value, and per-policy calibration across all six development mechanisms.
+5. Keep the current primary policy-selection rule unchanged during the comparison. Do not evaluate validation or locked-test mechanisms until the diagnostic protocol and precision plan are frozen.
+
 
 The conditional-randomization diagnostic tests the sharp no-effect null only. It does not establish coverage under non-null heterogeneous effects, hidden confounding, weak overlap, interference, or uncertainty from training and policy learning. The oracle conditional variance is a diagnostic benchmark, not a replacement estimator. All policy-value inference remains NOT VALIDATED; validation and locked-test mechanisms remain untouched; no customer targeting or production use is authorized.
