@@ -247,13 +247,44 @@ The evidence now supports at least two interacting failure sources:
 
 A small number of exact-null randomization extremes remain even with oracle nuisances and oracle conditional SE; the 6/100 randomization rejections are statistically compatible with a 5% test given the current sample size. No single cause explains every false action. The multiplier max-t procedure is not a remedy.
 
-### Next: v1.8 conditional-variance estimator comparison
+### v1.8.0 conditional-variance comparison — 50-replicate results
 
-1. Add an evaluator-only Bernoulli plug-in conditional SE using estimated propensity and outcome nuisance predictions.
-2. Add an evaluator-only residual-based inverse-propensity conditional variance estimator.
-3. Compare both against the existing empirical sample SE and the oracle conditional-SE benchmark.
-4. Report joint coverage, exact-null false actions, selected-policy net value, and per-policy calibration across all six development mechanisms.
-5. Keep the current primary policy-selection rule unchanged during the comparison. Do not evaluate validation or locked-test mechanisms until the diagnostic protocol and precision plan are frozen.
+The v1.8.0 development study completed successfully on 300 mechanism/replicate units (50 per mechanism), including 100 exact-null units. The artifact is `phase3-abstention-multiplier-seed-study-v1-8`, SHA-256 `3f427ab3afb6377a33ce2ef46b3cf627bc84389b6e4e75bf68add0411421a402`.
+
+| Variance method | Joint coverage | Exact-null false actions | One-sided 95% upper bound |
+|---|---:|---:|---:|
+| Existing empirical sample SE (Student-t/Bonferroni) | 277/300 = 92.3% | 8/100 = 8% | 14.0% |
+| Gaussian multiplier max-t | 275/300 = 91.7% | 9/100 = 9% | 15.2% |
+| Bernoulli model-based plug-in conditional SE | 283/300 = 94.3% | 7/100 = 7% | 12.7% |
+| Residual-IPW second-moment scale | 277/300 = 92.3% | 8/100 = 8% | 14.0% |
+| Oracle conditional-SE benchmark | 292/300 = 97.3% | 3/100 = 3% | 7.6% |
+
+The model-based plug-in estimator is the best deployable candidate tested so far, but its improvement is modest and its pooled 95% exact coverage interval is [91.1%, 96.7%]. It still has 5 false actions in 50 observed-null replicates and 90% joint coverage in both observed-null and observed-smooth mechanisms. The residual-IPW second-moment scale does not improve on the baseline. The oracle benchmark is diagnostic-only and not deployable; even it retains 3 false actions in 100 exact-null units.
+
+Per-mechanism 95% joint coverage:
+
+| Mechanism | Plug-in | Residual-IPW | Oracle conditional benchmark |
+|---|---:|---:|---:|
+| Randomized null | 48/50 (96%) | 48/50 (96%) | 48/50 (96%) |
+| Randomized constant | 49/50 (98%) | 49/50 (98%) | 50/50 (100%) |
+| Randomized smooth | 48/50 (96%) | 47/50 (94%) | 49/50 (98%) |
+| Observed null | 45/50 (90%) | 43/50 (86%) | 47/50 (94%) |
+| Observed constant | 48/50 (96%) | 45/50 (90%) | 49/50 (98%) |
+| Observed smooth | 45/50 (90%) | 45/50 (90%) | 49/50 (98%) |
+
+### v1.8.0 execution and CI
+
+- Five-replicate smoke workflow [49108992124](https://github.com/MMIR-DS/ecomopti/actions/runs/49108992124) passed.
+- Fifty-replicate development study [49108809838](https://github.com/MMIR-DS/ecomopti/actions/runs/49108809838) passed all simulation, protocol/evidence-boundary, summary, and artifact-upload steps.
+- Full CI on PR head `9ebf90a7ca967c326ec3d7aa2a5f4eb4fb7d1107`, workflow [49108992137](https://github.com/MMIR-DS/ecomopti/actions/runs/49108992137), passed all seven jobs: Python 3.9/3.11, artifact-populated Phase 1→2 integration, packaging, lint/coverage/dependency audit, Phase 5 API, and Phase 6 dashboard.
+
+### Updated diagnosis and next gate
+
+The plug-in variance estimator improves pooled coverage by about 2.0 percentage points versus the baseline and reduces exact-null false actions from 8 to 7. However, observed-null coverage remains 90%, so the principal failure is not resolved. Residual-IPW does not help. Oracle variance substantially improves coverage, especially for observed scenarios, which supports conditional-variance estimation as a meaningful part of the problem, but it does not eliminate all false actions.
+
+The next research question is whether the plug-in variance's remaining observed-null errors come from misspecified nuisance probabilities, selection-conditioned tail behavior, or finite-sample dependence between the fitted policy and score contributions. The current study uses fixed DGP parameters and a fixed Phase 1 covariate split; it is not confirmatory. The six development mechanisms do not include hidden-confounding or structural-nonoverlap stress tests, so no claim about those settings is supported.
+
+Keep primary policy selection unchanged while diagnosing. No validation or locked-test mechanisms, customer targeting, CRM export, campaign execution, or production use is authorized. All methods remain NOT VALIDATED.
 
 
 The conditional-randomization diagnostic tests the sharp no-effect null only. It does not establish coverage under non-null heterogeneous effects, hidden confounding, weak overlap, interference, or uncertainty from training and policy learning. The oracle conditional variance is a diagnostic benchmark, not a replacement estimator. All policy-value inference remains NOT VALIDATED; validation and locked-test mechanisms remain untouched; no customer targeting or production use is authorized.
