@@ -1,4 +1,4 @@
-"""Development-only risk-aware policy-value pilot, protocol version 1.1.0.
+"""Development-only risk-aware policy-value pilot, protocol version 1.3.0 reproducibility repeat.
 
 Policies are learned on a training split and evaluated on a disjoint factual
 sample. An honest sample-split DR/AIPW utility score is
