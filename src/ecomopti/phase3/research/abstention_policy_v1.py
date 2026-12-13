@@ -407,10 +407,6 @@ def run_abstention_policy_pilot(
                     -999.0 if assignment_intercept_value is None else assignment_intercept_value
                 ]),
             ]))
-            oracle_numeric_sha256 = _sha256_array(np.column_stack([
-                oracle[column].to_numpy(dtype=float)
-                for column in ("true_propensity", "true_p0", "true_p1", "true_delta_p", "hidden_u")
-            ]))
             policy_weights_sha256 = _sha256_array(
                 np.column_stack([policy_weights[kind] for kind in SUPPORTED_LEARNERS])
             )
@@ -430,6 +426,10 @@ def run_abstention_policy_pilot(
             # Evaluator-only oracle is first accessed after policy scores, bounds,
             # and selected policies have been fully determined.
             oracle = eval_generated["oracle"]
+            oracle_numeric_sha256 = _sha256_array(np.column_stack([
+                oracle[column].to_numpy(dtype=float)
+                for column in ("true_propensity", "true_p0", "true_p1", "true_delta_p", "hidden_u")
+            ]))
             true_null = bool(np.all(oracle["true_delta_p"].to_numpy(dtype=float) == 0.0))
             oracle_policy_metrics = {
                 kind: _summarize_oracle_policy(weights, oracle, eval_config)
