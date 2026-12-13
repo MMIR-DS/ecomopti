@@ -11,6 +11,7 @@ on:
       - src/ecomopti/phase3/research/estimators.py
       - src/ecomopti/phase3/research/simulator_v1.py
       - src/ecomopti/phase3/research/scenario_registry_v1.py
+      - tests/test_phase3_abstention_policy_v1.py
       - .github/workflows/phase3-abstention-policy-pilot-v1.yml
   workflow_dispatch:
 
@@ -41,6 +42,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
+
+      - name: Run abstention policy unit tests
+        env:
+          PYTHONPATH: src
+        run: python -m pytest tests/test_phase3_abstention_policy_v1.py -q
 
       - name: Generate Phase 1 covariate splits
         env:
