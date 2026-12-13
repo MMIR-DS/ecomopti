@@ -1,0 +1,428 @@
+"""Development-only risk-aware policy-value pilot.
+
+Policies are learned on a training split and evaluated on a disjoint factual
+sample. A cross-fitted-in-spirit (honest sample-split) DR/AIPW utility score is
+used for policy-value inference; simultaneous one-sided Bonferroni bounds
+include no-action as a known zero-value policy. Oracle data are evaluator-only.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Mapping, Optional
+
+import numpy as np
+import pandas as pd
+from scipy.stats import t as student_t
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
+
+from .estimators import MetaLearner, SUPPORTED_LEARNERS
+from .policy import fractional_top_k_weights
+from .scenario_registry_v1 import get_scenarios, make_config
+from .simulator_v1 import fit_simulator_calibration, generate_causal_dataset
+
+
+PRIMARY_CONFIDENCE_LEVEL = 0.95
+SENSITIVITY_CONFIDENCE_LEVELS = (0.90, 0.95, 0.99)
+PRIMARY_CAPACITY_FRACTION = 0.10
+NUISANCE_PROPENSITY_CLIP = (0.025, 0.975)
+NUISANCE_HGB_PARAMS = {
+    "learning_rate": 0.06,
+    "max_iter": 100,
+    "max_leaf_nodes": 15,
+    "min_samples_leaf": 20,
+    "l2_regularization": 1.0,
+    "early_stopping": False,
+}
+
+
+def _validate_confidence_levels(levels) -> tuple[float, ...]:
+    values = tuple(float(value) for value in levels)
+    if not values or len(set(values)) != len(values):
+        raise ValueError("confidence levels must be non-empty and unique")
+    if any(not 0.5 < value < 1.0 for value in values):
+        raise ValueError("confidence levels must be between 0.5 and 1")
+    return values
+
+
+def dr_incremental_utility_scores(
+    y, treatment, propensity, mu0, mu1, *, treatment_value: float,
+    treatment_cost: float, propensity_clip=NUISANCE_PROPENSITY_CLIP,
+) -> np.ndarray:
+    """AIPW score for value reduction (p0-p1) times value, less treatment cost."""
+    y = np.asarray(y, dtype=float).reshape(-1)
+    a = np.asarray(treatment, dtype=int).reshape(-1)
+    e = np.asarray(propensity, dtype=float).reshape(-1)
+    m0 = np.asarray(mu0, dtype=float).reshape(-1)
+    m1 = np.asarray(mu1, dtype=float).reshape(-1)
+    if not (y.shape == a.shape == e.shape == m0.shape == m1.shape):
+        raise ValueError("AIPW inputs must have identical shapes")
+    if y.size < 2 or not all(np.isfinite(v).all() for v in (y, a, e, m0, m1)):
+        raise ValueError("AIPW inputs must be finite and contain at least two rows")
+    if not np.isin(a, [0, 1]).all() or not np.isin(y, [0.0, 1.0]).all():
+        raise ValueError("AIPW requires binary treatment and outcome")
+    lower, upper = map(float, propensity_clip)
+    if not 0.0 < lower < upper < 1.0:
+        raise ValueError("propensity_clip must satisfy 0 < lower < upper < 1")
+    if treatment_value < 0.0 or treatment_cost < 0.0:
+        raise ValueError("treatment value and cost must be non-negative")
+    e = np.clip(e, lower, upper)
+    delta_score = (
+        m0 - m1
+        + (1 - a) * (y - m0) / (1.0 - e)
+        - a * (y - m1) / e
+    )
+    result = float(treatment_value) * delta_score - float(treatment_cost)
+    if not np.isfinite(result).all():
+        raise ValueError("AIPW utility scores must be finite")
+    return result
+
+
+def simultaneous_policy_value_bounds(
+    scores_by_policy: Mapping[str, np.ndarray],
+    *, confidence_level: float = PRIMARY_CONFIDENCE_LEVEL,
+) -> dict:
+    """One-sided Bonferroni simultaneous lower bounds for a fixed policy menu."""
+    if not scores_by_policy:
+        raise ValueError("at least one nonzero policy is required")
+    if not 0.5 < float(confidence_level) < 1.0:
+        raise ValueError("confidence_level must be between 0.5 and 1")
+    names = tuple(scores_by_policy)
+    arrays = {
+        name: np.asarray(scores_by_policy[name], dtype=float).reshape(-1)
+        for name in names
+    }
+    lengths = {len(values) for values in arrays.values()}
+    if len(lengths) != 1 or next(iter(lengths)) < 2:
+        raise ValueError("policy score arrays must have equal length of at least two")
+    if any(not np.isfinite(values).all() for values in arrays.values()):
+        raise ValueError("policy score arrays must be finite")
+    n = next(iter(lengths))
+    alpha = 1.0 - float(confidence_level)
+    critical = float(student_t.ppf(1.0 - alpha / len(names), df=n - 1))
+    result = {}
+    for name, values in arrays.items():
+        estimate = float(values.mean())
+        standard_error = float(values.std(ddof=1) / np.sqrt(n))
+        result[name] = {
+            "value_estimate_per_eligible": estimate,
+            "standard_error": standard_error,
+            "simultaneous_lcb_per_eligible": estimate - critical * standard_error,
+            "critical_value_bonferroni_one_sided": critical,
+            "n_evaluation_rows": n,
+            "family_size_nonzero_policies": len(names),
+            "confidence_level": float(confidence_level),
+            "method": "one_sided_student_t_bonferroni",
+        }
+    return result
+
+
+def _fit_policy_nuisance(X, A, Y, *, randomized_rate: Optional[float], seed: int):
+    if randomized_rate is None:
+        propensity_model = LogisticRegression(C=1.0, max_iter=3000, solver="lbfgs")
+        propensity_model.fit(X, A)
+    else:
+        propensity_model = None
+
+    outcome_models = {}
+    for arm in (0, 1):
+        arm_mask = A == arm
+        if int(arm_mask.sum()) < 20:
+            raise ValueError(f"insufficient nuisance training rows in arm {arm}")
+        model = HistGradientBoostingRegressor(
+            **NUISANCE_HGB_PARAMS, random_state=int(seed + arm)
+        )
+        model.fit(X[arm_mask], Y[arm_mask])
+        outcome_models[arm] = model
+
+    def predict(x_eval):
+        if randomized_rate is None:
+            raw_e = propensity_model.predict_proba(x_eval)[:, 1]
+        else:
+            raw_e = np.full(len(x_eval), float(randomized_rate), dtype=float)
+        mu0 = np.clip(outcome_models[0].predict(x_eval), 0.0, 1.0)
+        mu1 = np.clip(outcome_models[1].predict(x_eval), 0.0, 1.0)
+        return raw_e, mu0, mu1
+
+    return predict
+
+
+def _policy_weights(predicted_tau, treatment_value, treatment_cost, capacity):
+    score = -np.asarray(predicted_tau, dtype=float).reshape(-1) * treatment_value - treatment_cost
+    if not np.isfinite(score).all():
+        raise ValueError("learner policy scores must be finite")
+    eligible = np.flatnonzero(score > 0.0)
+    weights = np.zeros(len(score), dtype=float)
+    if len(eligible):
+        k = min(int(capacity), len(eligible))
+        weights[eligible] = fractional_top_k_weights(score[eligible], k, largest=True)
+    return weights
+
+
+def _summarize_oracle_policy(weights, oracle, config):
+    delta = oracle["true_delta_p"].to_numpy(dtype=float)
+    net = oracle["true_incremental_net_value"].to_numpy(dtype=float)
+    selected = float(weights.sum())
+    return {
+        "true_expected_incremental_value_total": float(np.dot(weights, net)),
+        "true_expected_incremental_value_per_eligible": float(np.dot(weights, net) / len(weights)),
+        "selected_fraction": float(selected / len(weights)),
+        "harmful_fraction_selected": (
+            float(np.dot(weights, (delta < 0.0).astype(float)) / selected)
+            if selected > 0.0 else 0.0
+        ),
+        "selected_count": selected,
+    }
+
+
+def run_abstention_policy_pilot(
+    covariates: pd.DataFrame,
+    *,
+    id_column: str,
+    selected_config_path: Path | str,
+    replicates: int = 5,
+    split_seed: int = 20261215,
+    confidence_levels=SENSITIVITY_CONFIDENCE_LEVELS,
+    output_path: Optional[Path | str] = None,
+) -> dict:
+    """Run development-only sample-split policy-value pilot; never requests validation."""
+    if not isinstance(covariates, pd.DataFrame) or covariates.empty:
+        raise ValueError("covariates must be a non-empty DataFrame")
+    if id_column not in covariates:
+        raise ValueError(f"missing id column: {id_column}")
+    if isinstance(replicates, bool) or not isinstance(replicates, int) or replicates < 2:
+        raise ValueError("replicates must be an integer of at least 2")
+    levels = _validate_confidence_levels(confidence_levels)
+    if PRIMARY_CONFIDENCE_LEVEL not in levels:
+        raise ValueError("the agreed 95% primary confidence level must be included")
+    forbidden = {id_column, "E", "T", "Churn", "A", "Y"}
+    feature_columns = [c for c in covariates.columns if c not in forbidden]
+    if not feature_columns:
+        raise ValueError("no pre-treatment feature columns remain")
+    if any(str(c).startswith(("true_", "oracle_", "synthetic_")) for c in feature_columns):
+        raise ValueError("oracle/economic columns are forbidden in covariates")
+    values = covariates[feature_columns].to_numpy(dtype=float)
+    if not np.isfinite(values).all():
+        raise ValueError("covariates must be finite numeric features")
+    if covariates[id_column].isna().any() or covariates[id_column].astype(str).duplicated().any():
+        raise ValueError("customer identifiers must be non-null and unique")
+
+    train_frame, eval_frame = train_test_split(
+        covariates.reset_index(drop=True),
+        test_size=0.35,
+        random_state=int(split_seed),
+        shuffle=True,
+    )
+    train_frame = train_frame.reset_index(drop=True)
+    eval_frame = eval_frame.reset_index(drop=True)
+    train_ids = set(train_frame[id_column].astype(str))
+    eval_ids = set(eval_frame[id_column].astype(str))
+    if train_ids.intersection(eval_ids):
+        raise AssertionError("policy training and evaluation customers must be disjoint")
+
+    frozen = json.loads(Path(selected_config_path).read_text(encoding="utf-8"))
+    if frozen.get("confirmatory") is not False or frozen.get("decision_grade") is not False:
+        raise ValueError("selected learner manifest must remain exploratory")
+    configs = frozen.get("learner_configurations", {})
+    if set(configs) != set(SUPPORTED_LEARNERS):
+        raise ValueError("selected learner manifest must contain S/T/X/R/DR")
+    learner_overrides = {}
+    for kind, config in configs.items():
+        params = {}
+        for key, group in (
+            ("hist_gradient_boosting", "hist_gradient_boosting"),
+            ("propensity_logistic", "propensity_logistic"),
+            ("propensity_clip", "propensity_clip"),
+        ):
+            if config.get(key) is not None:
+                params[group] = config[key]
+        if params:
+            learner_overrides[kind] = params
+
+    scenario_specs = get_scenarios("development")
+    rows = []
+    for scenario_index, spec in enumerate(scenario_specs):
+        for replicate in range(replicates):
+            seed = 20261220 + scenario_index * 100_003 + replicate * 10_007
+            train_config = make_config(spec, seed=seed)
+            calibration = fit_simulator_calibration(
+                train_frame, train_config, id_column=id_column
+            )
+            train_generated = generate_causal_dataset(
+                train_frame, train_config, id_column=id_column, calibration=calibration
+            )
+            train_factual = train_generated["factual"]
+            X_train = train_factual.loc[:, feature_columns].to_numpy(dtype=float)
+            A_train = train_factual["A"].to_numpy(dtype=int)
+            Y_train = train_factual["Y"].to_numpy(dtype=int)
+
+            learner_models = {}
+            for learner_index, kind in enumerate(SUPPORTED_LEARNERS):
+                model = MetaLearner(
+                    kind,
+                    random_state=20261230 + scenario_index * 101 + replicate * 17 + learner_index * 101,
+                    learner_params=learner_overrides.get(kind),
+                )
+                model.fit(X_train, A_train, Y_train)
+                learner_models[kind] = model
+
+            randomized_rate = (
+                float(train_config.assignment_rate)
+                if spec.assignment_regime == "randomized" else None
+            )
+            nuisance_predict = _fit_policy_nuisance(
+                X_train, A_train, Y_train,
+                randomized_rate=randomized_rate,
+                seed=seed + 300,
+            )
+
+            eval_config = make_config(spec, seed=seed + 5_000_003)
+            eval_generated = generate_causal_dataset(
+                eval_frame, eval_config, id_column=id_column, calibration=calibration
+            )
+            eval_factual = eval_generated["factual"]
+            X_eval = eval_factual.loc[:, feature_columns].to_numpy(dtype=float)
+
+            # Construct every policy and its held-out predictions before oracle access.
+            policy_weights = {
+                kind: _policy_weights(
+                    model.effect(X_eval),
+                    eval_config.treatment_value,
+                    eval_config.treatment_cost,
+                    max(1, int(np.floor(len(X_eval) * PRIMARY_CAPACITY_FRACTION))),
+                )
+                for kind, model in learner_models.items()
+            }
+            e_hat, mu0, mu1 = nuisance_predict(X_eval)
+            dr_scores = dr_incremental_utility_scores(
+                eval_factual["Y"].to_numpy(dtype=int),
+                eval_factual["A"].to_numpy(dtype=int),
+                e_hat, mu0, mu1,
+                treatment_value=eval_config.treatment_value,
+                treatment_cost=eval_config.treatment_cost,
+            )
+            weighted_scores = {
+                kind: weights * dr_scores
+                for kind, weights in policy_weights.items()
+            }
+            bounds_by_level = {
+                str(level): simultaneous_policy_value_bounds(
+                    weighted_scores, confidence_level=level
+                )
+                for level in levels
+            }
+
+            # No-action is a known policy with exact incremental value and LCB zero.
+            selected_by_level = {}
+            for level in levels:
+                bounds = bounds_by_level[str(level)]
+                best_kind = max(
+                    SUPPORTED_LEARNERS,
+                    key=lambda kind: bounds[kind]["simultaneous_lcb_per_eligible"],
+                )
+                best_lcb = bounds[best_kind]["simultaneous_lcb_per_eligible"]
+                selected_by_level[str(level)] = (
+                    best_kind if best_lcb > 0.0 else "no_action"
+                )
+
+            # Evaluator-only oracle is first accessed after policy scores, bounds,
+            # and selected policies have been fully determined.
+            oracle = eval_generated["oracle"]
+            true_null = bool(np.all(oracle["true_delta_p"].to_numpy(dtype=float) == 0.0))
+            oracle_policy_metrics = {
+                kind: _summarize_oracle_policy(weights, oracle, eval_config)
+                for kind, weights in policy_weights.items()
+            }
+            for level, selected_kind in selected_by_level.items():
+                selected_weights = (
+                    np.zeros(len(X_eval), dtype=float)
+                    if selected_kind == "no_action" else policy_weights[selected_kind]
+                )
+                selected_metrics = _summarize_oracle_policy(
+                    selected_weights, oracle, eval_config
+                )
+                rows.append({
+                    "scenario_id": spec.scenario_id,
+                    "partition": spec.partition,
+                    "replicate": replicate,
+                    "data_seed": seed,
+                    "evaluation_seed": seed + 5_000_003,
+                    "model_seed_base": 20261230 + scenario_index * 101 + replicate * 17,
+                    "confidence_level": float(level),
+                    "primary_confidence_level": PRIMARY_CONFIDENCE_LEVEL,
+                    "selected_policy": selected_kind,
+                    "selected_policy_lcb": (
+                        0.0 if selected_kind == "no_action"
+                        else bounds_by_level[level][selected_kind]["simultaneous_lcb_per_eligible"]
+                    ),
+                    "exact_null": true_null,
+                    "selected_nonzero_policy": selected_kind != "no_action",
+                    "selected_policy_oracle": selected_metrics,
+                    "candidate_policy_oracle": oracle_policy_metrics,
+                    "candidate_policy_bounds": bounds_by_level[level],
+                    "n_train": int(len(X_train)),
+                    "n_evaluation": int(len(X_eval)),
+                    "training_evaluation_ids_disjoint": True,
+                    "locked_test_generated": False,
+                    "validation_generated": False,
+                    "oracle_training_leakage": False,
+                })
+            del train_generated, eval_generated, learner_models
+
+    null_rows = [
+        row for row in rows
+        if row["confidence_level"] == PRIMARY_CONFIDENCE_LEVEL and row["exact_null"]
+    ]
+    selected_rows = [
+        row for row in rows if row["confidence_level"] == PRIMARY_CONFIDENCE_LEVEL
+    ]
+    report = {
+        "protocol_version": "1.0.0",
+        "status": "development_only_abstention_policy_pilot",
+        "decision_grade": False,
+        "confirmatory": False,
+        "primary_confidence_level": PRIMARY_CONFIDENCE_LEVEL,
+        "sensitivity_confidence_levels": list(levels),
+        "simultaneous_bound_method": "one_sided_student_t_bonferroni",
+        "family_size_nonzero_policies": len(SUPPORTED_LEARNERS),
+        "policy_menu": ["no_action", *SUPPORTED_LEARNERS],
+        "capacity_fraction": PRIMARY_CAPACITY_FRACTION,
+        "replicates_per_development_mechanism": replicates,
+        "development_scenario_ids": [spec.scenario_id for spec in scenario_specs],
+        "validation_generated": False,
+        "locked_test_generated": False,
+        "oracle_training_leakage": False,
+        "training_evaluation_customers_disjoint": True,
+        "primary_null_false_action_rate": (
+            float(np.mean([row["selected_nonzero_policy"] for row in null_rows]))
+            if null_rows else None
+        ),
+        "primary_null_replicates": len(null_rows),
+        "primary_selected_nonzero_rate": (
+            float(np.mean([row["selected_nonzero_policy"] for row in selected_rows]))
+            if selected_rows else None
+        ),
+        "replicate_results": rows,
+        "limitations": [
+            "Exploratory development-only pilot; not a confirmatory or decision-grade risk guarantee.",
+            "The 95% family-wise confidence level is the user-approved primary setting; 90% and 99% are sensitivity checks.",
+            "Bonferroni bounds are based on a Student-t approximation to held-out DR score means; coverage must be assessed across many independent replicates.",
+            "Nuisance models are trained on a disjoint sample; this is honest sample splitting, not K-fold cross-fitting.",
+            "Randomized scenarios use their known design propensity; observed-confounding scenarios estimate propensity with logistic regression.",
+            "Evaluation inference is conditional on the fixed Phase 1 covariate split; no independent covariate-population axis is introduced.",
+            "The development registry contains no hidden-confounding or structural-nonoverlap scenarios; these remain important stress tests.",
+            "Oracle truth is evaluator-only and is accessed only after policy selection.",
+            "Doubly robust estimation does not solve unmeasured confounding or positivity violations.",
+            "Synthetic treatment value and cost are assumptions, not observed commercial economics.",
+        ],
+    }
+    if output_path is not None:
+        output = Path(output_path)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(
+            json.dumps(report, indent=2, sort_keys=True, allow_nan=False),
+            encoding="utf-8",
+        )
+    return report
