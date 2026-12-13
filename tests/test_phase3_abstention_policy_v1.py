@@ -178,5 +178,9 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
         row["nuisance_diagnostics"]["used_for_policy_selection"] is False
         for row in report["replicate_results"]
     )
+    assert all(
+        row["reproducibility_hashes"]["policy_predictions_sha256"]
+        for row in report["replicate_results"]
+    )
     assert "oracle_nuisance_lower_bound_coverage_by_confidence_and_scenario" in report
     assert output_path.is_file()
