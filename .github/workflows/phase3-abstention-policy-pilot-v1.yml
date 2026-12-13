@@ -1,0 +1,130 @@
+name: Phase 3 development abstention policy pilot
+
+on:
+  push:
+    branches:
+      - research/phase3-hyperparameter-tuning-v1
+    paths:
+      - configs/phase3_tuning_selected_v1.json
+      - scripts/run_phase3_abstention_policy_pilot_v1.py
+      - src/ecomopti/phase3/research/abstention_policy_v1.py
+      - src/ecomopti/phase3/research/estimators.py
+      - src/ecomopti/phase3/research/simulator_v1.py
+      - src/ecomopti/phase3/research/scenario_registry_v1.py
+      - .github/workflows/phase3-abstention-policy-pilot-v1.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase3-abstention-policy-pilot-v1
+  cancel-in-progress: false
+
+jobs:
+  development-pilot:
+    name: Run 95% primary policy-value LCB pilot
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Generate Phase 1 covariate splits
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+
+      - name: Run development-only abstention policy pilot
+        env:
+          PYTHONPATH: src
+        run: |
+          python scripts/run_phase3_abstention_policy_pilot_v1.py             --replicates 5             --output reports/phase3/abstention_policy_v1/pilot.json
+
+      - name: Verify primary setting and evidence boundaries
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("reports/phase3/abstention_policy_v1/pilot.json").read_text())
+          assert report["status"] == "development_only_abstention_policy_pilot"
+          assert report["decision_grade"] is False
+          assert report["confirmatory"] is False
+          assert report["primary_confidence_level"] == 0.95
+          assert report["sensitivity_confidence_levels"] == [0.9, 0.95, 0.99]
+          assert report["validation_generated"] is False
+          assert report["locked_test_generated"] is False
+          assert report["oracle_training_leakage"] is False
+          assert report["training_evaluation_customers_disjoint"] is True
+          assert report["primary_null_replicates"] == 15
+          assert len(report["replicate_results"]) == 6 * 5 * 3
+          assert {row["scenario_id"] for row in report["replicate_results"]} == set(report["development_scenario_ids"])
+          assert all(row["training_evaluation_ids_disjoint"] for row in report["replicate_results"])
+          assert all(row["validation_generated"] is False and row["locked_test_generated"] is False for row in report["replicate_results"])
+          print("Development-only abstention pilot passed evidence-boundary assertions.")
+          PY
+
+      - name: Add pilot summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path("reports/phase3/abstention_policy_v1/pilot.json")
+          if not path.is_file():
+              print("No pilot report was produced.")
+              raise SystemExit(0)
+          report = json.loads(path.read_text())
+          lines = [
+              "## Development-only abstention policy pilot",
+              "",
+              "**Exploratory only; no confirmatory thresholds or targeting authorization.**",
+              "",
+              f"- Primary simultaneous confidence level: {report['primary_confidence_level']:.0%}",
+              f"- Sensitivity levels: {report['sensitivity_confidence_levels']}",
+              f"- Development mechanisms: {report['development_scenario_ids']}",
+              f"- Replicates per mechanism: {report['replicates_per_development_mechanism']}",
+              f"- Exact-null false-action frequency: {report['primary_null_false_action_rate']}",
+              f"- Locked-test generated: {report['locked_test_generated']}",
+              "",
+              "| Mechanism | Confidence | Selected policy | LCB / eligible | Oracle value / eligible | Harm fraction |",
+              "|---|---:|---|---:|---:|---:|",
+          ]
+          for row in report["replicate_results"]:
+              if row["confidence_level"] != 0.95:
+                  continue
+              metric = row["selected_policy_oracle"]
+              lines.append(
+                  f"| {row['scenario_id']} | 95% | {row['selected_policy']} | "
+                  f"{row['selected_policy_lcb']:.6f} | "
+                  f"{metric['true_expected_incremental_value_per_eligible']:.6f} | "
+                  f"{metric['harmful_fraction_selected']:.3f} |"
+              )
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+
+      - name: Upload pilot report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phase3-abstention-policy-pilot-v1
+          path: reports/phase3/abstention_policy_v1/
+          if-no-files-found: warn
+          retention-days: 14
