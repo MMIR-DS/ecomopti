@@ -60,7 +60,7 @@ This differs from the first v1.1 run, which selected no nonzero policy at 95%. T
 - SHA-256 hashes are recorded for the source covariates, train/evaluation splits, factual simulator draws, oracle evaluation data, learner predictions, policy weights, and DR scores.
 - The next v1.2 run is a reproducibility audit. The same code and seeds must reproduce these hashes and policy metrics before any alternative confidence method is judged.
 
-## 6. Next method to test
+## 6. Coverage summary
 
 Across the 30 scenario/learner cells × 5 replicates at 95%:
 - Estimated-nuisance bounds covered 149/150 candidate policy values (99.3%).
@@ -74,15 +74,15 @@ Mean nuisance errors in the observed-smooth mechanism were:
 - Control outcome-regression MAE: 0.0752.
 - Treated outcome-regression MAE: 0.1027.
 
-## 4. Interpretation
+## 7. Interpretation
 
 1. The approved 95% rule abstained in every run, but the sample is too small to establish either false-action control or useful power.
 2. The 90% sensitivity selected one policy whose oracle value was negative.
 3. The observed-smooth R lower bound exceeded the true policy value even under oracle nuisance functions. Improving propensity fitting alone cannot resolve this failure.
 4. The simple Student-t/Bonferroni approximation should not be treated as a calibrated 95% guarantee. The effective policy is a top-10% subset, so score contributions are sparse and potentially heavy-tailed.
-5. The v1.0 run's one 95% nonzero selection was not reproduced in v1.1; however, v1.1 still found a lower-bound coverage miss in the same scenario/replicate cell. A repeat run is being used to check reproducibility.
+5. The first v1.1 run's selection result was not reproduced by the repeat run; the repeat reproduced the v1.0 false-positive selection. This run-to-run discrepancy is unresolved and is being addressed with the v1.2 single-thread and hash controls.
 
-## 6. Next method to test
+## 8. Next method to test
 
 Keep 95% as the primary comparison level, but do not use the current Student-t/Bonferroni result as a safety gate. Next compare:
 - Current one-sided Student-t/Bonferroni bounds.
