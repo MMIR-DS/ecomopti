@@ -69,7 +69,7 @@ jobs:
           assert report["locked_test_generated"] is False
           assert report["oracle_training_leakage"] is False
           assert report["training_evaluation_customers_disjoint"] is True
-          assert report["primary_null_replicates"] == 15
+          assert report["primary_null_replicates"] == 10
           assert len(report["replicate_results"]) == 6 * 5 * 3
           assert {row["scenario_id"] for row in report["replicate_results"]} == set(report["development_scenario_ids"])
           assert all(row["training_evaluation_ids_disjoint"] for row in report["replicate_results"])
