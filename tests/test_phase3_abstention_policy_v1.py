@@ -235,7 +235,7 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
         report["multiplier_bootstrap_settings"]["method"]
         == "gaussian_multiplier_max_t"
     )
-    assert report["multiplier_bootstrap_settings"]["n_bootstrap"] == 2000
+    assert report["multiplier_bootstrap_settings"]["n_bootstrap"] == 9999
     assert len(report["replicate_results"]) == 6 * 2
     assert report["validation_generated"] is False
     assert report["locked_test_generated"] is False
