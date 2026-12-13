@@ -430,6 +430,66 @@ def oracle_conditional_policy_standard_error(
     return float(np.sqrt(np.sum(np.square(w) * variance_total) / (w.size ** 2)))
 
 
+def model_based_conditional_policy_standard_error(
+    weights, propensity, mu0, mu1, *, treatment_value: float
+) -> float:
+    """Plug-in Bernoulli conditional SE using estimated e, mu0, and mu1."""
+    w = np.asarray(weights, dtype=float).reshape(-1)
+    e = np.asarray(propensity, dtype=float).reshape(-1)
+    control = np.asarray(mu0, dtype=float).reshape(-1)
+    treated = np.asarray(mu1, dtype=float).reshape(-1)
+    if not (w.shape == e.shape == control.shape == treated.shape):
+        raise ValueError("model-based variance inputs must have identical shapes")
+    if w.size < 2 or not all(
+        np.isfinite(value).all() for value in (w, e, control, treated)
+    ):
+        raise ValueError("model-based variance inputs must be finite and contain at least two rows")
+    if ((w < 0.0) | (w > 1.0)).any() or ((e <= 0.0) | (e >= 1.0)).any():
+        raise ValueError("weights must be in [0,1] and propensities strictly inside (0,1)")
+    if ((control < 0.0) | (control > 1.0)).any() or ((treated < 0.0) | (treated > 1.0)).any():
+        raise ValueError("estimated outcome probabilities must lie in [0,1]")
+    if not np.isfinite(treatment_value) or treatment_value < 0.0:
+        raise ValueError("treatment_value must be finite and non-negative")
+    variance_delta = (
+        control * (1.0 - control) / (1.0 - e)
+        + treated * (1.0 - treated) / e
+    )
+    variance_total = float(treatment_value) ** 2 * variance_delta
+    return float(np.sqrt(np.sum(np.square(w) * variance_total) / (w.size ** 2)))
+
+
+def residual_ipw_second_moment_policy_standard_error(
+    weights, treatment, outcome, propensity, mu0, mu1, *, treatment_value: float
+) -> float:
+    """IPW residual second-moment scale; conservative when nuisance means are misspecified."""
+    w = np.asarray(weights, dtype=float).reshape(-1)
+    a = np.asarray(treatment, dtype=int).reshape(-1)
+    y = np.asarray(outcome, dtype=float).reshape(-1)
+    e = np.asarray(propensity, dtype=float).reshape(-1)
+    control = np.asarray(mu0, dtype=float).reshape(-1)
+    treated = np.asarray(mu1, dtype=float).reshape(-1)
+    if not (w.shape == a.shape == y.shape == e.shape == control.shape == treated.shape):
+        raise ValueError("residual variance inputs must have identical shapes")
+    if w.size < 2 or not all(
+        np.isfinite(value).all() for value in (w, a, y, e, control, treated)
+    ):
+        raise ValueError("residual variance inputs must be finite and contain at least two rows")
+    if not np.isin(a, [0, 1]).all() or not np.isin(y, [0.0, 1.0]).all():
+        raise ValueError("residual variance estimator requires binary treatment and outcome")
+    if ((w < 0.0) | (w > 1.0)).any() or ((e <= 0.0) | (e >= 1.0)).any():
+        raise ValueError("weights must be in [0,1] and propensities strictly inside (0,1)")
+    if ((control < 0.0) | (control > 1.0)).any() or ((treated < 0.0) | (treated > 1.0)).any():
+        raise ValueError("estimated outcome probabilities must lie in [0,1]")
+    if not np.isfinite(treatment_value) or treatment_value < 0.0:
+        raise ValueError("treatment_value must be finite and non-negative")
+    residual_second_moment = (
+        (1 - a) * np.square(y - control) / np.square(1.0 - e)
+        + a * np.square(y - treated) / np.square(e)
+    )
+    variance_proxy = float(treatment_value) ** 2 * residual_second_moment
+    return float(np.sqrt(np.sum(np.square(w) * variance_proxy) / (w.size ** 2)))
+
+
 def select_policy_with_abstention(bounds: Mapping[str, Mapping]) -> str:
     """Choose the largest simultaneous LCB, abstaining unless it is positive."""
     if not bounds:
