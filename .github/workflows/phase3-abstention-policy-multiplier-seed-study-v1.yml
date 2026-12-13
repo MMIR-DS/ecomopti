@@ -68,7 +68,7 @@ jobs:
               Path("reports/phase3/abstention_policy_multiplier_seed_study_v1/pilot.json").read_text()
           )
           assert report["status"] == "development_only_abstention_policy_pilot"
-          assert report["protocol_version"] == "1.6.0"
+          assert report["protocol_version"] == "1.7.0"
           assert report["decision_grade"] is False
           assert report["confirmatory"] is False
           assert report["replicates_per_development_mechanism"] == 50
@@ -82,6 +82,8 @@ jobs:
           assert report["training_evaluation_customers_disjoint"] is True
           assert report["multiplier_bootstrap_settings"]["method"] == "gaussian_multiplier_max_t"
           assert report["multiplier_bootstrap_settings"]["n_bootstrap"] == 9999
+          assert report["conditional_randomization_settings"]["n_draws_per_exact_null_replicate"] == 1999
+          assert report["exact_null_conditional_randomization"]["replicates"] == 100
           assert report["seed_design"]["parameter_uncertainty_assessed"] is False
 
           controls = report["runtime_versions"]["cpu_feature_controls"]
@@ -114,10 +116,19 @@ jobs:
                   manifest["calibration_seed"],
                   manifest["nuisance_model_seed"],
                   manifest["multiplier_bootstrap_seed"],
+                  manifest["conditional_randomization_seed"],
                   *manifest["learner_random_states"].values(),
               ]
-              assert len(seeds) == 10
-              assert len(set(seeds)) == 10
+              assert len(seeds) == 11
+              assert len(set(seeds)) == 11
+              if row["exact_null"]:
+                  diagnostic = row["conditional_randomization_test"]
+                  assert diagnostic["method"] == "conditional_randomization_max_t_sharp_null"
+                  assert diagnostic["null_hypothesis"] == "sharp_no_effect"
+                  assert diagnostic["n_draws"] == 1999
+                  assert "conditional_randomization_max_t_sha256" in row["reproducibility_hashes"]
+              else:
+                  assert row["conditional_randomization_test"] is None
 
           assert "joint_lower_bound_coverage_by_confidence_and_scenario" in report
           assert "multiplier_joint_lower_bound_coverage_by_confidence_and_scenario" in report
@@ -174,6 +185,14 @@ jobs:
           student_null_false = round(
               report["primary_null_false_action_rate"] * student_null_n
           )
+          randomization_rows = [
+              row for row in report["replicate_results"]
+              if row["confidence_level"] == 0.95 and row["exact_null"]
+          ]
+          randomization_rejects = sum(
+              row["conditional_randomization_test"]["reject_at_confidence"]
+              for row in randomization_rows
+          )
           multiplier_null_n = report["multiplier_primary_null_replicates"]
           multiplier_null_false = round(
               report["multiplier_primary_null_false_action_rate"] * multiplier_null_n
@@ -197,6 +216,30 @@ jobs:
               "",
               f"- Student-t/Bonferroni: {student_null_false}/{student_null_n}; one-sided 95% exact upper bound {cp_upper_one_sided(student_null_false, student_null_n):.3f}",
               f"- Multiplier max-t: {multiplier_null_false}/{multiplier_null_n}; one-sided 95% exact upper bound {cp_upper_one_sided(multiplier_null_false, multiplier_null_n):.3f}",
+              "",
+              "## Exact-null conditional-randomization falsification",
+              "",
+              f"- Conditional max-t randomization test: {randomization_rejects}/{len(randomization_rows)} rejections; one-sided 95% exact upper bound {cp_upper_one_sided(randomization_rejects, len(randomization_rows)):.3f}",
+              f"- Randomization draws per exact-null replicate: {report['conditional_randomization_settings']['n_draws_per_exact_null_replicate']}",
+              "",
+              "| Exact-null mechanism | Rejections | Replicates |",
+              "|---|---:|---:|",
+              *[
+                  f"| {scenario} | {sum(row['conditional_randomization_test']['reject_at_confidence'] for row in randomization_rows if row['scenario_id'] == scenario)} | {sum(row['scenario_id'] == scenario for row in randomization_rows)} |"
+                  for scenario in report["development_scenario_ids"]
+                  if any(row["scenario_id"] == scenario for row in randomization_rows)
+              ],
+              "",
+              "## Oracle conditional-variance diagnostics",
+              "",
+              "| Mechanism | Policy | Mean sample SE / oracle conditional SE | Mean effective selected n |",
+              "|---|---|---:|---:|",
+              *[
+                  f"| {scenario} | {policy} | {np.mean([row['nuisance_diagnostics']['oracle_conditional_variance_diagnostics'][policy]['sample_to_oracle_conditional_se_ratio'] for row in report['replicate_results'] if row['scenario_id'] == scenario and row['confidence_level'] == 0.95 and row['nuisance_diagnostics']['oracle_conditional_variance_diagnostics'][policy]['sample_to_oracle_conditional_se_ratio'] is not None]):.3f} | {np.mean([row['nuisance_diagnostics']['oracle_conditional_variance_diagnostics'][policy]['effective_selected_sample_size'] for row in report['replicate_results'] if row['scenario_id'] == scenario and row['confidence_level'] == 0.95]):.1f} |"
+                  for scenario in report["development_scenario_ids"]
+                  for policy in ("s", "t", "x", "r", "dr")
+                  if any(row["scenario_id"] == scenario and row["confidence_level"] == 0.95 and row["nuisance_diagnostics"]["oracle_conditional_variance_diagnostics"][policy]["sample_to_oracle_conditional_se_ratio"] is not None for row in report["replicate_results"])
+              ],
               "",
               "## Per-mechanism results at 95%",
               "",
