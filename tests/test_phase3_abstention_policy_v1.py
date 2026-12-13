@@ -312,6 +312,7 @@ def test_exact_null_conditional_randomization_max_t_is_reproducible():
     )
     assert first == second
     assert first["null_hypothesis"] == "sharp_no_effect"
+    assert first["variance_source"] == "exact_conditional_randomization_variance_given_X_and_Y"
     assert first["active_policy_count"] == 2
     assert 0.0 <= first["p_value"] <= 1.0
     assert len(first["max_t_sha256"]) == 64
