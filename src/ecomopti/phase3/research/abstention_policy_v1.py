@@ -940,6 +940,90 @@ def run_abstention_policy_pilot(
                 "oracle_diagnostic_only": True,
                 "used_for_policy_selection": False,
             }
+            conditional_variance_method_names = (
+                "model_based_plugin",
+                "residual_ipw_second_moment",
+                "oracle_conditional_benchmark",
+            )
+            conditional_se_by_method = {
+                "model_based_plugin": {},
+                "residual_ipw_second_moment": {},
+                "oracle_conditional_benchmark": {},
+            }
+            for kind, weights in policy_weights.items():
+                conditional_se_by_method["model_based_plugin"][kind] = (
+                    model_based_conditional_policy_standard_error(
+                        weights,
+                        e_hat,
+                        mu0,
+                        mu1,
+                        treatment_value=eval_config.treatment_value,
+                    )
+                )
+                conditional_se_by_method["residual_ipw_second_moment"][kind] = (
+                    residual_ipw_second_moment_policy_standard_error(
+                        weights,
+                        eval_a,
+                        eval_y,
+                        e_hat,
+                        mu0,
+                        mu1,
+                        treatment_value=eval_config.treatment_value,
+                    )
+                )
+                conditional_se_by_method["oracle_conditional_benchmark"][kind] = (
+                    oracle_conditional_variance_diagnostics[kind][
+                        "oracle_conditional_standard_error"
+                    ]
+                )
+
+            conditional_variance_bounds_by_level = {}
+            for level in levels:
+                level_key = str(level)
+                method_bounds = {}
+                for method_name in conditional_variance_method_names:
+                    policy_bounds = {}
+                    for kind in SUPPORTED_LEARNERS:
+                        base = (
+                            oracle_nuisance_bounds[level_key][kind]
+                            if method_name == "oracle_conditional_benchmark"
+                            else bounds_by_level[level_key][kind]
+                        )
+                        estimate = float(base["value_estimate_per_eligible"])
+                        critical_value = float(
+                            base["critical_value_bonferroni_one_sided"]
+                        )
+                        standard_error = float(
+                            conditional_se_by_method[method_name][kind]
+                        )
+                        lower_bound = estimate - critical_value * standard_error
+                        true_value = float(
+                            oracle_policy_metrics[kind][
+                                "true_expected_incremental_value_per_eligible"
+                            ]
+                        )
+                        policy_bounds[kind] = {
+                            "method": method_name,
+                            "confidence_level": float(level),
+                            "value_estimate_per_eligible": estimate,
+                            "standard_error": standard_error,
+                            "critical_value_bonferroni_one_sided": critical_value,
+                            "simultaneous_lcb_per_eligible": float(lower_bound),
+                            "true_value_per_eligible": true_value,
+                            "covers_true_value": bool(lower_bound <= true_value),
+                            "positive_lcb": bool(lower_bound > 0.0),
+                        }
+                    method_bounds[method_name] = policy_bounds
+                conditional_variance_bounds_by_level[level_key] = method_bounds
+
+            conditional_variance_standard_errors_sha256 = _sha256_array(
+                np.asarray([
+                    conditional_se_by_method[method_name][kind]
+                    for method_name in conditional_variance_method_names
+                    for kind in SUPPORTED_LEARNERS
+                ], dtype=float)
+            )
+
             for level, selected_kind in selected_by_level.items():
                 selected_weights = (
                     np.zeros(len(X_eval), dtype=float)
@@ -994,6 +1078,9 @@ def run_abstention_policy_pilot(
                     "multiplier_bootstrap_metadata": multiplier_inference["metadata"],
                     "nuisance_diagnostics": nuisance_diagnostics,
                     "conditional_randomization_test": conditional_randomization_test,
+                    "candidate_policy_bounds_conditional_variance": (
+                        conditional_variance_bounds_by_level[str(level)]
+                    ),
                     "reproducibility_hashes": {
                         "covariates_sha256": covariates_sha256,
                         "train_covariates_sha256": train_covariates_sha256,
@@ -1026,6 +1113,9 @@ def run_abstention_policy_pilot(
                         "nuisance_predictions_sha256": nuisance_predictions_sha256,
                         "nuisance_prediction_hashes_by_component": nuisance_prediction_hashes_by_component,
                         "multiplier_max_t_sha256": multiplier_inference["metadata"]["max_t_sha256"],
+                        "conditional_variance_standard_errors_sha256": (
+                            conditional_variance_standard_errors_sha256
+                        ),
                         **({
                             "conditional_randomization_max_t_sha256": conditional_randomization_test["max_t_sha256"]
                         } if conditional_randomization_test is not None else {}),
@@ -1053,8 +1143,53 @@ def run_abstention_policy_pilot(
     multiplier_selected_rows = [
         row for row in rows if row["confidence_level"] == PRIMARY_CONFIDENCE_LEVEL
     ]
+    conditional_variance_method_names = [
+        "model_based_plugin",
+        "residual_ipw_second_moment",
+        "oracle_conditional_benchmark",
+    ]
+    conditional_variance_method_summary = {}
+    for method_name in conditional_variance_method_names:
+        conditional_variance_method_summary[method_name] = {}
+        for level in levels:
+            level_key = str(level)
+            conditional_variance_method_summary[method_name][level_key] = {}
+            for scenario_id in development_scenario_ids:
+                group = [
+                    row for row in rows
+                    if row["scenario_id"] == scenario_id
+                    and row["confidence_level"] == level
+                ]
+                joint_covered = [
+                    all(
+                        row["candidate_policy_bounds_conditional_variance"][method_name][kind][
+                            "covers_true_value"
+                        ]
+                        for kind in SUPPORTED_LEARNERS
+                    )
+                    for row in group
+                ]
+                exact_null_group = [row for row in group if row["exact_null"]]
+                false_actions = [
+                    any(
+                        row["candidate_policy_bounds_conditional_variance"][method_name][kind][
+                            "positive_lcb"
+                        ]
+                        for kind in SUPPORTED_LEARNERS
+                    )
+                    for row in exact_null_group
+                ]
+                conditional_variance_method_summary[method_name][level_key][scenario_id] = {
+                    "joint_coverage_rate": (
+                        float(np.mean(joint_covered)) if joint_covered else None
+                    ),
+                    "joint_coverage_count": int(sum(joint_covered)),
+                    "replicates": len(group),
+                    "exact_null_false_actions": int(sum(false_actions)),
+                    "exact_null_replicates": len(exact_null_group),
+                }
     report = {
-        "protocol_version": "1.7.0",
+        "protocol_version": "1.8.0",
         "runtime_versions": runtime_versions,
         "seed_design": {
             "root_seed": int(split_seed),
@@ -1085,6 +1220,27 @@ def run_abstention_policy_pilot(
             "quantile_method": "higher",
             "conditional_scope": "fixed training split, fitted policies/nuisances, and evaluation covariates",
         },
+        "conditional_variance_method_names": conditional_variance_method_names,
+        "conditional_variance_method_settings": {
+            "model_based_plugin": {
+                "formula": "V^2/n^2 * sum_i w_i^2 * [mu0_hat_i*(1-mu0_hat_i)/(1-e_hat_i) + mu1_hat_i*(1-mu1_hat_i)/e_hat_i]",
+                "interpretation": "Bernoulli model-based conditional variance; relies on nuisance probability calibration",
+                "used_for_policy_selection": False,
+            },
+            "residual_ipw_second_moment": {
+                "formula": "V^2/n^2 * sum_i w_i^2 * [(1-A_i)*(Y_i-mu0_hat_i)^2/(1-e_hat_i)^2 + A_i*(Y_i-mu1_hat_i)^2/e_hat_i^2]",
+                "interpretation": "IPW residual second-moment scale; does not subtract the squared conditional residual mean and may be conservative",
+                "used_for_policy_selection": False,
+            },
+            "oracle_conditional_benchmark": {
+                "formula": "V^2/n^2 * sum_i w_i^2 * [p0_i*(1-p0_i)/(1-e_i) + p1_i*(1-p1_i)/e_i]",
+                "interpretation": "Simulator-truth benchmark only; not available in deployment",
+                "used_for_policy_selection": False,
+            },
+        },
+        "conditional_variance_method_summary_by_confidence_and_scenario": (
+            conditional_variance_method_summary
+        ),
         "conditional_randomization_settings": {
             "method": "conditional_randomization_max_t_sharp_null",
             "null_hypothesis": "sharp_no_effect",
