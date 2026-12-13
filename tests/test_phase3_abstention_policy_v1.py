@@ -9,6 +9,7 @@ import pytest
 from ecomopti.phase3.research.abstention_policy_v1 import (
     dr_incremental_utility_scores,
     simultaneous_policy_value_bounds,
+    simultaneous_policy_value_bounds_multiplier,
     select_policy_with_abstention,
 )
 from ecomopti.phase3.research import abstention_policy_v1 as pilot
@@ -41,6 +42,46 @@ def test_simultaneous_bounds_use_bonferroni_family_size():
     assert bounds["s"]["family_size_nonzero_policies"] == 2
     assert bounds["s"]["confidence_level"] == 0.95
     assert bounds["s"]["simultaneous_lcb_per_eligible"] < bounds["s"]["value_estimate_per_eligible"]
+
+
+
+def test_multiplier_max_t_bounds_are_reproducible_and_simultaneous():
+    scores = {
+        "s": np.array([0.4, 0.2, 0.7, -0.1, 0.5, 0.3]),
+        "t": np.array([0.1, 0.3, 0.2, 0.0, 0.4, 0.2]),
+        "x": np.array([0.2, 0.1, 0.6, -0.2, 0.3, 0.4]),
+    }
+    first = simultaneous_policy_value_bounds_multiplier(
+        scores, confidence_levels=(0.90, 0.95), n_bootstrap=2000, random_state=123
+    )
+    second = simultaneous_policy_value_bounds_multiplier(
+        scores, confidence_levels=(0.90, 0.95), n_bootstrap=2000, random_state=123
+    )
+    assert first == second
+    assert first["metadata"]["method"] == "gaussian_multiplier_max_t"
+    assert first["metadata"]["shared_multipliers_across_policies"] is True
+    assert first["metadata"]["n_bootstrap"] == 2000
+    for level in ("0.9", "0.95"):
+        assert set(first["bounds_by_confidence"][level]) == {"s", "t", "x"}
+        assert first["bounds_by_confidence"][level]["s"]["family_size_nonzero_policies"] == 3
+        assert (
+            first["bounds_by_confidence"][level]["s"]["simultaneous_lcb_per_eligible"]
+            <= first["bounds_by_confidence"][level]["s"]["value_estimate_per_eligible"]
+        )
+
+
+def test_multiplier_max_t_handles_zero_variance_policy_scores():
+    scores = {
+        "no_effect": np.zeros(20, dtype=float),
+        "variable": np.linspace(-1.0, 1.0, 20),
+    }
+    result = simultaneous_policy_value_bounds_multiplier(
+        scores, confidence_levels=(0.95,), n_bootstrap=1000, random_state=321
+    )
+    bound = result["bounds_by_confidence"]["0.95"]["no_effect"]
+    assert bound["zero_variance"] is True
+    assert bound["standard_error"] == 0.0
+    assert bound["simultaneous_lcb_per_eligible"] == 0.0
 
 
 @pytest.mark.parametrize("bad_level", [0.5, 1.0, 95])
@@ -184,8 +225,11 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     )
     assert len(calibration_columns) == 12
     assert all("customerID" in columns for columns in calibration_columns)
+    assert report["protocol_version"] == "1.5.0"
     assert report["primary_confidence_level"] == 0.95
     assert report["primary_null_replicates"] == 4
+    assert report["multiplier_bootstrap_settings"]["method"] == "gaussian_multiplier_max_t"
+    assert report["multiplier_bootstrap_settings"]["n_bootstrap"] == 2000
     assert len(report["replicate_results"]) == 6 * 2
     assert report["validation_generated"] is False
     assert report["locked_test_generated"] is False
@@ -201,6 +245,13 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
         for row in report["replicate_results"]
     )
     assert "oracle_nuisance_lower_bound_coverage_by_confidence_and_scenario" in report
+    assert "multiplier_lower_bound_coverage_by_confidence_and_scenario" in report
+    assert all(
+        row["reproducibility_hashes"]["multiplier_max_t_sha256"]
+        and row["candidate_policy_bounds_multiplier"]
+        and row["selected_policy_multiplier"] in {"no_action", *SUPPORTED_LEARNERS}
+        for row in report["replicate_results"]
+    )
     assert output_path.is_file()
 
 
