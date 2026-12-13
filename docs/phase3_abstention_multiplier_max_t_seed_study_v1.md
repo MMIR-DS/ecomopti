@@ -196,10 +196,21 @@ Keep `harmful_fraction_selected` as the share of selected weight with a negative
 
 ### v1.7.0 execution status
 
-- The v1.7.0 unit tests passed in the development smoke workflow's test step.
-- Full CI [49106805706](https://github.com/MMIR-DS/ecomopti/actions/runs/49106805706): Python 3.9/3.11 unit tests, lint/syntax/dependency checks, packaging, Phase 5 API tests, and Phase 6 dashboard tests passed; the artifact-populated integration job was still running at the last check.
-- Five-replicate v1.7.0 smoke workflow: [49106733671](https://github.com/MMIR-DS/ecomopti/actions/runs/49106733671), main simulation step running.
-- Fifty-replicate v1.7.0 study: [49106805688](https://github.com/MMIR-DS/ecomopti/actions/runs/49106805688), main simulation step running. It includes 100 exact-null units and 1,999 conditional-randomization draws per exact-null unit, alongside the existing 9,999 multiplier draws.
-- No v1.7.0 statistical result is claimed until the artifact is uploaded and verified.
+- Five-replicate v1.7.0 smoke workflow [49106733671](https://github.com/MMIR-DS/ecomopti/actions/runs/49106733671) completed successfully: unit tests, simulation, evidence-boundary verification, summary, and artifact upload passed.
+- The verified smoke artifact matched the earlier artifact byte-for-byte, confirming exact repeatability for the five-replicate execution.
+- Full CI [49107136612](https://github.com/MMIR-DS/ecomopti/actions/runs/49107136612): Python 3.9/3.11 unit tests, lint/syntax/dependency checks, packaging, Phase 5 API tests, and Phase 6 dashboard tests passed; the artifact-populated integration job was still running at the last check.
+- Fifty-replicate v1.7.0 study [49106805688](https://github.com/MMIR-DS/ecomopti/actions/runs/49106805688) is running its main simulation step. It includes 100 exact-null units and 1,999 conditional-randomization draws per exact-null unit, alongside the existing 9,999 multiplier draws.
+- No v1.7.0 50-replicate statistical result is claimed until the artifact is uploaded and verified.
+
+### v1.7.0 five-replicate smoke findings — preliminary only
+
+- Conditional-randomization max-t rejected the sharp no-effect null in 0/10 exact-null replicates. With only 10 units, the one-sided 95% exact upper bound is about 25.9%; this does not establish a 5% false-rejection guarantee.
+- Student-t/Bonferroni and multiplier max-t each made one exact-null false action, in the observed-confounding-null mechanism.
+- In that false-action replicate, the selected T-learner policy had estimated-nuisance LCB +0.186 per eligible customer and true oracle value -0.1993. Replacing only the propensity with its known value still gave LCB +0.146; replacing both nuisance functions with oracle values changed the T-learner LCB to -0.173 (no action).
+- The conditional-randomization p-value for that replicate was 0.0795, above 0.05. Its sample standard error was about 1.033 times the exact oracle conditional standard error. For this particular false action, the evidence points more toward outcome-nuisance estimation bias than an underestimated standard error.
+- In observed-constant smoke replicates, average sample/oracle conditional-SE ratios for T/R/X/DR were about 0.872/0.915/0.926/0.953. This suggests possible standard-error underestimation in that mechanism, but five replicates are insufficient for a stable conclusion.
+- The new negative-net-value metric reports a 100% negative-net-value share for the exact-null false-action selection, despite a zero negative-treatment-effect share.
+
+These are case-study diagnostics from five replicates per mechanism. They refine the hypotheses but do not resolve the broader undercoverage. The 50-replicate v1.7.0 study must determine whether these patterns persist.
 
 The conditional-randomization diagnostic tests the sharp no-effect null only. It does not establish coverage under non-null heterogeneous effects, hidden confounding, weak overlap, interference, or uncertainty from training and policy learning. The oracle conditional variance is a diagnostic benchmark, not a replacement estimator. All policy-value inference remains NOT VALIDATED; validation and locked-test mechanisms remain untouched; no customer targeting or production use is authorized.
