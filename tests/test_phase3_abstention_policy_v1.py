@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from ecomopti.phase3.research.abstention_policy_v1 import (
@@ -8,6 +9,8 @@ from ecomopti.phase3.research.abstention_policy_v1 import (
     simultaneous_policy_value_bounds,
     select_policy_with_abstention,
 )
+from ecomopti.phase3.research import abstention_policy_v1 as pilot
+
 
 
 def test_dr_incremental_utility_score_uses_churn_reduction_sign_and_cost():
@@ -68,3 +71,100 @@ def test_policy_selection_chooses_largest_positive_simultaneous_bound():
         "t": {"simultaneous_lcb_per_eligible": 0.03},
     }
     assert select_policy_with_abstention(bounds) == "t"
+
+
+
+def test_development_pilot_is_sample_split_and_drops_phase1_targets(
+    tmp_path, monkeypatch
+):
+    covariates = pd.DataFrame({
+        "customerID": [f"customer-{i}" for i in range(80)],
+        "E": np.zeros(80, dtype=int),
+        "T": np.ones(80, dtype=int),
+        "Churn": ["No"] * 80,
+        "feature_a": np.linspace(-1.0, 1.0, 80),
+        "feature_b": np.linspace(1.0, -1.0, 80),
+    })
+    config_path = tmp_path / "selected.json"
+    learner_configurations = {
+        kind: {
+            "hist_gradient_boosting": None,
+            "propensity_logistic": None,
+            "propensity_clip": None,
+        }
+        for kind in ("s", "t", "x", "r", "dr")
+    }
+    config_path.write_text(
+        __import__("json").dumps({
+            "confirmatory": False,
+            "decision_grade": False,
+            "learner_configurations": learner_configurations,
+        }),
+        encoding="utf-8",
+    )
+    calibration_columns = []
+
+    def fake_calibration(features, config, *, id_column):
+        calibration_columns.append(tuple(features.columns))
+        assert not {"E", "T", "Churn"}.intersection(features.columns)
+        return object()
+
+    def fake_generate(features, config, *, id_column, calibration):
+        assert not {"E", "T", "Churn"}.intersection(features.columns)
+        rng = np.random.default_rng(config.seed)
+        n = len(features)
+        factual = features.drop(columns=[id_column]).reset_index(drop=True).copy()
+        factual.insert(0, "unit_id", features[id_column].astype(str).to_numpy())
+        factual["A"] = np.tile([0, 1], int(np.ceil(n / 2)))[:n]
+        factual["Y"] = rng.binomial(1, 0.35, size=n)
+        delta = (
+            np.zeros(n, dtype=float)
+            if config.effect_regime == "exact_null"
+            else np.full(n, 0.03, dtype=float)
+        )
+        oracle = pd.DataFrame({
+            "true_delta_p": delta,
+            "true_incremental_net_value": delta * config.treatment_value - config.treatment_cost,
+        })
+        return {"factual": factual, "oracle": oracle, "manifest": {}}
+
+    class FakeLearner:
+        def __init__(self, kind, random_state=42, learner_params=None):
+            self.kind = kind
+
+        def fit(self, X, A, Y):
+            assert X.shape[0] == len(A) == len(Y)
+            return self
+
+        def effect(self, X):
+            return np.full(len(X), -0.05, dtype=float)
+
+    def fake_nuisance(X, A, Y, *, randomized_rate, seed):
+        def predict(X_eval):
+            e = np.full(len(X_eval), randomized_rate or 0.35, dtype=float)
+            return e, np.full(len(X_eval), 0.35), np.full(len(X_eval), 0.30)
+        return predict
+
+    monkeypatch.setattr(pilot, "fit_simulator_calibration", fake_calibration)
+    monkeypatch.setattr(pilot, "generate_causal_dataset", fake_generate)
+    monkeypatch.setattr(pilot, "MetaLearner", FakeLearner)
+    monkeypatch.setattr(pilot, "_fit_policy_nuisance", fake_nuisance)
+
+    output_path = tmp_path / "pilot.json"
+    report = pilot.run_abstention_policy_pilot(
+        covariates,
+        id_column="customerID",
+        selected_config_path=config_path,
+        replicates=2,
+        confidence_levels=(0.95,),
+        output_path=output_path,
+    )
+    assert len(calibration_columns) == 12
+    assert all("customerID" in columns for columns in calibration_columns)
+    assert report["primary_confidence_level"] == 0.95
+    assert report["primary_null_replicates"] == 4
+    assert len(report["replicate_results"]) == 6 * 2
+    assert report["validation_generated"] is False
+    assert report["locked_test_generated"] is False
+    assert all(row["training_evaluation_ids_disjoint"] for row in report["replicate_results"])
+    assert output_path.is_file()
