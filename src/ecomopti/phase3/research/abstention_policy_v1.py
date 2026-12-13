@@ -798,6 +798,60 @@ def run_abstention_policy_pilot(
             }
             for level in levels
         },
+        "joint_lower_bound_coverage_by_confidence_and_scenario": {
+            str(level): {
+                spec.scenario_id: {
+                    "coverage_rate": float(np.mean([
+                        all(
+                            row["candidate_policy_bounds"][kind][
+                                "simultaneous_lcb_per_eligible"
+                            ]
+                            <= row["candidate_policy_oracle"][kind][
+                                "true_expected_incremental_value_per_eligible"
+                            ]
+                            for kind in SUPPORTED_LEARNERS
+                        )
+                        for row in rows
+                        if row["confidence_level"] == level
+                        and row["scenario_id"] == spec.scenario_id
+                    ])),
+                    "replicates": sum(
+                        row["confidence_level"] == level
+                        and row["scenario_id"] == spec.scenario_id
+                        for row in rows
+                    ),
+                }
+                for spec in scenario_specs
+            }
+            for level in levels
+        },
+        "multiplier_joint_lower_bound_coverage_by_confidence_and_scenario": {
+            str(level): {
+                spec.scenario_id: {
+                    "coverage_rate": float(np.mean([
+                        all(
+                            row["candidate_policy_bounds_multiplier"][kind][
+                                "simultaneous_lcb_per_eligible"
+                            ]
+                            <= row["candidate_policy_oracle"][kind][
+                                "true_expected_incremental_value_per_eligible"
+                            ]
+                            for kind in SUPPORTED_LEARNERS
+                        )
+                        for row in rows
+                        if row["confidence_level"] == level
+                        and row["scenario_id"] == spec.scenario_id
+                    ])),
+                    "replicates": sum(
+                        row["confidence_level"] == level
+                        and row["scenario_id"] == spec.scenario_id
+                        for row in rows
+                    ),
+                }
+                for spec in scenario_specs
+            }
+            for level in levels
+        },
         "known_propensity_lower_bound_coverage_by_confidence_and_scenario": {
             str(level): {
                 spec.scenario_id: {
@@ -865,6 +919,7 @@ def run_abstention_policy_pilot(
             "BLAS/OpenMP thread pools are limited to one thread during calibration, simulation, model fitting, and prediction; runtime versions, configuration hashes, calibration components, input matrices, nuisance predictions, per-learner predictions, policy weights, and DR scores are retained for reproducibility audits.",
             "The simultaneous family comprises five nonzero learner policies; the known no-action policy has exact incremental value and lower bound zero.",
             "Lower-bound coverage summaries are exploratory with only five replicates per mechanism and must not be interpreted as a validated 95% guarantee.",
+            "Joint family-wise coverage is reported separately as the fraction of mechanism/replicate rows where all five nonzero policy bounds cover their oracle values.",
             "Bonferroni bounds are based on a Student-t approximation to held-out DR score means; coverage must be assessed across many independent replicates.",
             "Nuisance models are trained on a disjoint sample; this is honest sample splitting, not K-fold cross-fitting.",
             "Randomized scenarios use their known design propensity; observed-confounding scenarios estimate propensity with logistic regression.",
