@@ -106,22 +106,53 @@ The selected-policy oracle audit included negative-value actions under observed-
 
 **Inference status:** Both methods remain NOT VALIDATED and must not be used as customer-safety gates. Real-customer targeting remains NO-GO.
 
-## 5. Next development seed study
+## 5. Completed: 50-replicate-per-mechanism development seed study
 
-Run 50 independent simulator/model/bootstrap replicates for each of the six fixed development mechanisms:
-- 300 mechanism/replicate units overall.
-- 100 exact-null units across the two null mechanisms.
-- 900 report rows across the three confidence levels.
-- Keep 9,999 multiplier draws, the fixed Phase 1 covariate split, fixed DGP parameters, and normalized CPU-feature path.
+Workflow [49103628387](https://github.com/MMIR-DS/ecomopti/actions/runs/49103628387) completed successfully on 13 December 2026. The uploaded artifact is `phase3-abstention-multiplier-seed-study-v1` (SHA-256 `2432705137079d8d97468c3b18dc8367bc97c957a3c5bef5a27e66e4dacf9a70`).
 
-Report:
-- Per-mechanism and pooled joint family-wise coverage for both methods.
-- Exact binomial confidence intervals for coverage.
-- Exact-null false-action counts and one-sided 95% Clopper–Pearson upper bounds.
-- Nonzero selection rates and oracle policy values by mechanism.
-- 90%/99% sensitivity results.
-- Reproducibility hashes and seed manifests.
+Design:
+- 50 independent simulator/model/bootstrap replicates for each of six development mechanisms: 300 mechanism/replicate units.
+- 100 exact-null units across randomized-null and observed-confounding-null mechanisms.
+- 900 report rows across 90%, 95%, and 99% confidence levels.
+- 9,999 Gaussian multiplier draws per unit.
+- Fixed Phase 1 covariate split, fixed DGP parameters, and normalized CPU-feature path.
+- Protocol verification confirmed no validation or locked-test generation, no oracle training leakage, disjoint training/evaluation customers, and unique seed streams.
 
-At 50 replicates per mechanism, nominal-95% coverage Monte Carlo standard error is approximately 3.1 percentage points. With 100 exact-null replicates, zero false actions gives a one-sided 95% exact upper bound of approximately 2.95%; one false action gives approximately 4.66%.
+At the primary 95% level:
 
-This is an exploratory screening study, not a confirmatory guarantee. Validation and locked-test mechanisms remain untouched. Parameter uncertainty remains outside the study.
+| Metric | Student-t / Bonferroni | Multiplier max-t |
+|---|---:|---:|
+| Pooled joint family-wise coverage | 277/300 = 92.3%; exact 95% CI [88.7%, 95.1%] | 275/300 = 91.7%; exact 95% CI [87.9%, 94.5%] |
+| Exact-null false actions | 8/100 = 8% | 9/100 = 9% |
+| One-sided 95% exact upper bound on false-action rate | 14.0% | 15.2% |
+
+Pooled coverage combines six different mechanisms and is descriptive, not a universal coverage guarantee. The multiplier method did not improve on Student-t/Bonferroni; its pooled coverage was lower.
+
+| Development mechanism | Student-t joint coverage | Multiplier max-t joint coverage |
+|---|---:|---:|
+| Randomized null | 48/50 (96%) | 48/50 (96%) |
+| Randomized constant | 49/50 (98%) | 49/50 (98%) |
+| Randomized smooth | 47/50 (94%) | 47/50 (94%) |
+| Observed-confounding null | 43/50 (86%) | 42/50 (84%) |
+| Observed-confounding constant | 45/50 (90%) | 44/50 (88%) |
+| Observed-confounding smooth | 45/50 (90%) | 45/50 (90%) |
+
+The main weakness is concentrated in observed-confounding development mechanisms. The development registry does not include hidden confounding or structural non-overlap, so these misses occur in a measured-confounding setting where the simulator's true propensity is available.
+
+For observed-confounding mechanisms, joint coverage across the five policy bounds was 133/150 (88.7%) with estimated nuisances, 134/150 (89.3%) with true propensity and estimated outcome regressions, and 140/150 (93.3%) with oracle nuisances. In observed-null specifically, coverage rose only from 43/50 to 45/50 with oracle nuisances. Nuisance estimation contributes, but does not explain the entire failure.
+
+In exact-null false-action replicates, the selected policy's true expected incremental value was approximately -0.1993 per eligible customer (172 selected customers; -344 total value units). The treatment effect is zero, so the loss is treatment cost. The current `harmful_fraction_selected` diagnostic counts negative treatment effects, not negative net value after treatment cost; it therefore reports zero for these economically loss-making null actions. Future reporting must distinguish effect harm from negative net incremental value.
+
+A descriptive oracle-nuisance diagnostic in observed null found standardized-error SD about 1.33 for the T-learner policy and 1.17 for R; empirical SD of policy-value errors was about 1.28 and 1.13 times mean reported SE, respectively. X and DR were near 1.00. These 50-replicate summaries are not a proven root cause, but motivate policy-specific influence/score-tail and conditional-variance investigation.
+
+**Interpretation:** Neither Student-t/Bonferroni nor multiplier max-t is validated. The multiplier procedure is not a remedy for the observed-confounding undercoverage. Residual misses under oracle nuisances point to finite-sample inference/variance calibration under this evaluation design, not proof that the causal estimand is unidentifiable. All results are development-only; validation and locked-test mechanisms remain untouched.
+
+## 6. Next diagnostic gate
+
+1. Run an exact-null conditional-randomization falsification diagnostic using the known simulator propensity and fixed learned policy weights.
+2. Record per-policy score skewness, tail concentration, maximum influence, effective selected sample size, and oracle conditional-variance estimates.
+3. Compare conventional Student-t, multiplier max-t, and justified robust/conditional-variance alternatives against the exact-null benchmark.
+4. Add a separate negative-net-value fraction metric; retain treatment-effect harm as a distinct quantity.
+5. Keep every inference method NOT VALIDATED until a frozen confirmatory protocol and independent precision plan support the claim.
+
+The study is exploratory screening only. Parameter uncertainty and independent covariate-population uncertainty remain unassessed. No customer targeting, CRM export, campaign execution, or production use is authorized.
