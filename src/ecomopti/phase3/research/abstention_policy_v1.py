@@ -352,6 +352,7 @@ def conditional_randomization_max_t_test(
             "confidence_level": float(confidence_level),
             "n_draws": int(n_draws),
             "random_state": int(random_state),
+            "variance_source": "exact_conditional_randomization_variance_given_X_and_Y",
             "active_policy_count": 0,
             "observed_max_t": None,
             "critical_value": None,
