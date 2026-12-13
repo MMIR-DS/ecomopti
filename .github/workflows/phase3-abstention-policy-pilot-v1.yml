@@ -74,7 +74,7 @@ jobs:
 
           report = json.loads(Path("reports/phase3/abstention_policy_v1/pilot.json").read_text())
           assert report["status"] == "development_only_abstention_policy_pilot"
-          assert report["protocol_version"] == "1.3.0"
+          assert report["protocol_version"] == "1.4.0"
           assert report["decision_grade"] is False
           assert report["confirmatory"] is False
           assert report["primary_confidence_level"] == 0.95
@@ -92,9 +92,18 @@ jobs:
               "calibration_source_feature_sha256", "calibration_parameters_sha256",
               "train_factual_sha256", "eval_factual_sha256", "eval_oracle_sha256",
               "policy_predictions_sha256", "policy_weights_sha256", "dr_scores_sha256",
-              "nuisance_predictions_sha256",
+              "nuisance_predictions_sha256", "calibration_feature_mean_sha256",
+              "calibration_feature_scale_sha256", "assignment_intercept_sha256",
+              "eval_oracle_numeric_sha256", "train_config_sha256", "eval_config_sha256",
+              "selected_config_sha256", "train_matrix_sha256", "train_treatment_sha256",
+              "train_outcome_sha256", "eval_matrix_sha256", "learner_random_states_sha256",
           }
           assert all(required_hashes <= set(row["reproducibility_hashes"]) for row in report["replicate_results"])
+          assert all(
+              set(row["reproducibility_hashes"]["policy_prediction_hashes_by_learner"]) == {"s", "t", "x", "r", "dr"}
+              and set(row["reproducibility_hashes"]["nuisance_prediction_hashes_by_component"]) == {"propensity", "mu0", "mu1"}
+              for row in report["replicate_results"]
+          )
           assert all(row["validation_generated"] is False and row["locked_test_generated"] is False for row in report["replicate_results"])
           print("Development-only abstention pilot passed evidence-boundary assertions.")
           PY
