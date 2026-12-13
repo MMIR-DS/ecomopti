@@ -1,0 +1,84 @@
+{
+  "protocol_version": "1.0.0",
+  "selection_rule": "minimum mean held-out development CATE PEHE across the registered six development mechanisms and three fixed data seeds",
+  "source_workflow_run": 49077664513,
+  "source_commit": "5e0f7af23e0a152a89fda5e434db615464257243",
+  "source_artifact_sha256": "31872059e286015d203b84aa15e5ca1f55e719dff35b1cef7fb19a52962ff194",
+  "confirmatory": false,
+  "decision_grade": false,
+  "learner_configurations": {
+    "s": {
+      "candidate_index": 2,
+      "development_pehe": 0.024780931101288352,
+      "hist_gradient_boosting": {
+        "learning_rate": 0.052495996842663234,
+        "max_iter": 100,
+        "max_leaf_nodes": 3,
+        "min_samples_leaf": 10,
+        "l2_regularization": 0.007576147094640806,
+        "early_stopping": false
+      }
+    },
+    "t": {
+      "candidate_index": 2,
+      "development_pehe": 0.0385404011891343,
+      "hist_gradient_boosting": {
+        "learning_rate": 0.07337433663544092,
+        "max_iter": 100,
+        "max_leaf_nodes": 3,
+        "min_samples_leaf": 80,
+        "l2_regularization": 1.01933036461641,
+        "early_stopping": false
+      }
+    },
+    "x": {
+      "candidate_index": 1,
+      "development_pehe": 0.03214078779252049,
+      "hist_gradient_boosting": {
+        "learning_rate": 0.02621433817504949,
+        "max_iter": 200,
+        "max_leaf_nodes": 3,
+        "min_samples_leaf": 20,
+        "l2_regularization": 0.004444839450095296,
+        "early_stopping": false
+      },
+      "propensity_logistic": {
+        "C": 425.01618358528555,
+        "max_iter": 3000,
+        "solver": "lbfgs"
+      },
+      "propensity_clip": [0.025, 0.975]
+    },
+    "r": {
+      "candidate_index": 4,
+      "development_pehe": 0.04015870982307641,
+      "hist_gradient_boosting": {
+        "learning_rate": 0.031997976586337046,
+        "max_iter": 50,
+        "max_leaf_nodes": 15,
+        "min_samples_leaf": 40,
+        "l2_regularization": 0.11046273091932318,
+        "early_stopping": false
+      },
+      "propensity_logistic": {
+        "C": 289.33620599628375,
+        "max_iter": 3000,
+        "solver": "lbfgs"
+      },
+      "propensity_clip": [0.025, 0.975]
+    },
+    "dr": {
+      "candidate_index": 0,
+      "development_pehe": 0.046839817496685296,
+      "hist_gradient_boosting": null,
+      "propensity_logistic": null,
+      "propensity_clip": null
+    }
+  },
+  "notes": [
+    "These are provisional per-learner configurations selected by development PEHE, not globally optimal settings.",
+    "DR retains its fixed baseline configuration because all four sampled randomized candidates had worse development PEHE.",
+    "Policy safety diagnostics remain separate; these configurations must not be used for real-customer targeting.",
+    "The same validation data seed and model seed must be used for baseline and tuned comparisons."
+  ]
+}
