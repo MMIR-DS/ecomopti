@@ -11,7 +11,9 @@ from ecomopti.phase3.research.abstention_policy_v1 import (
     _summarize_oracle_policy,
     conditional_randomization_max_t_test,
     dr_incremental_utility_scores,
+    model_based_conditional_policy_standard_error,
     oracle_conditional_policy_standard_error,
+    residual_ipw_second_moment_policy_standard_error,
     simultaneous_policy_value_bounds,
     simultaneous_policy_value_bounds_multiplier,
     select_policy_with_abstention,
@@ -232,7 +234,7 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     )
     assert len(calibration_columns) == 12
     assert all("customerID" in columns for columns in calibration_columns)
-    assert report["protocol_version"] == "1.7.0"
+    assert report["protocol_version"] == "1.8.0"
     assert report["seed_design"]["parameter_axis"] == "fixed_by_scenario_registry"
     assert report["seed_design"]["parameter_uncertainty_assessed"] is False
     assert "cpu_feature_controls" in report["runtime_versions"]
@@ -275,9 +277,28 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     assert "multiplier_lower_bound_coverage_by_confidence_and_scenario" in report
     assert "joint_lower_bound_coverage_by_confidence_and_scenario" in report
     assert "multiplier_joint_lower_bound_coverage_by_confidence_and_scenario" in report
+    assert report["conditional_variance_method_names"] == [
+        "model_based_plugin",
+        "residual_ipw_second_moment",
+        "oracle_conditional_benchmark",
+    ]
+    assert "conditional_variance_method_summary_by_confidence_and_scenario" in report
     assert all(
         row["reproducibility_hashes"]["multiplier_max_t_sha256"]
+        and row["reproducibility_hashes"]["conditional_variance_standard_errors_sha256"]
         and row["candidate_policy_bounds_multiplier"]
+        and set(row["candidate_policy_bounds_conditional_variance"]) == {
+            "model_based_plugin",
+            "residual_ipw_second_moment",
+            "oracle_conditional_benchmark",
+        }
+        and all(
+            set(bounds) == set(SUPPORTED_LEARNERS)
+            for bounds in row["candidate_policy_bounds_conditional_variance"].values()
+        )
+        and row["selected_policy"] == select_policy_with_abstention(
+            row["candidate_policy_bounds"]
+        )
         and row["selected_policy_multiplier"] in {"no_action", *SUPPORTED_LEARNERS}
         and row["seed_manifest"]["training_data_seed"]
         != row["seed_manifest"]["evaluation_data_seed"]
@@ -287,6 +308,44 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
 
 
 
+
+
+
+def test_model_based_conditional_policy_standard_error_matches_formula():
+    weights = np.array([1.0, 0.5])
+    propensity = np.array([0.25, 0.5])
+    mu0 = np.array([0.2, 0.4])
+    mu1 = np.array([0.3, 0.5])
+    variance_delta = (
+        mu0 * (1 - mu0) / (1 - propensity)
+        + mu1 * (1 - mu1) / propensity
+    )
+    expected = np.sqrt(np.sum(weights ** 2 * 100.0 ** 2 * variance_delta) / 4)
+    observed = model_based_conditional_policy_standard_error(
+        weights, propensity, mu0, mu1, treatment_value=100.0
+    )
+    assert observed == pytest.approx(expected)
+
+
+def test_residual_ipw_second_moment_policy_standard_error_matches_formula():
+    weights = np.array([1.0, 0.5])
+    treatment = np.array([0, 1])
+    outcome = np.array([1, 0])
+    propensity = np.array([0.25, 0.5])
+    mu0 = np.array([0.2, 0.4])
+    mu1 = np.array([0.3, 0.5])
+    residual_second_moment = (
+        (1 - treatment) * (outcome - mu0) ** 2 / (1 - propensity) ** 2
+        + treatment * (outcome - mu1) ** 2 / propensity ** 2
+    )
+    expected = np.sqrt(
+        np.sum(weights ** 2 * 100.0 ** 2 * residual_second_moment) / 4
+    )
+    observed = residual_ipw_second_moment_policy_standard_error(
+        weights, treatment, outcome, propensity, mu0, mu1,
+        treatment_value=100.0,
+    )
+    assert observed == pytest.approx(expected)
 
 
 def test_exact_null_conditional_randomization_max_t_is_reproducible():
