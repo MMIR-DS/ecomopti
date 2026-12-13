@@ -349,6 +349,54 @@ def run_abstention_policy_pilot(
                 kind: _summarize_oracle_policy(weights, oracle, eval_config)
                 for kind, weights in policy_weights.items()
             }
+
+            # Evaluator-only decomposition: compare estimated-nuisance DR scores
+            # with post-selection scores using the simulator's known propensity,
+            # then with all oracle nuisances. These diagnostics never alter policy
+            # weights, bounds used for selection, or the selected policy.
+            true_e = oracle["true_propensity"].to_numpy(dtype=float)
+            true_p0 = oracle["true_p0"].to_numpy(dtype=float)
+            true_p1 = oracle["true_p1"].to_numpy(dtype=float)
+            eval_y = eval_factual["Y"].to_numpy(dtype=int)
+            eval_a = eval_factual["A"].to_numpy(dtype=int)
+            known_e_scores = dr_incremental_utility_scores(
+                eval_y, eval_a, true_e, mu0, mu1,
+                treatment_value=eval_config.treatment_value,
+                treatment_cost=eval_config.treatment_cost,
+            )
+            oracle_nuisance_scores = dr_incremental_utility_scores(
+                eval_y, eval_a, true_e, true_p0, true_p1,
+                treatment_value=eval_config.treatment_value,
+                treatment_cost=eval_config.treatment_cost,
+            )
+            known_e_bounds = {
+                str(level): simultaneous_policy_value_bounds(
+                    {kind: weights * known_e_scores for kind, weights in policy_weights.items()},
+                    confidence_level=level,
+                )
+                for level in levels
+            }
+            oracle_nuisance_bounds = {
+                str(level): simultaneous_policy_value_bounds(
+                    {kind: weights * oracle_nuisance_scores for kind, weights in policy_weights.items()},
+                    confidence_level=level,
+                )
+                for level in levels
+            }
+            nuisance_diagnostics = {
+                "estimated_propensity_mae_vs_oracle": float(np.mean(np.abs(e_hat - true_e))),
+                "estimated_propensity_rmse_vs_oracle": float(np.sqrt(np.mean((e_hat - true_e) ** 2))),
+                "estimated_propensity_min": float(np.min(e_hat)),
+                "estimated_propensity_max": float(np.max(e_hat)),
+                "oracle_propensity_min": float(np.min(true_e)),
+                "oracle_propensity_max": float(np.max(true_e)),
+                "outcome_mu0_mae_vs_oracle": float(np.mean(np.abs(mu0 - true_p0))),
+                "outcome_mu1_mae_vs_oracle": float(np.mean(np.abs(mu1 - true_p1))),
+                "known_propensity_policy_bounds": known_e_bounds,
+                "oracle_nuisance_policy_bounds": oracle_nuisance_bounds,
+                "oracle_diagnostic_only": True,
+                "used_for_policy_selection": False,
+            }
             for level, selected_kind in selected_by_level.items():
                 selected_weights = (
                     np.zeros(len(X_eval), dtype=float)
@@ -376,6 +424,7 @@ def run_abstention_policy_pilot(
                     "selected_policy_oracle": selected_metrics,
                     "candidate_policy_oracle": oracle_policy_metrics,
                     "candidate_policy_bounds": bounds_by_level[level],
+                    "nuisance_diagnostics": nuisance_diagnostics,
                     "n_train": int(len(X_train)),
                     "n_evaluation": int(len(X_eval)),
                     "training_evaluation_ids_disjoint": True,
@@ -393,7 +442,7 @@ def run_abstention_policy_pilot(
         row for row in rows if row["confidence_level"] == PRIMARY_CONFIDENCE_LEVEL
     ]
     report = {
-        "protocol_version": "1.0.0",
+        "protocol_version": "1.1.0",
         "status": "development_only_abstention_policy_pilot",
         "decision_grade": False,
         "confirmatory": False,
@@ -454,7 +503,9 @@ def run_abstention_policy_pilot(
             "Randomized scenarios use their known design propensity; observed-confounding scenarios estimate propensity with logistic regression.",
             "Evaluation inference is conditional on the fixed Phase 1 covariate split; no independent covariate-population axis is introduced.",
             "The development registry contains no hidden-confounding or structural-nonoverlap scenarios; these remain important stress tests.",
-            "Oracle truth is evaluator-only and is accessed only after policy selection.",
+            "Oracle truth is evaluator-only and is accessed only after policy selection; post-selection oracle-nuisance diagnostics do not alter selected policies.",
+            "Known-propensity and oracle-nuisance policy bounds are simulator diagnostics only, not deployable estimates.",
+            "Any observed gap between estimated-nuisance and oracle-nuisance bounds signals nuisance-estimation bias or finite-sample instability; the simple Student-t bound is not assumed valid until coverage is supported by many replicates.",
             "Doubly robust estimation does not solve unmeasured confounding or positivity violations.",
             "Synthetic treatment value and cost are assumptions, not observed commercial economics.",
         ],
