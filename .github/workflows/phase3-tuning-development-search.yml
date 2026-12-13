@@ -1,0 +1,140 @@
+name: Phase 3 development-only learner tuning search
+
+on:
+  push:
+    branches:
+      - research/phase3-hyperparameter-tuning-v1
+    paths:
+      - scripts/run_phase3_tuning_v1.py
+      - src/ecomopti/phase3/research/tuning_v1.py
+      - src/ecomopti/phase3/research/estimators.py
+      - src/ecomopti/phase3/research/cross_family_benchmark_v1.py
+      - src/ecomopti/phase3/research/simulator_v1.py
+      - src/ecomopti/phase3/research/scenario_registry_v1.py
+      - .github/workflows/phase3-tuning-development-search.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase3-tuning-development-search-v1
+  cancel-in-progress: false
+
+jobs:
+  development-search:
+    name: Run bounded development-only learner search
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Generate Phase 1 development covariates
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+
+      - name: Run 3-seed × 5-candidate development search
+        env:
+          PYTHONPATH: src
+        run: |
+          python scripts/run_phase3_tuning_v1.py             --output reports/phase3/hyperparameter_tuning_v1/full_tuning_report.json
+
+      - name: Verify search scope and baseline completion
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("reports/phase3/hyperparameter_tuning_v1/full_tuning_report.json")
+          report = json.loads(path.read_text(encoding="utf-8"))
+          assert report["status"] == "development_only_tuning_search"
+          assert report["validation_generated"] is False
+          assert report["validation_evaluated"] is False
+          assert report["locked_test_generated"] is False
+          assert report["locked_test_evaluated"] is False
+          assert report["oracle_training_leakage"] is False
+          assert report["prediction_frozen_before_oracle_read"] is True
+          assert report["candidate_budget_per_learner"] == 5
+          assert report["data_seeds"] == [101, 211, 307]
+          assert len(report["trials"]) == 25
+
+          baseline = {
+              trial["learner"]: trial
+              for trial in report["trials"]
+              if trial["candidate_role"] == "fixed_baseline"
+          }
+          assert set(baseline) == {"s", "t", "x", "r", "dr"}
+          for learner, trial in baseline.items():
+              assert trial["failure"] is None, (learner, trial["failure"])
+              assert trial["successful_fold_count"] == trial["expected_fold_count"] == 18
+          assert set(report["selected_configurations_by_primary_pehe"]) == {"s", "t", "x", "r", "dr"}
+          print("All five baselines completed all 18 development folds.")
+          PY
+
+      - name: Add development search summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path("reports/phase3/hyperparameter_tuning_v1/full_tuning_report.json")
+          if not path.is_file():
+              print("No full tuning report was produced.")
+              raise SystemExit(0)
+          report = json.loads(path.read_text(encoding="utf-8"))
+          lines = [
+              "## Phase 3 development-only learner tuning",
+              "",
+              "**Exploratory internal selection only; not confirmatory and not external validation.**",
+              "",
+              f"- Trials: {len(report['trials'])}",
+              f"- Data seeds: {report['data_seeds']}",
+              f"- Candidate budget per learner: {report['candidate_budget_per_learner']}",
+              f"- Validation generated/evaluated: {report['validation_generated']}/{report['validation_evaluated']}",
+              f"- Locked test generated/evaluated: {report['locked_test_generated']}/{report['locked_test_evaluated']}",
+              "",
+              "| Learner | Selected candidate PEHE | Baseline PEHE | Candidate − baseline |",
+              "|---|---:|---:|---:|",
+          ]
+          for learner in report["learner_kinds"]:
+              rows = [x for x in report["trials"] if x["learner"] == learner]
+              baseline = next(x for x in rows if x["candidate_role"] == "fixed_baseline")
+              successful = [x for x in rows if x["primary_score"] is not None]
+              selected = min(successful, key=lambda x: x["primary_score"]) if successful else None
+              if selected is None:
+                  lines.append(f"| {learner} | — | {baseline['primary_score']} | — |")
+              else:
+                  delta = selected["primary_score"] - baseline["primary_score"]
+                  lines.append(
+                      f"| {learner} | {selected['primary_score']:.6f} | "
+                      f"{baseline['primary_score']:.6f} | {delta:+.6f} |"
+                  )
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+
+      - name: Upload full tuning report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phase3-development-tuning-search-v1
+          path: reports/phase3/hyperparameter_tuning_v1/
+          if-no-files-found: warn
+          retention-days: 14
