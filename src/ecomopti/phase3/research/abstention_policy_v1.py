@@ -246,6 +246,179 @@ def simultaneous_policy_value_bounds_multiplier(
     }
 
 
+def conditional_randomization_max_t_test(
+    y,
+    treatment,
+    propensity,
+    mu0,
+    mu1,
+    weights_by_policy: Mapping[str, np.ndarray],
+    *,
+    treatment_value: float,
+    treatment_cost: float,
+    n_draws: int = 1999,
+    random_state: int = 20261213,
+    confidence_level: float = 0.95,
+) -> dict:
+    """Conditional randomization max-t test for the sharp no-effect null.
+
+    This is a simulator-only falsification diagnostic. It conditions on the
+    observed evaluation covariates/outcomes and fixed learned policy weights,
+    and redraws treatment from the known assignment probabilities. It is not
+    a general confidence procedure for non-null or observational deployment.
+    """
+    y = np.asarray(y, dtype=float).reshape(-1)
+    a = np.asarray(treatment, dtype=int).reshape(-1)
+    e = np.asarray(propensity, dtype=float).reshape(-1)
+    m0 = np.asarray(mu0, dtype=float).reshape(-1)
+    m1 = np.asarray(mu1, dtype=float).reshape(-1)
+    if not (y.shape == a.shape == e.shape == m0.shape == m1.shape):
+        raise ValueError("randomization-test inputs must have identical shapes")
+    if y.size < 2 or not all(
+        np.isfinite(value).all() for value in (y, a, e, m0, m1)
+    ):
+        raise ValueError("randomization-test inputs must be finite and contain at least two rows")
+    if not np.isin(y, [0.0, 1.0]).all() or not np.isin(a, [0, 1]).all():
+        raise ValueError("randomization test requires binary outcomes and treatment")
+    if ((e <= 0.0) | (e >= 1.0)).any():
+        raise ValueError("known assignment propensities must be strictly inside (0, 1)")
+    if not np.allclose(m0, m1, rtol=0.0, atol=1e-12):
+        raise ValueError("conditional randomization diagnostic requires the sharp no-effect null")
+    if not weights_by_policy:
+        raise ValueError("at least one fixed policy weight vector is required")
+    if (
+        isinstance(n_draws, bool) or not isinstance(n_draws, int) or n_draws < 999
+        or isinstance(random_state, bool) or not isinstance(random_state, int) or random_state < 0
+    ):
+        raise ValueError("n_draws must be >=999 and random_state must be non-negative")
+    if not 0.5 < float(confidence_level) < 1.0:
+        raise ValueError("confidence_level must be between 0.5 and 1")
+    if not np.isfinite([treatment_value, treatment_cost]).all():
+        raise ValueError("treatment value and cost must be finite")
+    if treatment_value < 0.0 or treatment_cost < 0.0:
+        raise ValueError("treatment value and cost must be non-negative")
+
+    names = tuple(weights_by_policy)
+    weight_matrix = np.column_stack([
+        np.asarray(weights_by_policy[name], dtype=float).reshape(-1)
+        for name in names
+    ])
+    if weight_matrix.shape[0] != y.size or not np.isfinite(weight_matrix).all():
+        raise ValueError("policy weights must be finite and aligned with evaluation rows")
+    if ((weight_matrix < 0.0) | (weight_matrix > 1.0)).any():
+        raise ValueError("policy inclusion weights must lie in [0, 1]")
+
+    control_residual = (y - m0) / (1.0 - e)
+    treated_residual = (y - m1) / e
+    observed_delta_score = (
+        (1 - a) * control_residual - a * treated_residual
+    )
+    observed_utility_score = (
+        float(treatment_value) * observed_delta_score - float(treatment_cost)
+    )
+    observed_estimates = observed_utility_score @ weight_matrix / y.size
+    null_means = -float(treatment_cost) * weight_matrix.mean(axis=0)
+
+    rng = np.random.default_rng(random_state)
+    draw_estimates = np.empty((n_draws, len(names)), dtype=float)
+    batch_size = 128
+    for start in range(0, n_draws, batch_size):
+        stop = min(start + batch_size, n_draws)
+        assignments = rng.binomial(1, e, size=(stop - start, y.size))
+        delta_scores = (
+            (1 - assignments) * control_residual[None, :]
+            - assignments * treated_residual[None, :]
+        )
+        utility_scores = (
+            float(treatment_value) * delta_scores - float(treatment_cost)
+        )
+        draw_estimates[start:stop] = utility_scores @ weight_matrix / y.size
+
+    randomization_sd = draw_estimates.std(axis=0, ddof=1)
+    active = (weight_matrix.sum(axis=0) > 0.0) & (randomization_sd > 0.0)
+    if not active.any():
+        return {
+            "method": "conditional_randomization_max_t_sharp_null",
+            "null_hypothesis": "sharp_no_effect",
+            "confidence_level": float(confidence_level),
+            "n_draws": int(n_draws),
+            "random_state": int(random_state),
+            "active_policy_count": 0,
+            "observed_max_t": None,
+            "critical_value": None,
+            "p_value": 1.0,
+            "reject_at_confidence": False,
+            "max_t_sha256": _sha256_array(np.zeros(n_draws, dtype=float)),
+            "per_policy": {},
+        }
+
+    observed_t = (observed_estimates[active] - null_means[active]) / randomization_sd[active]
+    draw_t = (
+        draw_estimates[:, active] - null_means[active][None, :]
+    ) / randomization_sd[active][None, :]
+    max_t_draws = np.max(draw_t, axis=1)
+    observed_max_t = float(np.max(observed_t))
+    critical_value = float(
+        np.quantile(max_t_draws, confidence_level, method="higher")
+    )
+    p_value = float(
+        (1 + np.count_nonzero(max_t_draws >= observed_max_t)) / (n_draws + 1)
+    )
+    per_policy = {}
+    active_indices = np.flatnonzero(active)
+    for local_index, policy_index in enumerate(active_indices):
+        name = names[int(policy_index)]
+        per_policy[name] = {
+            "observed_value_estimate_per_eligible": float(observed_estimates[policy_index]),
+            "sharp_null_value_per_eligible": float(null_means[policy_index]),
+            "randomization_standard_deviation": float(randomization_sd[policy_index]),
+            "observed_studentized_statistic": float(observed_t[local_index]),
+        }
+
+    return {
+        "method": "conditional_randomization_max_t_sharp_null",
+        "null_hypothesis": "sharp_no_effect",
+        "confidence_level": float(confidence_level),
+        "n_draws": int(n_draws),
+        "random_state": int(random_state),
+        "active_policy_count": int(active.sum()),
+        "observed_max_t": observed_max_t,
+        "critical_value": critical_value,
+        "p_value": p_value,
+        "reject_at_confidence": bool(p_value <= 1.0 - float(confidence_level)),
+        "max_t_sha256": _sha256_array(max_t_draws),
+        "per_policy": per_policy,
+    }
+
+
+def oracle_conditional_policy_standard_error(
+    weights, propensity, p0, p1, *, treatment_value: float
+) -> float:
+    """Exact conditional-on-X standard error under oracle Bernoulli outcomes."""
+    w = np.asarray(weights, dtype=float).reshape(-1)
+    e = np.asarray(propensity, dtype=float).reshape(-1)
+    control = np.asarray(p0, dtype=float).reshape(-1)
+    treated = np.asarray(p1, dtype=float).reshape(-1)
+    if not (w.shape == e.shape == control.shape == treated.shape):
+        raise ValueError("oracle variance inputs must have identical shapes")
+    if w.size < 2 or not all(
+        np.isfinite(value).all() for value in (w, e, control, treated)
+    ):
+        raise ValueError("oracle variance inputs must be finite and contain at least two rows")
+    if ((w < 0.0) | (w > 1.0)).any() or ((e <= 0.0) | (e >= 1.0)).any():
+        raise ValueError("weights must be in [0,1] and propensities strictly inside (0,1)")
+    if ((control < 0.0) | (control > 1.0)).any() or ((treated < 0.0) | (treated > 1.0)).any():
+        raise ValueError("oracle outcome probabilities must lie in [0,1]")
+    if not np.isfinite(treatment_value) or treatment_value < 0.0:
+        raise ValueError("treatment_value must be finite and non-negative")
+    variance_delta = (
+        control * (1.0 - control) / (1.0 - e)
+        + treated * (1.0 - treated) / e
+    )
+    variance_total = float(treatment_value) ** 2 * variance_delta
+    return float(np.sqrt(np.sum(np.square(w) * variance_total) / (w.size ** 2)))
+
+
 def select_policy_with_abstention(bounds: Mapping[str, Mapping]) -> str:
     """Choose the largest simultaneous LCB, abstaining unless it is positive."""
     if not bounds:
@@ -313,6 +486,10 @@ def _summarize_oracle_policy(weights, oracle, config):
         "selected_fraction": float(selected / len(weights)),
         "harmful_fraction_selected": (
             float(np.dot(weights, (delta < 0.0).astype(float)) / selected)
+            if selected > 0.0 else 0.0
+        ),
+        "negative_net_value_fraction_selected": (
+            float(np.dot(weights, (net < 0.0).astype(float)) / selected)
             if selected > 0.0 else 0.0
         ),
         "selected_count": selected,
