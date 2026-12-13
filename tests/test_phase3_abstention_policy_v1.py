@@ -109,7 +109,8 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     def fake_calibration(features, config, *, id_column):
         calibration_columns.append(tuple(features.columns))
         assert not {"E", "T", "Churn"}.intersection(features.columns)
-        return object()
+        from types import SimpleNamespace
+        return SimpleNamespace(source_feature_sha256="calibration-feature-hash")
 
     def fake_generate(features, config, *, id_column, calibration):
         assert not {"E", "T", "Churn"}.intersection(features.columns)
@@ -133,7 +134,14 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
             "true_delta_p": delta,
             "true_incremental_net_value": delta * config.treatment_value - config.treatment_cost,
         })
-        return {"factual": factual, "oracle": oracle, "manifest": {}}
+        return {
+            "factual": factual,
+            "oracle": oracle,
+            "manifest": {
+                "factual_sha256": f"factual-{config.seed}",
+                "oracle_sha256": f"oracle-{config.seed}",
+            },
+        }
 
     class FakeLearner:
         def __init__(self, kind, random_state=42, learner_params=None):
