@@ -115,6 +115,8 @@ jobs:
               for row in report["replicate_results"]
           )
           assert "multiplier_lower_bound_coverage_by_confidence_and_scenario" in report
+          assert "joint_lower_bound_coverage_by_confidence_and_scenario" in report
+          assert "multiplier_joint_lower_bound_coverage_by_confidence_and_scenario" in report
           assert report["multiplier_primary_null_replicates"] == report["primary_null_replicates"]
           assert all(row["validation_generated"] is False and row["locked_test_generated"] is False for row in report["replicate_results"])
           print("Development-only abstention pilot passed evidence-boundary assertions.")
@@ -133,6 +135,14 @@ jobs:
               print("No pilot report was produced.")
               raise SystemExit(0)
           report = json.loads(path.read_text())
+          student_joint = {
+              name: values["coverage_rate"]
+              for name, values in report["joint_lower_bound_coverage_by_confidence_and_scenario"]["0.95"].items()
+          }
+          multiplier_joint = {
+              name: values["coverage_rate"]
+              for name, values in report["multiplier_joint_lower_bound_coverage_by_confidence_and_scenario"]["0.95"].items()
+          }
           lines = [
               "## Development-only abstention policy pilot",
               "",
@@ -145,6 +155,8 @@ jobs:
               f"- Student-t/Bonferroni exact-null false-action frequency: {report['primary_null_false_action_rate']}",
               f"- Multiplier max-t exact-null false-action frequency: {report['multiplier_primary_null_false_action_rate']}",
               f"- Multiplier max-t bootstrap draws per replicate: {report['multiplier_bootstrap_settings']['n_bootstrap']}",
+              f"- Student-t 95% joint family-wise coverage by mechanism: {student_joint}",
+              f"- Multiplier max-t 95% joint family-wise coverage by mechanism: {multiplier_joint}",
               f"- Locked-test generated: {report['locked_test_generated']}",
               "",
               "| Mechanism | Student-t policy | Student-t LCB | Student-t oracle value | Student-t harm | Multiplier policy | Multiplier LCB | Multiplier oracle value | Multiplier harm |",
