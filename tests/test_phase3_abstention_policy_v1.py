@@ -167,4 +167,9 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     assert report["validation_generated"] is False
     assert report["locked_test_generated"] is False
     assert all(row["training_evaluation_ids_disjoint"] for row in report["replicate_results"])
+    assert all(
+        row["nuisance_diagnostics"]["used_for_policy_selection"] is False
+        for row in report["replicate_results"]
+    )
+    assert "oracle_nuisance_lower_bound_coverage_by_confidence_and_scenario" in report
     assert output_path.is_file()
