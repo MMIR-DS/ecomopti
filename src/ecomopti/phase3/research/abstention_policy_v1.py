@@ -32,6 +32,7 @@ from .simulator_v1 import fit_simulator_calibration, generate_causal_dataset
 PRIMARY_CONFIDENCE_LEVEL = 0.95
 SENSITIVITY_CONFIDENCE_LEVELS = (0.90, 0.95, 0.99)
 PRIMARY_CAPACITY_FRACTION = 0.10
+MULTIPLIER_BOOTSTRAP_REPLICATES = 2000
 NUISANCE_PROPENSITY_CLIP = (0.025, 0.975)
 NUISANCE_HGB_PARAMS = {
     "learning_rate": 0.06,
@@ -136,6 +137,94 @@ def simultaneous_policy_value_bounds(
             "method": "one_sided_student_t_bonferroni",
         }
     return result
+
+
+def simultaneous_policy_value_bounds_multiplier(
+    scores_by_policy: Mapping[str, np.ndarray],
+    *,
+    confidence_levels=SENSITIVITY_CONFIDENCE_LEVELS,
+    n_bootstrap: int = MULTIPLIER_BOOTSTRAP_REPLICATES,
+    random_state: int = 20261213,
+) -> dict:
+    """Gaussian multiplier max-t lower bounds for a fixed finite policy menu.
+
+    One common multiplier is drawn per evaluation unit and reused across all
+    policies, preserving their cross-policy dependence. Inference is conditional
+    on the fitted policies/nuisances and the evaluation covariates.
+    """
+    if not scores_by_policy:
+        raise ValueError("at least one nonzero policy is required")
+    levels = _validate_confidence_levels(confidence_levels)
+    if isinstance(n_bootstrap, bool) or not isinstance(n_bootstrap, int) or n_bootstrap < 1000:
+        raise ValueError("n_bootstrap must be an integer of at least 1000")
+    if isinstance(random_state, bool) or not isinstance(random_state, int) or random_state < 0:
+        raise ValueError("random_state must be a non-negative integer")
+
+    names = tuple(scores_by_policy)
+    arrays = {
+        name: np.asarray(scores_by_policy[name], dtype=float).reshape(-1)
+        for name in names
+    }
+    lengths = {len(values) for values in arrays.values()}
+    if len(lengths) != 1 or next(iter(lengths)) < 2:
+        raise ValueError("policy score arrays must have equal length of at least two")
+    if any(not np.isfinite(values).all() for values in arrays.values()):
+        raise ValueError("policy score arrays must be finite")
+
+    matrix = np.column_stack([arrays[name] for name in names])
+    n = matrix.shape[0]
+    estimates = matrix.mean(axis=0)
+    standard_deviations = matrix.std(axis=0, ddof=1)
+    active = standard_deviations > 0.0
+    max_t = np.zeros(n_bootstrap, dtype=float)
+
+    if active.any():
+        centered = matrix[:, active] - estimates[active]
+        scales = standard_deviations[active]
+        rng = np.random.default_rng(random_state)
+        batch_size = 256
+        for start in range(0, n_bootstrap, batch_size):
+            stop = min(start + batch_size, n_bootstrap)
+            multipliers = rng.standard_normal((stop - start, n))
+            studentized = (
+                multipliers @ centered
+            ) / (np.sqrt(n) * scales)
+            max_t[start:stop] = np.max(studentized, axis=1)
+
+    max_t_sha256 = _sha256_array(max_t)
+    bounds_by_confidence = {}
+    for level in levels:
+        critical_value = float(np.quantile(max_t, level, method="higher"))
+        bounds_by_confidence[str(level)] = {
+            name: {
+                "value_estimate_per_eligible": float(estimates[index]),
+                "standard_error": float(standard_deviations[index] / np.sqrt(n)),
+                "simultaneous_lcb_per_eligible": float(
+                    estimates[index] - critical_value * standard_deviations[index] / np.sqrt(n)
+                ),
+                "critical_value_multiplier_max_t": critical_value,
+                "n_evaluation_rows": int(n),
+                "family_size_nonzero_policies": len(names),
+                "confidence_level": float(level),
+                "method": "gaussian_multiplier_max_t",
+                "zero_variance": bool(standard_deviations[index] == 0.0),
+            }
+            for index, name in enumerate(names)
+        }
+
+    return {
+        "metadata": {
+            "method": "gaussian_multiplier_max_t",
+            "multiplier_distribution": "standard_normal",
+            "shared_multipliers_across_policies": True,
+            "n_bootstrap": int(n_bootstrap),
+            "random_state": int(random_state),
+            "max_t_sha256": max_t_sha256,
+            "quantile_method": "higher",
+            "conditional_on_fixed_training_and_evaluation_covariates": True,
+        },
+        "bounds_by_confidence": bounds_by_confidence,
+    }
 
 
 def select_policy_with_abstention(bounds: Mapping[str, Mapping]) -> str:
@@ -419,10 +508,22 @@ def run_abstention_policy_pilot(
                 )
                 for level in levels
             }
+            bootstrap_seed = 20261300 + scenario_index * 100_003 + replicate * 10_007
+            multiplier_inference = simultaneous_policy_value_bounds_multiplier(
+                weighted_scores,
+                confidence_levels=levels,
+                n_bootstrap=MULTIPLIER_BOOTSTRAP_REPLICATES,
+                random_state=bootstrap_seed,
+            )
+            multiplier_bounds_by_level = multiplier_inference["bounds_by_confidence"]
 
             # No-action is a known policy with exact incremental value and LCB zero.
             selected_by_level = {
                 str(level): select_policy_with_abstention(bounds_by_level[str(level)])
+                for level in levels
+            }
+            multiplier_selected_by_level = {
+                str(level): select_policy_with_abstention(multiplier_bounds_by_level[str(level)])
                 for level in levels
             }
 
@@ -494,6 +595,15 @@ def run_abstention_policy_pilot(
                 selected_metrics = _summarize_oracle_policy(
                     selected_weights, oracle, eval_config
                 )
+                multiplier_selected_kind = multiplier_selected_by_level[level]
+                multiplier_selected_weights = (
+                    np.zeros(len(X_eval), dtype=float)
+                    if multiplier_selected_kind == "no_action"
+                    else policy_weights[multiplier_selected_kind]
+                )
+                multiplier_selected_metrics = _summarize_oracle_policy(
+                    multiplier_selected_weights, oracle, eval_config
+                )
                 rows.append({
                     "scenario_id": spec.scenario_id,
                     "partition": spec.partition,
@@ -513,6 +623,15 @@ def run_abstention_policy_pilot(
                     "selected_policy_oracle": selected_metrics,
                     "candidate_policy_oracle": oracle_policy_metrics,
                     "candidate_policy_bounds": bounds_by_level[level],
+                    "selected_policy_multiplier": multiplier_selected_kind,
+                    "selected_policy_multiplier_lcb": (
+                        0.0 if multiplier_selected_kind == "no_action"
+                        else multiplier_bounds_by_level[level][multiplier_selected_kind]["simultaneous_lcb_per_eligible"]
+                    ),
+                    "selected_nonzero_policy_multiplier": multiplier_selected_kind != "no_action",
+                    "selected_policy_multiplier_oracle": multiplier_selected_metrics,
+                    "candidate_policy_bounds_multiplier": multiplier_bounds_by_level[level],
+                    "multiplier_bootstrap_metadata": multiplier_inference["metadata"],
                     "nuisance_diagnostics": nuisance_diagnostics,
                     "reproducibility_hashes": {
                         "covariates_sha256": covariates_sha256,
@@ -543,6 +662,7 @@ def run_abstention_policy_pilot(
                         "dr_scores_sha256": dr_scores_sha256,
                         "nuisance_predictions_sha256": nuisance_predictions_sha256,
                         "nuisance_prediction_hashes_by_component": nuisance_prediction_hashes_by_component,
+                        "multiplier_max_t_sha256": multiplier_inference["metadata"]["max_t_sha256"],
                     },
                     "n_train": int(len(X_train)),
                     "n_evaluation": int(len(X_eval)),
@@ -560,8 +680,15 @@ def run_abstention_policy_pilot(
     selected_rows = [
         row for row in rows if row["confidence_level"] == PRIMARY_CONFIDENCE_LEVEL
     ]
+    multiplier_null_rows = [
+        row for row in rows
+        if row["confidence_level"] == PRIMARY_CONFIDENCE_LEVEL and row["exact_null"]
+    ]
+    multiplier_selected_rows = [
+        row for row in rows if row["confidence_level"] == PRIMARY_CONFIDENCE_LEVEL
+    ]
     report = {
-        "protocol_version": "1.4.0",
+        "protocol_version": "1.5.0",
         "runtime_versions": runtime_versions,
         "status": "development_only_abstention_policy_pilot",
         "decision_grade": False,
@@ -569,6 +696,14 @@ def run_abstention_policy_pilot(
         "primary_confidence_level": PRIMARY_CONFIDENCE_LEVEL,
         "sensitivity_confidence_levels": list(levels),
         "simultaneous_bound_method": "one_sided_student_t_bonferroni",
+        "multiplier_bootstrap_settings": {
+            "method": "gaussian_multiplier_max_t",
+            "multiplier_distribution": "standard_normal",
+            "n_bootstrap": MULTIPLIER_BOOTSTRAP_REPLICATES,
+            "shared_multipliers_across_policies": True,
+            "quantile_method": "higher",
+            "conditional_scope": "fixed training split, fitted policies/nuisances, and evaluation covariates",
+        },
         "family_size_nonzero_policies": len(SUPPORTED_LEARNERS),
         "policy_menu": ["no_action", *SUPPORTED_LEARNERS],
         "capacity_fraction": PRIMARY_CAPACITY_FRACTION,
@@ -591,6 +726,19 @@ def run_abstention_policy_pilot(
             float(np.mean([row["selected_nonzero_policy"] for row in selected_rows]))
             if selected_rows else None
         ),
+        "multiplier_primary_null_false_action_rate": (
+            float(np.mean([row["selected_nonzero_policy_multiplier"] for row in multiplier_null_rows]))
+            if multiplier_null_rows else None
+        ),
+        "multiplier_primary_null_replicates": len(multiplier_null_rows),
+        "multiplier_primary_null_no_action_rate": (
+            float(np.mean([not row["selected_nonzero_policy_multiplier"] for row in multiplier_null_rows]))
+            if multiplier_null_rows else None
+        ),
+        "multiplier_primary_selected_nonzero_rate": (
+            float(np.mean([row["selected_nonzero_policy_multiplier"] for row in multiplier_selected_rows]))
+            if multiplier_selected_rows else None
+        ),
         "replicate_results": rows,
         "lower_bound_coverage_by_confidence_and_scenario": {
             str(level): {
@@ -598,6 +746,27 @@ def run_abstention_policy_pilot(
                     kind: {
                         "coverage_rate": float(np.mean([
                             row["candidate_policy_bounds"][kind]["simultaneous_lcb_per_eligible"]
+                            <= row["candidate_policy_oracle"][kind]["true_expected_incremental_value_per_eligible"]
+                            for row in rows
+                            if row["confidence_level"] == level and row["scenario_id"] == spec.scenario_id
+                        ])),
+                        "replicates": sum(
+                            row["confidence_level"] == level and row["scenario_id"] == spec.scenario_id
+                            for row in rows
+                        ),
+                    }
+                    for kind in SUPPORTED_LEARNERS
+                }
+                for spec in scenario_specs
+            }
+            for level in levels
+        },
+        "multiplier_lower_bound_coverage_by_confidence_and_scenario": {
+            str(level): {
+                spec.scenario_id: {
+                    kind: {
+                        "coverage_rate": float(np.mean([
+                            row["candidate_policy_bounds_multiplier"][kind]["simultaneous_lcb_per_eligible"]
                             <= row["candidate_policy_oracle"][kind]["true_expected_incremental_value_per_eligible"]
                             for row in rows
                             if row["confidence_level"] == level and row["scenario_id"] == spec.scenario_id
@@ -675,6 +844,8 @@ def run_abstention_policy_pilot(
         "limitations": [
             "Exploratory development-only pilot; not a confirmatory or decision-grade risk guarantee.",
             "The 95% family-wise confidence level is the user-approved primary setting; 90% and 99% are sensitivity checks.",
+            "The Gaussian multiplier max-t comparator uses common customer-level multipliers across the five fixed policies and is conditional on the fitted training-split models and evaluation covariates.",
+            "The multiplier bootstrap is exploratory; its empirical coverage must be assessed across independent development replicates before any confirmatory or decision-grade claim.",
             "BLAS/OpenMP thread pools are limited to one thread during calibration, simulation, model fitting, and prediction; runtime versions, configuration hashes, calibration components, input matrices, nuisance predictions, per-learner predictions, policy weights, and DR scores are retained for reproducibility audits.",
             "The simultaneous family comprises five nonzero learner policies; the known no-action policy has exact incremental value and lower bound zero.",
             "Lower-bound coverage summaries are exploratory with only five replicates per mechanism and must not be interpreted as a validated 95% guarantee.",
