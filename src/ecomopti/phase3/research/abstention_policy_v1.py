@@ -1,4 +1,4 @@
-"""Development-only risk-aware policy-value pilot, protocol version 1.5.0.
+"""Development-only risk-aware policy-value pilot, protocol version 1.6.0.
 
 Policies are learned on a training split and evaluated on a disjoint factual
 sample. An honest sample-split DR/AIPW utility score is used for policy-value
@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import platform
 import sys
 from pathlib import Path
 from typing import Mapping, Optional
@@ -52,6 +54,14 @@ def _sha256_array(values) -> str:
 def _sha256_frame(frame: pd.DataFrame) -> str:
     payload = frame.to_csv(index=False, lineterminator="\n").encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def _derive_seed(root_seed: int, scenario_index: int, replicate: int, stream_id: int) -> int:
+    """Derive a reproducible 32-bit seed from independent labeled axes."""
+    sequence = np.random.SeedSequence([
+        int(root_seed), int(scenario_index), int(replicate), int(stream_id)
+    ])
+    return int(sequence.generate_state(1, dtype=np.uint32)[0])
 
 
 def _validate_confidence_levels(levels) -> tuple[float, ...]:
@@ -390,19 +400,43 @@ def run_abstention_policy_pilot(
         "pandas": pd.__version__,
         "scipy": scipy.__version__,
         "scikit_learn": sklearn.__version__,
+        "platform": {
+            "machine": platform.machine(),
+            "processor": platform.processor(),
+        },
+        "cpu_feature_controls": {
+            name: os.environ.get(name)
+            for name in (
+                "OPENBLAS_CORETYPE", "NPY_DISABLE_CPU_FEATURES",
+                "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS",
+                "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS", "PYTHONHASHSEED",
+            )
+        },
         "threadpools": active_threadpools,
     }
     rows = []
     for scenario_index, spec in enumerate(scenario_specs):
         for replicate in range(replicates):
-            seed = 20261220 + scenario_index * 100_003 + replicate * 10_007
-            train_config = make_config(spec, seed=seed)
+            train_seed = _derive_seed(split_seed, scenario_index, replicate, 0)
+            eval_seed = _derive_seed(split_seed, scenario_index, replicate, 1)
+            calibration_seed = _derive_seed(split_seed, scenario_index, replicate, 2)
+            nuisance_seed = _derive_seed(split_seed, scenario_index, replicate, 3)
+            bootstrap_seed = _derive_seed(split_seed, scenario_index, replicate, 200)
+            train_config = make_config(spec, seed=train_seed)
+            eval_config = make_config(spec, seed=eval_seed)
+            calibration_config = make_config(spec, seed=calibration_seed)
             train_config_sha256 = hashlib.sha256(
                 json.dumps(vars(train_config), sort_keys=True, separators=(",", ":")).encode("utf-8")
             ).hexdigest()
+            eval_config_sha256 = hashlib.sha256(
+                json.dumps(vars(eval_config), sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+            calibration_config_sha256 = hashlib.sha256(
+                json.dumps(vars(calibration_config), sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
             with threadpool_limits(limits=1):
                 calibration = fit_simulator_calibration(
-                    train_frame, train_config, id_column=id_column
+                    train_frame, calibration_config, id_column=id_column
                 )
                 train_generated = generate_causal_dataset(
                     train_frame, train_config, id_column=id_column, calibration=calibration
@@ -414,7 +448,9 @@ def run_abstention_policy_pilot(
 
             learner_models = {}
             learner_random_states = {
-                kind: 20261230 + scenario_index * 101 + replicate * 17 + learner_index * 101
+                kind: _derive_seed(
+                    split_seed, scenario_index, replicate, 100 + learner_index
+                )
                 for learner_index, kind in enumerate(SUPPORTED_LEARNERS)
             }
             with threadpool_limits(limits=1):
@@ -435,13 +471,9 @@ def run_abstention_policy_pilot(
                 nuisance_predict = _fit_policy_nuisance(
                     X_train, A_train, Y_train,
                     randomized_rate=randomized_rate,
-                    seed=seed + 300,
+                    seed=nuisance_seed,
                 )
 
-            eval_config = make_config(spec, seed=seed + 5_000_003)
-            eval_config_sha256 = hashlib.sha256(
-                json.dumps(vars(eval_config), sort_keys=True, separators=(",", ":")).encode("utf-8")
-            ).hexdigest()
             with threadpool_limits(limits=1):
                 eval_generated = generate_causal_dataset(
                     eval_frame, eval_config, id_column=id_column, calibration=calibration
@@ -517,7 +549,6 @@ def run_abstention_policy_pilot(
                 )
                 for level in levels
             }
-            bootstrap_seed = 20261300 + scenario_index * 100_003 + replicate * 10_007
             multiplier_inference = simultaneous_policy_value_bounds_multiplier(
                 weighted_scores,
                 confidence_levels=levels,
@@ -525,6 +556,26 @@ def run_abstention_policy_pilot(
                 random_state=bootstrap_seed,
             )
             multiplier_bounds_by_level = multiplier_inference["bounds_by_confidence"]
+
+            seed_manifest = {
+                "root_seed": int(split_seed),
+                "scenario_index": int(scenario_index),
+                "replicate": int(replicate),
+                "training_data_seed": int(train_seed),
+                "evaluation_data_seed": int(eval_seed),
+                "calibration_seed": int(calibration_seed),
+                "nuisance_model_seed": int(nuisance_seed),
+                "learner_random_states": {
+                    kind: int(value) for kind, value in learner_random_states.items()
+                },
+                "multiplier_bootstrap_seed": int(bootstrap_seed),
+                "simulator_internal_streams": ["hidden_u", "assignment", "outcome"],
+            }
+            seed_manifest_sha256 = hashlib.sha256(
+                json.dumps(
+                    seed_manifest, sort_keys=True, separators=(",", ":")
+                ).encode("utf-8")
+            ).hexdigest()
 
             # No-action is a known policy with exact incremental value and LCB zero.
             selected_by_level = {
@@ -617,9 +668,9 @@ def run_abstention_policy_pilot(
                     "scenario_id": spec.scenario_id,
                     "partition": spec.partition,
                     "replicate": replicate,
-                    "data_seed": seed,
-                    "evaluation_seed": seed + 5_000_003,
-                    "model_seed_base": 20261230 + scenario_index * 101 + replicate * 17,
+                    "data_seed": int(train_seed),
+                    "evaluation_seed": int(eval_seed),
+                    "seed_manifest": seed_manifest,
                     "confidence_level": float(level),
                     "primary_confidence_level": PRIMARY_CONFIDENCE_LEVEL,
                     "selected_policy": selected_kind,
@@ -661,6 +712,8 @@ def run_abstention_policy_pilot(
                         "eval_oracle_numeric_sha256": oracle_numeric_sha256,
                         "train_config_sha256": train_config_sha256,
                         "eval_config_sha256": eval_config_sha256,
+                        "calibration_config_sha256": calibration_config_sha256,
+                        "seed_manifest_sha256": seed_manifest_sha256,
                         "selected_config_sha256": selected_config_sha256,
                         "train_matrix_sha256": _sha256_array(X_train),
                         "train_treatment_sha256": _sha256_array(A_train),
@@ -704,8 +757,22 @@ def run_abstention_policy_pilot(
         row for row in rows if row["confidence_level"] == PRIMARY_CONFIDENCE_LEVEL
     ]
     report = {
-        "protocol_version": "1.5.0",
+        "protocol_version": "1.6.0",
         "runtime_versions": runtime_versions,
+        "seed_design": {
+            "root_seed": int(split_seed),
+            "covariate_split_seed": int(split_seed),
+            "parameter_axis": "fixed_by_scenario_registry",
+            "training_data_seed": "SeedSequence([root_seed, scenario_index, replicate, 0])",
+            "evaluation_data_seed": "SeedSequence([root_seed, scenario_index, replicate, 1])",
+            "calibration_seed": "SeedSequence([root_seed, scenario_index, replicate, 2])",
+            "nuisance_model_seed": "SeedSequence([root_seed, scenario_index, replicate, 3])",
+            "learner_model_seeds": "SeedSequence([root_seed, scenario_index, replicate, 100 + learner_index])",
+            "multiplier_bootstrap_seed": "SeedSequence([root_seed, scenario_index, replicate, 200])",
+            "simulator_internal_streams": ["hidden_u", "assignment", "outcome"],
+            "parameter_uncertainty_assessed": False,
+            "inference_scope": "conditional on fixed Phase 1 covariates and train/evaluation split",
+        },
         "status": "development_only_abstention_policy_pilot",
         "decision_grade": False,
         "confirmatory": False,
