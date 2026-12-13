@@ -100,7 +100,7 @@ jobs:
               "calibration_config_sha256", "seed_manifest_sha256",
               "selected_config_sha256", "train_matrix_sha256", "train_treatment_sha256",
               "train_outcome_sha256", "eval_matrix_sha256", "learner_random_states_sha256",
-              "multiplier_max_t_sha256",
+              "multiplier_max_t_sha256", "conditional_variance_standard_errors_sha256",
           }
           assert all(required_hashes <= set(row["reproducibility_hashes"]) for row in report["replicate_results"])
           assert all(
