@@ -35,6 +35,7 @@ PRIMARY_CONFIDENCE_LEVEL = 0.95
 SENSITIVITY_CONFIDENCE_LEVELS = (0.90, 0.95, 0.99)
 PRIMARY_CAPACITY_FRACTION = 0.10
 MULTIPLIER_BOOTSTRAP_REPLICATES = 9999
+CONDITIONAL_RANDOMIZATION_REPLICATES = 1999
 NUISANCE_PROPENSITY_CLIP = (0.025, 0.975)
 NUISANCE_HGB_PARAMS = {
     "learning_rate": 0.06,
@@ -599,6 +600,7 @@ def run_abstention_policy_pilot(
             calibration_seed = _derive_seed(split_seed, scenario_index, replicate, 2)
             nuisance_seed = _derive_seed(split_seed, scenario_index, replicate, 3)
             bootstrap_seed = _derive_seed(split_seed, scenario_index, replicate, 200)
+            randomization_seed = _derive_seed(split_seed, scenario_index, replicate, 201)
             train_config = make_config(spec, seed=train_seed)
             eval_config = make_config(spec, seed=eval_seed)
             calibration_config = make_config(spec, seed=calibration_seed)
@@ -746,6 +748,7 @@ def run_abstention_policy_pilot(
                     kind: int(value) for kind, value in learner_random_states.items()
                 },
                 "multiplier_bootstrap_seed": int(bootstrap_seed),
+                "conditional_randomization_seed": int(randomization_seed),
                 "simulator_internal_streams": ["hidden_u", "assignment", "outcome"],
             }
             seed_manifest_sha256 = hashlib.sha256(
@@ -786,6 +789,22 @@ def run_abstention_policy_pilot(
             true_p1 = oracle["true_p1"].to_numpy(dtype=float)
             eval_y = eval_factual["Y"].to_numpy(dtype=int)
             eval_a = eval_factual["A"].to_numpy(dtype=int)
+            conditional_randomization_test = (
+                conditional_randomization_max_t_test(
+                    eval_y,
+                    eval_a,
+                    true_e,
+                    true_p0,
+                    true_p1,
+                    policy_weights,
+                    treatment_value=eval_config.treatment_value,
+                    treatment_cost=eval_config.treatment_cost,
+                    n_draws=CONDITIONAL_RANDOMIZATION_REPLICATES,
+                    random_state=randomization_seed,
+                    confidence_level=PRIMARY_CONFIDENCE_LEVEL,
+                )
+                if true_null else None
+            )
             known_e_scores = dr_incremental_utility_scores(
                 eval_y, eval_a, true_e, mu0, mu1,
                 treatment_value=eval_config.treatment_value,
@@ -810,6 +829,32 @@ def run_abstention_policy_pilot(
                 )
                 for level in levels
             }
+            oracle_conditional_variance_diagnostics = {}
+            for kind, weights in policy_weights.items():
+                conditional_se = oracle_conditional_policy_standard_error(
+                    weights,
+                    true_e,
+                    true_p0,
+                    true_p1,
+                    treatment_value=eval_config.treatment_value,
+                )
+                sample_se = oracle_nuisance_bounds[str(PRIMARY_CONFIDENCE_LEVEL)][kind][
+                    "standard_error"
+                ]
+                weight_sum = float(np.sum(weights))
+                squared_weight_sum = float(np.square(weights).sum())
+                oracle_conditional_variance_diagnostics[kind] = {
+                    "oracle_conditional_standard_error": conditional_se,
+                    "sample_standard_error_with_oracle_nuisances": float(sample_se),
+                    "sample_to_oracle_conditional_se_ratio": (
+                        float(sample_se / conditional_se) if conditional_se > 0.0 else None
+                    ),
+                    "effective_selected_sample_size": (
+                        float(weight_sum ** 2 / squared_weight_sum)
+                        if squared_weight_sum > 0.0 else 0.0
+                    ),
+                    "selected_weight_sum": weight_sum,
+                }
             nuisance_diagnostics = {
                 "estimated_propensity_mae_vs_oracle": float(np.mean(np.abs(e_hat - true_e))),
                 "estimated_propensity_rmse_vs_oracle": float(np.sqrt(np.mean((e_hat - true_e) ** 2))),
@@ -821,6 +866,7 @@ def run_abstention_policy_pilot(
                 "outcome_mu1_mae_vs_oracle": float(np.mean(np.abs(mu1 - true_p1))),
                 "known_propensity_policy_bounds": known_e_bounds,
                 "oracle_nuisance_policy_bounds": oracle_nuisance_bounds,
+                "oracle_conditional_variance_diagnostics": oracle_conditional_variance_diagnostics,
                 "oracle_diagnostic_only": True,
                 "used_for_policy_selection": False,
             }
@@ -877,6 +923,7 @@ def run_abstention_policy_pilot(
                     ),
                     "multiplier_bootstrap_metadata": multiplier_inference["metadata"],
                     "nuisance_diagnostics": nuisance_diagnostics,
+                    "conditional_randomization_test": conditional_randomization_test,
                     "reproducibility_hashes": {
                         "covariates_sha256": covariates_sha256,
                         "train_covariates_sha256": train_covariates_sha256,
@@ -909,6 +956,9 @@ def run_abstention_policy_pilot(
                         "nuisance_predictions_sha256": nuisance_predictions_sha256,
                         "nuisance_prediction_hashes_by_component": nuisance_prediction_hashes_by_component,
                         "multiplier_max_t_sha256": multiplier_inference["metadata"]["max_t_sha256"],
+                        **({
+                            "conditional_randomization_max_t_sha256": conditional_randomization_test["max_t_sha256"]
+                        } if conditional_randomization_test is not None else {}),
                     },
                     "n_train": int(len(X_train)),
                     "n_evaluation": int(len(X_eval)),
@@ -934,7 +984,7 @@ def run_abstention_policy_pilot(
         row for row in rows if row["confidence_level"] == PRIMARY_CONFIDENCE_LEVEL
     ]
     report = {
-        "protocol_version": "1.6.0",
+        "protocol_version": "1.7.0",
         "runtime_versions": runtime_versions,
         "seed_design": {
             "root_seed": int(split_seed),
@@ -946,6 +996,7 @@ def run_abstention_policy_pilot(
             "nuisance_model_seed": "SeedSequence([root_seed, scenario_index, replicate, 3])",
             "learner_model_seeds": "SeedSequence([root_seed, scenario_index, replicate, 100 + learner_index])",
             "multiplier_bootstrap_seed": "SeedSequence([root_seed, scenario_index, replicate, 200])",
+            "conditional_randomization_seed": "SeedSequence([root_seed, scenario_index, replicate, 201])",
             "simulator_internal_streams": ["hidden_u", "assignment", "outcome"],
             "parameter_uncertainty_assessed": False,
             "inference_scope": "conditional on fixed Phase 1 covariates and train/evaluation split",
@@ -964,6 +1015,13 @@ def run_abstention_policy_pilot(
             "quantile_method": "higher",
             "conditional_scope": "fixed training split, fitted policies/nuisances, and evaluation covariates",
         },
+        "conditional_randomization_settings": {
+            "method": "conditional_randomization_max_t_sharp_null",
+            "null_hypothesis": "sharp_no_effect",
+            "n_draws_per_exact_null_replicate": CONDITIONAL_RANDOMIZATION_REPLICATES,
+            "confidence_level": PRIMARY_CONFIDENCE_LEVEL,
+            "scope": "simulator-only exact-null falsification; fixed evaluation outcomes, known propensity, and fixed learned policies",
+        },
         "family_size_nonzero_policies": len(SUPPORTED_LEARNERS),
         "policy_menu": ["no_action", *SUPPORTED_LEARNERS],
         "capacity_fraction": PRIMARY_CAPACITY_FRACTION,
@@ -978,6 +1036,22 @@ def run_abstention_policy_pilot(
             if null_rows else None
         ),
         "primary_null_replicates": len(null_rows),
+        "exact_null_conditional_randomization": {
+            "method": "conditional_randomization_max_t_sharp_null",
+            "null_hypothesis": "sharp_no_effect",
+            "n_draws_per_replicate": CONDITIONAL_RANDOMIZATION_REPLICATES,
+            "replicates": len(null_rows),
+            "rejections_at_primary_confidence": sum(
+                bool(row["conditional_randomization_test"]["reject_at_confidence"])
+                for row in null_rows
+            ),
+            "rejection_rate": (
+                float(np.mean([
+                    row["conditional_randomization_test"]["reject_at_confidence"]
+                    for row in null_rows
+                ])) if null_rows else None
+            ),
+        },
         "primary_null_no_action_rate": (
             float(np.mean([not row["selected_nonzero_policy"] for row in null_rows]))
             if null_rows else None
