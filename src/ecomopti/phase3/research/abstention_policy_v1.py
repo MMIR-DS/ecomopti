@@ -46,7 +46,7 @@ def _sha256_array(values) -> str:
 
 
 def _sha256_frame(frame: pd.DataFrame) -> str:
-    payload = frame.to_csv(index=False, lineterminator="\\n").encode("utf-8")
+    payload = frame.to_csv(index=False, lineterminator="\n").encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
 
 
