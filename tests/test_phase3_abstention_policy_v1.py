@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+# Development-only abstention pilot regression tests.
+
 import numpy as np
 import pandas as pd
 import pytest
