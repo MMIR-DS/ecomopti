@@ -127,6 +127,9 @@ jobs:
                   assert diagnostic["null_hypothesis"] == "sharp_no_effect"
                   assert diagnostic["n_draws"] == 1999
                   assert diagnostic["variance_source"] == "exact_conditional_randomization_variance_given_X_and_Y"
+                  assert diagnostic["active_policy_count"] >= 0
+                  if diagnostic["active_policy_count"] == 0:
+                      assert diagnostic["p_value"] == 1.0
                   assert "conditional_randomization_max_t_sha256" in row["reproducibility_hashes"]
               else:
                   assert row["conditional_randomization_test"] is None
