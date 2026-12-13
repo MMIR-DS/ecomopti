@@ -3,8 +3,8 @@
 **Status:** Development-only. Not confirmatory. No customer targeting, CRM export, campaign execution, validation generation, or locked-test generation is authorized.
 
 **Repository branch:** research/phase3-hyperparameter-tuning-v1  
-**Current protocol:** v1.6.0  
-**Current commit:** 5945fe5c7693e07486e2fe3797ef425562d8fa09  
+**Current protocol:** v1.7.0  
+**Current code commit:** b60740600a4734bc7d98837573c0e7a33688c040  
 **PR:** [#57](https://github.com/MMIR-DS/ecomopti/pull/57), open, draft, unmerged.
 
 ## 1. Purpose
@@ -156,3 +156,50 @@ A descriptive oracle-nuisance diagnostic in observed null found standardized-err
 5. Keep every inference method NOT VALIDATED until a frozen confirmatory protocol and independent precision plan support the claim.
 
 The study is exploratory screening only. Parameter uncertainty and independent covariate-population uncertainty remain unassessed. No customer targeting, CRM export, campaign execution, or production use is authorized.
+
+
+## 7. v1.7.0 exact-null falsification and variance diagnostics
+
+Protocol v1.7.0 adds evaluator-only diagnostics. They do not change policy weights, policy-selection bounds, or selected-policy decisions.
+
+### Exact-null conditional-randomization max-t test
+
+For exact-null replicates only, condition on the evaluation covariates, observed outcomes, and fixed learned policy weights. Redraw treatment assignments from the simulator's known individual propensities and use the true equal outcome regressions under the sharp no-effect null. The same assignment draw is shared across the five policies. Use 1,999 conditional randomization draws per exact-null replicate.
+
+For policy (k), the test statistic uses the observed policy-value estimate centered at its sharp-null expected net value, (-c n^{-1}\sum_i w_{ik}), and studentized by the exact conditional randomization standard deviation:
+
+```text
+Var_A(Vhat_k | X,Y)
+  = treatment_value^2 / n^2
+    * sum_i [ w_ik^2 * (Y_i - p0_i)^2 / (e_i * (1-e_i)) ]
+```
+
+The maximum studentized statistic across the five policies supplies the family-wise reference distribution. The Monte Carlo p-value uses the plus-one correction. This is a simulator-only sharp-null falsification benchmark; it is not a general confidence procedure and is not deployable without the true propensity and sharp-null conditions.
+
+### Oracle conditional-on-X variance diagnostic
+
+Compare the existing sample standard error with the exact oracle standard error under independent Bernoulli treatment and outcome generation:
+
+```text
+SE_oracle^2
+  = treatment_value^2 / n^2
+    * sum_i [ w_ik^2 * {
+        p0_i*(1-p0_i)/(1-e_i) + p1_i*(1-p1_i)/e_i
+      } ]
+```
+
+Record the ratio of sample SE to oracle conditional SE and the effective selected sample size `(sum w)^2 / sum(w^2)`. These are evaluator-only diagnostics and do not alter the primary confidence bounds.
+
+### Economic-loss reporting correction
+
+Keep `harmful_fraction_selected` as the share of selected weight with a negative treatment effect. Add `negative_net_value_fraction_selected` for the share with negative net incremental value after treatment cost. The distinction is material: an exact-null policy can have no negative treatment effects and still lose money because treatment cost is positive.
+
+### v1.7.0 execution status
+
+- The v1.7.0 unit tests passed in the development smoke workflow's test step.
+- Full CI [49106805706](https://github.com/MMIR-DS/ecomopti/actions/runs/49106805706): Python 3.9/3.11 unit tests, lint/syntax/dependency checks, packaging, Phase 5 API tests, and Phase 6 dashboard tests passed; the artifact-populated integration job was still running at the last check.
+- Five-replicate v1.7.0 smoke workflow: [49106733671](https://github.com/MMIR-DS/ecomopti/actions/runs/49106733671), main simulation step running.
+- Fifty-replicate v1.7.0 study: [49106805688](https://github.com/MMIR-DS/ecomopti/actions/runs/49106805688), main simulation step running. It includes 100 exact-null units and 1,999 conditional-randomization draws per exact-null unit, alongside the existing 9,999 multiplier draws.
+- No v1.7.0 statistical result is claimed until the artifact is uploaded and verified.
+
+The conditional-randomization diagnostic tests the sharp no-effect null only. It does not establish coverage under non-null heterogeneous effects, hidden confounding, weak overlap, interference, or uncertainty from training and policy learning. The oracle conditional variance is a diagnostic benchmark, not a replacement estimator. All policy-value inference remains NOT VALIDATED; validation and locked-test mechanisms remain untouched; no customer targeting or production use is authorized.
