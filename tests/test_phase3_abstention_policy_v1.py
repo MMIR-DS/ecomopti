@@ -8,7 +8,10 @@ import pytest
 
 from ecomopti.phase3.research.abstention_policy_v1 import (
     _derive_seed,
+    _summarize_oracle_policy,
+    conditional_randomization_max_t_test,
     dr_incremental_utility_scores,
+    oracle_conditional_policy_standard_error,
     simultaneous_policy_value_bounds,
     simultaneous_policy_value_bounds_multiplier,
     select_policy_with_abstention,
@@ -170,7 +173,7 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
         n = len(features)
         factual = features.drop(columns=[id_column]).reset_index(drop=True).copy()
         factual.insert(0, "unit_id", features[id_column].astype(str).to_numpy())
-        factual["A"] = np.tile([0, 1], int(np.ceil(n / 2)))[:n]
+        factual["A"] = rng.binomial(1, 0.35, size=n)
         factual["Y"] = rng.binomial(1, 0.35, size=n)
         delta = (
             np.zeros(n, dtype=float)
@@ -229,12 +232,14 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     )
     assert len(calibration_columns) == 12
     assert all("customerID" in columns for columns in calibration_columns)
-    assert report["protocol_version"] == "1.6.0"
+    assert report["protocol_version"] == "1.7.0"
     assert report["seed_design"]["parameter_axis"] == "fixed_by_scenario_registry"
     assert report["seed_design"]["parameter_uncertainty_assessed"] is False
     assert "cpu_feature_controls" in report["runtime_versions"]
     assert report["primary_confidence_level"] == 0.95
     assert report["primary_null_replicates"] == 4
+    assert report["exact_null_conditional_randomization"]["replicates"] == 4
+    assert report["exact_null_conditional_randomization"]["n_draws_per_replicate"] == 1999
     assert (
         report["multiplier_bootstrap_settings"]["method"]
         == "gaussian_multiplier_max_t"
@@ -246,6 +251,16 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     assert all(row["training_evaluation_ids_disjoint"] for row in report["replicate_results"])
     assert all(
         row["nuisance_diagnostics"]["used_for_policy_selection"] is False
+        for row in report["replicate_results"]
+    )
+    assert all(
+        (row["conditional_randomization_test"] is not None)
+        == bool(row["exact_null"])
+        for row in report["replicate_results"]
+    )
+    assert all(
+        "negative_net_value_fraction_selected" in row["selected_policy_oracle"]
+        and "oracle_conditional_variance_diagnostics" in row["nuisance_diagnostics"]
         for row in report["replicate_results"]
     )
     assert all(
@@ -273,8 +288,76 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
 
 
 
+
+def test_exact_null_conditional_randomization_max_t_is_reproducible():
+    rng = np.random.default_rng(7021)
+    n = 240
+    propensity = 0.15 + 0.65 * rng.uniform(size=n)
+    p0 = 0.25 + 0.2 * rng.uniform(size=n)
+    outcome = rng.binomial(1, p0)
+    treatment = rng.binomial(1, propensity)
+    weights = {
+        "policy_a": np.r_[np.ones(24), np.zeros(n - 24)],
+        "policy_b": np.r_[np.zeros(n - 24), np.ones(24)],
+    }
+    first = conditional_randomization_max_t_test(
+        outcome, treatment, propensity, p0, p0, weights,
+        treatment_value=100.0, treatment_cost=2.0,
+        n_draws=999, random_state=77,
+    )
+    second = conditional_randomization_max_t_test(
+        outcome, treatment, propensity, p0, p0, weights,
+        treatment_value=100.0, treatment_cost=2.0,
+        n_draws=999, random_state=77,
+    )
+    assert first == second
+    assert first["null_hypothesis"] == "sharp_no_effect"
+    assert first["active_policy_count"] == 2
+    assert 0.0 <= first["p_value"] <= 1.0
+    assert len(first["max_t_sha256"]) == 64
+
+
+def test_conditional_randomization_rejects_non_null_oracle_means():
+    with pytest.raises(ValueError, match="sharp no-effect"):
+        conditional_randomization_max_t_test(
+            [0, 1, 0], [0, 1, 0], [0.3, 0.4, 0.5],
+            [0.2, 0.3, 0.4], [0.1, 0.2, 0.3],
+            {"policy": [1.0, 0.0, 0.0]},
+            treatment_value=100.0, treatment_cost=2.0,
+            n_draws=999, random_state=1,
+        )
+
+
+def test_oracle_conditional_policy_standard_error_matches_formula():
+    weights = np.array([1.0, 0.5])
+    propensity = np.array([0.25, 0.5])
+    p0 = np.array([0.2, 0.4])
+    p1 = np.array([0.2, 0.4])
+    variance_delta = p0 * (1 - p0) / (1 - propensity) + p1 * (1 - p1) / propensity
+    expected = np.sqrt(np.sum(weights ** 2 * 100.0 ** 2 * variance_delta) / 4)
+    observed = oracle_conditional_policy_standard_error(
+        weights, propensity, p0, p1, treatment_value=100.0
+    )
+    assert observed == pytest.approx(expected)
+
+
+def test_oracle_policy_reports_economic_loss_separately_from_effect_harm():
+    from types import SimpleNamespace
+
+    oracle = pd.DataFrame({
+        "true_delta_p": [0.0, 0.0, 0.02],
+        "true_incremental_net_value": [-2.0, -2.0, 0.0],
+    })
+    result = _summarize_oracle_policy(
+        np.array([1.0, 1.0, 0.0]), oracle, SimpleNamespace()
+    )
+    assert result["harmful_fraction_selected"] == 0.0
+    assert result["negative_net_value_fraction_selected"] == 1.0
+    assert result["true_expected_incremental_value_total"] == -4.0
+
+
 def test_seed_derivation_is_deterministic_and_stream_separated():
-    stream_ids = (0, 1, 2, 3, 100, 101, 102, 103, 104, 200)
+    stream_ids = (0, 1, 2, 3, 100, 101, 102, 103, 104, 200, 201)
     first = [
         _derive_seed(20261215, 2, 7, stream_id)
         for stream_id in stream_ids
