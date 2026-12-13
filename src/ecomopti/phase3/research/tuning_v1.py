@@ -227,9 +227,14 @@ def run_development_hyperparameter_search(
                         policy_metrics = {}
                         for fraction in capacities:
                             capacity = max(1, int(np.floor(len(factual_val) * fraction)))
-                            policy_metrics[str(fraction)] = _policy_metrics(
+                            policy_result = _policy_metrics(
                                 true_net, true_delta, predicted_net, capacity
                             )
+                            if np.all(np.abs(true_delta) <= 1e-12):
+                                policy_result["exact_null_false_action_fraction"] = float(
+                                    policy_result["predicted_policy"]["selected_fraction"]
+                                )
+                            policy_metrics[str(fraction)] = policy_result
                         fold_rows.append({
                             "data_seed": int(data_seed),
                             "heldout_development_scenario": heldout_id,
@@ -261,10 +266,40 @@ def run_development_hyperparameter_search(
                     ]))
                     for capacity in (str(value) for value in capacities)
                 }
+                mean_harmful_fraction = {
+                    capacity: float(np.mean([
+                        row["policy_metrics"][capacity]["predicted_policy"]["harmful_treatment_fraction_selected"]
+                        for row in valid_rows
+                    ]))
+                    for capacity in (str(value) for value in capacities)
+                }
+                mean_regret = {
+                    capacity: float(np.mean([
+                        row["policy_metrics"][capacity]["regret_vs_oracle_total"]
+                        for row in valid_rows
+                    ]))
+                    for capacity in (str(value) for value in capacities)
+                }
+                null_rows = [
+                    row for row in valid_rows
+                    if "exact_null_false_action_fraction" in row["policy_metrics"][str(capacities[0])]
+                ]
+                mean_null_false_action = {
+                    capacity: float(np.mean([
+                        row["policy_metrics"][capacity]["exact_null_false_action_fraction"]
+                        for row in valid_rows
+                        if "exact_null_false_action_fraction" in row["policy_metrics"][capacity]
+                    ]))
+                    for capacity in (str(value) for value in capacities)
+                    if any("exact_null_false_action_fraction" in row["policy_metrics"][capacity] for row in valid_rows)
+                }
                 primary_score = pehe
             else:
                 pehe = mae = bias = mean_rank = None
                 mean_policy_value = {}
+                mean_harmful_fraction = {}
+                mean_regret = {}
+                mean_null_false_action = {}
                 primary_score = None
 
             trial = {
@@ -278,6 +313,9 @@ def run_development_hyperparameter_search(
                 "mean_cate_bias": bias,
                 "mean_effect_rank_correlation": mean_rank,
                 "mean_policy_net_value_by_capacity": mean_policy_value,
+                "mean_harmful_treatment_fraction_by_capacity": mean_harmful_fraction,
+                "mean_regret_vs_oracle_by_capacity": mean_regret,
+                "mean_exact_null_false_action_fraction_by_capacity": mean_null_false_action,
                 "successful_fold_count": len(valid_rows),
                 "expected_fold_count": len(seeds) * len(development_specs),
                 "runtime_seconds": elapsed,
@@ -286,6 +324,32 @@ def run_development_hyperparameter_search(
             }
             trials.append(trial)
             learner_trial_summaries.append(trial)
+
+        baseline = learner_trial_summaries[0]
+        for trial in learner_trial_summaries:
+            if trial["primary_score"] is not None and baseline["primary_score"] is not None:
+                trial["primary_score_difference_vs_baseline"] = float(
+                    trial["primary_score"] - baseline["primary_score"]
+                )
+                baseline_folds = {
+                    (row["data_seed"], row["heldout_development_scenario"]):
+                    row["effect_metrics"]["cate_rmse_pehe"]
+                    for row in baseline["fold_results"]
+                }
+                trial["paired_fold_pehe_differences_vs_baseline"] = [
+                    {
+                        "data_seed": row["data_seed"],
+                        "heldout_development_scenario": row["heldout_development_scenario"],
+                        "candidate_minus_baseline_pehe": float(
+                            row["effect_metrics"]["cate_rmse_pehe"]
+                            - baseline_folds[(row["data_seed"], row["heldout_development_scenario"])]
+                        ),
+                    }
+                    for row in trial["fold_results"]
+                ]
+            else:
+                trial["primary_score_difference_vs_baseline"] = None
+                trial["paired_fold_pehe_differences_vs_baseline"] = []
 
         successful = [trial for trial in learner_trial_summaries if trial["primary_score"] is not None]
         selected = min(successful, key=lambda trial: trial["primary_score"]) if successful else None
