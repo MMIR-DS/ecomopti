@@ -76,7 +76,7 @@ jobs:
 
           report = json.loads(Path("reports/phase3/abstention_policy_v1/pilot.json").read_text())
           assert report["status"] == "development_only_abstention_policy_pilot"
-          assert report["protocol_version"] == "1.4.0"
+          assert report["protocol_version"] == "1.5.0"
           assert report["decision_grade"] is False
           assert report["confirmatory"] is False
           assert report["primary_confidence_level"] == 0.95
@@ -99,6 +99,7 @@ jobs:
               "eval_oracle_numeric_sha256", "train_config_sha256", "eval_config_sha256",
               "selected_config_sha256", "train_matrix_sha256", "train_treatment_sha256",
               "train_outcome_sha256", "eval_matrix_sha256", "learner_random_states_sha256",
+              "multiplier_max_t_sha256",
           }
           assert all(required_hashes <= set(row["reproducibility_hashes"]) for row in report["replicate_results"])
           assert all(
@@ -106,6 +107,15 @@ jobs:
               and set(row["reproducibility_hashes"]["nuisance_prediction_hashes_by_component"]) == {"propensity", "mu0", "mu1"}
               for row in report["replicate_results"]
           )
+          assert report["multiplier_bootstrap_settings"]["method"] == "gaussian_multiplier_max_t"
+          assert report["multiplier_bootstrap_settings"]["n_bootstrap"] == 2000
+          assert all(
+              row["selected_policy_multiplier"] in {"no_action", "s", "t", "x", "r", "dr"}
+              and set(row["candidate_policy_bounds_multiplier"]) == {"s", "t", "x", "r", "dr"}
+              for row in report["replicate_results"]
+          )
+          assert "multiplier_lower_bound_coverage_by_confidence_and_scenario" in report
+          assert report["multiplier_primary_null_replicates"] == 10
           assert all(row["validation_generated"] is False and row["locked_test_generated"] is False for row in report["replicate_results"])
           print("Development-only abstention pilot passed evidence-boundary assertions.")
           PY
@@ -132,28 +142,36 @@ jobs:
               f"- Sensitivity levels: {report['sensitivity_confidence_levels']}",
               f"- Development mechanisms: {report['development_scenario_ids']}",
               f"- Replicates per mechanism: {report['replicates_per_development_mechanism']}",
-              f"- Exact-null false-action frequency: {report['primary_null_false_action_rate']}",
+              f"- Student-t/Bonferroni exact-null false-action frequency: {report['primary_null_false_action_rate']}",
+              f"- Multiplier max-t exact-null false-action frequency: {report['multiplier_primary_null_false_action_rate']}",
+              f"- Multiplier max-t bootstrap draws per replicate: {report['multiplier_bootstrap_settings']['n_bootstrap']}",
               f"- Locked-test generated: {report['locked_test_generated']}",
               "",
-              "| Mechanism | Selected | Estimated LCB | Known-e LCB | Oracle-nuisance LCB | True value / eligible | Harm fraction |",
-              "|---|---|---:|---:|---:|---:|---:|",
+              "| Mechanism | Student-t selected | Student-t LCB | Multiplier selected | Multiplier LCB | Known-e LCB | Oracle-nuisance LCB | True value / eligible | Harm fraction |",
+              "|---|---|---:|---|---:|---:|---:|---:|---:|",
           ]
           for row in report["replicate_results"]:
               if row["confidence_level"] != 0.95:
                   continue
               metric = row["selected_policy_oracle"]
               kind = row["selected_policy"]
+              multiplier_kind = row["selected_policy_multiplier"]
               diag = row["nuisance_diagnostics"]
               if kind == "no_action":
-                  estimated_lcb = known_e_lcb = oracle_lcb = 0.0
+                  estimated_lcb = 0.0
+                  known_e_lcb = oracle_lcb = 0.0
               else:
                   estimated_lcb = row["candidate_policy_bounds"][kind]["simultaneous_lcb_per_eligible"]
                   known_e_lcb = diag["known_propensity_policy_bounds"]["0.95"][kind]["simultaneous_lcb_per_eligible"]
                   oracle_lcb = diag["oracle_nuisance_policy_bounds"]["0.95"][kind]["simultaneous_lcb_per_eligible"]
+              multiplier_lcb = (
+                  0.0 if multiplier_kind == "no_action"
+                  else row["candidate_policy_bounds_multiplier"][multiplier_kind]["simultaneous_lcb_per_eligible"]
+              )
               lines.append(
-                  f"| {row['scenario_id']} | {kind} | "
-                  f"{estimated_lcb:.6f} | {known_e_lcb:.6f} | {oracle_lcb:.6f} | "
-                  f"{metric['true_expected_incremental_value_per_eligible']:.6f} | "
+                  f"| {row['scenario_id']} | {kind} | {estimated_lcb:.6f} | "
+                  f"{multiplier_kind} | {multiplier_lcb:.6f} | {known_e_lcb:.6f} | "
+                  f"{oracle_lcb:.6f} | {metric['true_expected_incremental_value_per_eligible']:.6f} | "
                   f"{metric['harmful_fraction_selected']:.3f} |"
               )
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
