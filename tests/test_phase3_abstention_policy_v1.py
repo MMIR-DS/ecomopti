@@ -12,6 +12,8 @@ from ecomopti.phase3.research.abstention_policy_v1 import (
     select_policy_with_abstention,
 )
 from ecomopti.phase3.research import abstention_policy_v1 as pilot
+from ecomopti.phase3.research.estimators import MetaLearner, SUPPORTED_LEARNERS
+from threadpoolctl import threadpool_limits
 
 
 
@@ -137,6 +139,7 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
             "true_p0": p0,
             "true_p1": p1,
             "true_delta_p": delta,
+            "hidden_u": np.zeros(n, dtype=float),
             "true_incremental_net_value": delta * config.treatment_value - config.treatment_cost,
         })
         return {
@@ -199,3 +202,23 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     )
     assert "oracle_nuisance_lower_bound_coverage_by_confidence_and_scenario" in report
     assert output_path.is_file()
+
+
+
+def test_meta_learners_reproduce_predictions_with_fixed_seed():
+    rng = np.random.default_rng(20261213)
+    X = rng.normal(size=(360, 4))
+    A = rng.binomial(1, 0.4, size=360)
+    logits = -0.3 + 0.5 * X[:, 0] + A * (-0.2 + 0.1 * X[:, 1])
+    probabilities = 1.0 / (1.0 + np.exp(-logits))
+    Y = rng.binomial(1, probabilities)
+
+    with threadpool_limits(limits=1):
+        for kind in SUPPORTED_LEARNERS:
+            first = MetaLearner(kind, random_state=12345)
+            second = MetaLearner(kind, random_state=12345)
+            first.fit(X, A, Y)
+            second.fit(X, A, Y)
+            first_predictions = first.effect(X)
+            second_predictions = second.effect(X)
+            assert np.array_equal(first_predictions, second_predictions), kind
