@@ -201,7 +201,7 @@ def run_development_hyperparameter_search(
                         if set(np.unique(train_a)) != {0, 1}:
                             raise ValueError("pooled inner-training data must contain both treatment arms")
 
-                        model_seed = int(search_seed + 1_000_003 * learner_index + 10_007 * candidate_index + int(data_seed))
+                        model_seed = int(search_seed + 1_000_003 * learner_index + int(data_seed))
                         learner = MetaLearner(
                             learner_name,
                             random_state=model_seed,
