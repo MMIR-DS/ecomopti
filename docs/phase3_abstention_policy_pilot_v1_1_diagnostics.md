@@ -1,9 +1,10 @@
 # Phase 3 abstention policy pilot v1.1 — nuisance and coverage diagnostics
 
 **Date:** 13 December 2026  
-**Workflow:** [GitHub Actions run 49089128507](https://github.com/MMIR-DS/ecomopti/actions/runs/49089128507)  
-**Artifact:** [v1.1 pilot JSON ZIP](https://github.com/MMIR-DS/ecomopti/actions/runs/49089128507/artifacts/16666056283)  
-**Evaluated commit:** `2a2b2cfc6fd1840e0145433e4f9cff793922b168`  
+**Primary workflow:** [GitHub Actions run 49089128507](https://github.com/MMIR-DS/ecomopti/actions/runs/49089128507)  
+**Primary artifact:** [v1.1 pilot JSON ZIP](https://github.com/MMIR-DS/ecomopti/actions/runs/49089128507/artifacts/16666056283)  
+**Repeat workflow:** [GitHub Actions run 49089164778](https://github.com/MMIR-DS/ecomopti/actions/runs/49089164778)  
+**Repeat artifact:** [repeat pilot JSON ZIP](https://github.com/MMIR-DS/ecomopti/actions/runs/49089164778/artifacts/16665314619)  
 **Protocol:** 1.1.0; exploratory development-only diagnostic.
 
 ## 1. Execution
@@ -43,6 +44,24 @@ The observed-smooth R policy in replicate 3 is the key diagnostic case. Its orac
 
 The same replicate therefore under-covered even with oracle nuisances. The estimated propensity was not the sole explanation. This points to finite-sample score variability / lower-bound approximation limitations (or another inference-design issue), not merely logistic propensity misspecification.
 
+## 4. Run-to-run reproducibility discrepancy
+
+A repeat run with the same seeds and functionally equivalent code (run 49089164778, commit `32f3148911956caed89b916952d27cdfde1b0972`) reproduced the v1.0 outcome exactly:
+- It again selected R on `dev_observed_smooth` at 95%.
+- Estimated LCB: +0.004985; oracle value: −0.372051 per eligible customer.
+- Known-propensity LCB: −0.110610; oracle-nuisance LCB: +0.089348. Both also exceeded the true value.
+- Harmful fraction among selected: 73.3%.
+
+This differs from the first v1.1 run, which selected no nonzero policy at 95%. The non-functional code difference between the two v1.1 runs does not explain the discrepancy. The results must not be averaged or selectively preferred. The pipeline needs explicit input/prediction hashes and single-thread execution controls before further statistical conclusions.
+
+## 5. v1.2 reproducibility controls
+
+- BLAS/OpenMP and sklearn thread pools are limited to one thread during fitting and prediction.
+- SHA-256 hashes are recorded for the source covariates, train/evaluation splits, factual simulator draws, oracle evaluation data, learner predictions, policy weights, and DR scores.
+- The next v1.2 run is a reproducibility audit. The same code and seeds must reproduce these hashes and policy metrics before any alternative confidence method is judged.
+
+## 6. Next method to test
+
 Across the 30 scenario/learner cells × 5 replicates at 95%:
 - Estimated-nuisance bounds covered 149/150 candidate policy values (99.3%).
 - Known-propensity bounds covered 149/150 (99.3%).
@@ -63,7 +82,7 @@ Mean nuisance errors in the observed-smooth mechanism were:
 4. The simple Student-t/Bonferroni approximation should not be treated as a calibrated 95% guarantee. The effective policy is a top-10% subset, so score contributions are sparse and potentially heavy-tailed.
 5. The v1.0 run's one 95% nonzero selection was not reproduced in v1.1; however, v1.1 still found a lower-bound coverage miss in the same scenario/replicate cell. A repeat run is being used to check reproducibility.
 
-## 5. Next method to test
+## 6. Next method to test
 
 Keep 95% as the primary comparison level, but do not use the current Student-t/Bonferroni result as a safety gate. Next compare:
 - Current one-sided Student-t/Bonferroni bounds.
