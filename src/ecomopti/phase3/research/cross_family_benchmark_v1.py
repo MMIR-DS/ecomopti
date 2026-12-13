@@ -175,6 +175,7 @@ def run_registry_validation_benchmark(
     learner_kinds: Sequence[str] = SUPPORTED_LEARNERS,
     n_splits: int = DEFAULT_N_SPLITS,
     config_overrides: Optional[Mapping[str, float]] = None,
+    learner_params_by_kind: Optional[Mapping[str, Mapping]] = None,
     output_path: Optional[Path | str] = None,
 ) -> dict:
     """Fit on development mechanism families and evaluate validation families only.
@@ -197,6 +198,14 @@ def run_registry_validation_benchmark(
     unknown_learners = set(learner_names) - set(SUPPORTED_LEARNERS)
     if unknown_learners:
         raise ValueError(f"unsupported learners: {sorted(unknown_learners)}")
+
+    learner_parameter_overrides = dict(learner_params_by_kind or {})
+    unknown_parameter_learners = set(learner_parameter_overrides) - set(learner_names)
+    if unknown_parameter_learners:
+        raise ValueError(
+            f"learner parameter overrides supplied for unrequested learners: "
+            f"{sorted(unknown_parameter_learners)}"
+        )
 
     overrides = dict(config_overrides or {})
     allowed_overrides = {
@@ -275,10 +284,12 @@ def run_registry_validation_benchmark(
     learner_configurations = {}
     for index, learner_name in enumerate(learner_names):
         learner_random_state = model_seed + index * 101
+        learner_params = learner_parameter_overrides.get(learner_name)
         learner = MetaLearner(
             learner_name,
             random_state=learner_random_state,
             n_splits=n_splits,
+            learner_params=learner_params,
         )
         learner.fit(train_x, train_a, train_y)
         learner_models[learner_name] = learner
@@ -286,6 +297,7 @@ def run_registry_validation_benchmark(
             learner_name,
             random_state=learner_random_state,
             n_splits=n_splits,
+            learner_params=learner_params,
         )
 
     validation_results = {}
@@ -379,6 +391,7 @@ def run_registry_validation_benchmark(
         },
         "capacity_fractions": list(fractions),
         "config_overrides": overrides,
+        "learner_parameter_overrides": learner_parameter_overrides,
         "training": {
             "n_rows": int(len(train_x)),
             "treatment_rate": float(train_a.mean()),
