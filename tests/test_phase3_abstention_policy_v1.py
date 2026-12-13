@@ -110,7 +110,12 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
         calibration_columns.append(tuple(features.columns))
         assert not {"E", "T", "Churn"}.intersection(features.columns)
         from types import SimpleNamespace
-        return SimpleNamespace(source_feature_sha256="calibration-feature-hash")
+        return SimpleNamespace(
+            source_feature_sha256="calibration-feature-hash",
+            feature_mean=np.zeros(2),
+            feature_scale=np.ones(2),
+            assignment_intercept=None,
+        )
 
     def fake_generate(features, config, *, id_column, calibration):
         assert not {"E", "T", "Churn"}.intersection(features.columns)
@@ -188,6 +193,8 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     )
     assert all(
         row["reproducibility_hashes"]["policy_predictions_sha256"]
+        and row["reproducibility_hashes"]["calibration_parameters_sha256"]
+        and row["reproducibility_hashes"]["nuisance_predictions_sha256"]
         for row in report["replicate_results"]
     )
     assert "oracle_nuisance_lower_bound_coverage_by_confidence_and_scenario" in report
