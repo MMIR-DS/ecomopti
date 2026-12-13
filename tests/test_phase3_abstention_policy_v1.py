@@ -63,7 +63,10 @@ def test_multiplier_max_t_bounds_are_reproducible_and_simultaneous():
     assert first["metadata"]["n_bootstrap"] == 2000
     for level in ("0.9", "0.95"):
         assert set(first["bounds_by_confidence"][level]) == {"s", "t", "x"}
-        assert first["bounds_by_confidence"][level]["s"]["family_size_nonzero_policies"] == 3
+        assert (
+            first["bounds_by_confidence"][level]["s"]["family_size_nonzero_policies"]
+            == 3
+        )
         assert (
             first["bounds_by_confidence"][level]["s"]["simultaneous_lcb_per_eligible"]
             <= first["bounds_by_confidence"][level]["s"]["value_estimate_per_eligible"]
@@ -228,7 +231,10 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     assert report["protocol_version"] == "1.5.0"
     assert report["primary_confidence_level"] == 0.95
     assert report["primary_null_replicates"] == 4
-    assert report["multiplier_bootstrap_settings"]["method"] == "gaussian_multiplier_max_t"
+    assert (
+        report["multiplier_bootstrap_settings"]["method"]
+        == "gaussian_multiplier_max_t"
+    )
     assert report["multiplier_bootstrap_settings"]["n_bootstrap"] == 2000
     assert len(report["replicate_results"]) == 6 * 2
     assert report["validation_generated"] is False
