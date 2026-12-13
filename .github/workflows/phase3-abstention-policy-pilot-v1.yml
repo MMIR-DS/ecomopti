@@ -67,6 +67,7 @@ jobs:
 
           report = json.loads(Path("reports/phase3/abstention_policy_v1/pilot.json").read_text())
           assert report["status"] == "development_only_abstention_policy_pilot"
+          assert report["protocol_version"] == "1.1.0"
           assert report["decision_grade"] is False
           assert report["confirmatory"] is False
           assert report["primary_confidence_level"] == 0.95
@@ -108,16 +109,24 @@ jobs:
               f"- Exact-null false-action frequency: {report['primary_null_false_action_rate']}",
               f"- Locked-test generated: {report['locked_test_generated']}",
               "",
-              "| Mechanism | Confidence | Selected policy | LCB / eligible | Oracle value / eligible | Harm fraction |",
-              "|---|---:|---|---:|---:|---:|",
+              "| Mechanism | Selected | Estimated LCB | Known-e LCB | Oracle-nuisance LCB | True value / eligible | Harm fraction |",
+              "|---|---|---:|---:|---:|---:|---:|",
           ]
           for row in report["replicate_results"]:
               if row["confidence_level"] != 0.95:
                   continue
               metric = row["selected_policy_oracle"]
+              kind = row["selected_policy"]
+              diag = row["nuisance_diagnostics"]
+              if kind == "no_action":
+                  estimated_lcb = known_e_lcb = oracle_lcb = 0.0
+              else:
+                  estimated_lcb = row["candidate_policy_bounds"][kind]["simultaneous_lcb_per_eligible"]
+                  known_e_lcb = diag["known_propensity_policy_bounds"]["0.95"][kind]["simultaneous_lcb_per_eligible"]
+                  oracle_lcb = diag["oracle_nuisance_policy_bounds"]["0.95"][kind]["simultaneous_lcb_per_eligible"]
               lines.append(
-                  f"| {row['scenario_id']} | 95% | {row['selected_policy']} | "
-                  f"{row['selected_policy_lcb']:.6f} | "
+                  f"| {row['scenario_id']} | {kind} | "
+                  f"{estimated_lcb:.6f} | {known_e_lcb:.6f} | {oracle_lcb:.6f} | "
                   f"{metric['true_expected_incremental_value_per_eligible']:.6f} | "
                   f"{metric['harmful_fraction_selected']:.3f} |"
               )
