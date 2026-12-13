@@ -335,7 +335,15 @@ def conditional_randomization_max_t_test(
         )
         draw_estimates[start:stop] = utility_scores @ weight_matrix / y.size
 
-    randomization_sd = draw_estimates.std(axis=0, ddof=1)
+    # Exact conditional randomization variance given fixed X and observed Y:
+    # Var_A[(1-A)(Y-p0)/(1-e) - A(Y-p0)/e | X,Y] = (Y-p0)^2 / [e(1-e)].
+    per_unit_randomization_variance = (
+        float(treatment_value) ** 2 * np.square(y - m0) / (e * (1.0 - e))
+    )
+    randomization_sd = np.sqrt(
+        np.sum(np.square(weight_matrix) * per_unit_randomization_variance[:, None], axis=0)
+        / (y.size ** 2)
+    )
     active = (weight_matrix.sum(axis=0) > 0.0) & (randomization_sd > 0.0)
     if not active.any():
         return {
@@ -382,6 +390,7 @@ def conditional_randomization_max_t_test(
         "confidence_level": float(confidence_level),
         "n_draws": int(n_draws),
         "random_state": int(random_state),
+        "variance_source": "exact_conditional_randomization_variance_given_X_and_Y",
         "active_policy_count": int(active.sum()),
         "observed_max_t": observed_max_t,
         "critical_value": critical_value,
