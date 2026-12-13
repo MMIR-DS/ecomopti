@@ -1,7 +1,7 @@
 """Development-only risk-aware policy-value pilot.
 
 Policies are learned on a training split and evaluated on a disjoint factual
-sample. A cross-fitted-in-spirit (honest sample-split) DR/AIPW utility score is
+sample. An honest sample-split DR/AIPW utility score is
 used for policy-value inference; simultaneous one-sided Bonferroni bounds
 include no-action as a known zero-value policy. Oracle data are evaluator-only.
 """
@@ -197,8 +197,10 @@ def run_abstention_policy_pilot(
     levels = _validate_confidence_levels(confidence_levels)
     if PRIMARY_CONFIDENCE_LEVEL not in levels:
         raise ValueError("the agreed 95% primary confidence level must be included")
-    forbidden = {id_column, "E", "T", "Churn", "A", "Y"}
-    feature_columns = [c for c in covariates.columns if c not in forbidden]
+    metadata_columns = [c for c in ("E", "T", "Churn", "A", "Y") if c in covariates.columns]
+    covariate_frame = covariates.drop(columns=metadata_columns).copy()
+    forbidden = {id_column}
+    feature_columns = [c for c in covariate_frame.columns if c not in forbidden]
     if not feature_columns:
         raise ValueError("no pre-treatment feature columns remain")
     if any(str(c).startswith(("true_", "oracle_", "synthetic_")) for c in feature_columns):
@@ -210,7 +212,7 @@ def run_abstention_policy_pilot(
         raise ValueError("customer identifiers must be non-null and unique")
 
     train_frame, eval_frame = train_test_split(
-        covariates.reset_index(drop=True),
+        covariate_frame.reset_index(drop=True),
         test_size=0.35,
         random_state=int(split_seed),
         shuffle=True,
@@ -400,14 +402,41 @@ def run_abstention_policy_pilot(
             if null_rows else None
         ),
         "primary_null_replicates": len(null_rows),
+        "primary_null_no_action_rate": (
+            float(np.mean([not row["selected_nonzero_policy"] for row in null_rows]))
+            if null_rows else None
+        ),
         "primary_selected_nonzero_rate": (
             float(np.mean([row["selected_nonzero_policy"] for row in selected_rows]))
             if selected_rows else None
         ),
         "replicate_results": rows,
+        "lower_bound_coverage_by_confidence_and_scenario": {
+            str(level): {
+                spec.scenario_id: {
+                    kind: {
+                        "coverage_rate": float(np.mean([
+                            row["candidate_policy_bounds"][kind]["simultaneous_lcb_per_eligible"]
+                            <= row["candidate_policy_oracle"][kind]["true_expected_incremental_value_per_eligible"]
+                            for row in rows
+                            if row["confidence_level"] == level and row["scenario_id"] == spec.scenario_id
+                        ])),
+                        "replicates": sum(
+                            row["confidence_level"] == level and row["scenario_id"] == spec.scenario_id
+                            for row in rows
+                        ),
+                    }
+                    for kind in SUPPORTED_LEARNERS
+                }
+                for spec in scenario_specs
+            }
+            for level in levels
+        },
         "limitations": [
             "Exploratory development-only pilot; not a confirmatory or decision-grade risk guarantee.",
             "The 95% family-wise confidence level is the user-approved primary setting; 90% and 99% are sensitivity checks.",
+            "The simultaneous family comprises five nonzero learner policies; the known no-action policy has exact incremental value and lower bound zero.",
+            "Lower-bound coverage summaries are exploratory with only five replicates per mechanism and must not be interpreted as a validated 95% guarantee.",
             "Bonferroni bounds are based on a Student-t approximation to held-out DR score means; coverage must be assessed across many independent replicates.",
             "Nuisance models are trained on a disjoint sample; this is honest sample splitting, not K-fold cross-fitting.",
             "Randomized scenarios use their known design propensity; observed-confounding scenarios estimate propensity with logistic regression.",
