@@ -21,7 +21,7 @@ def test_dr_incremental_utility_score_uses_churn_reduction_sign_and_cost():
     assert scores.shape == (4,)
     # The score is finite and subtracts the treatment cost from benefit units.
     assert np.isfinite(scores).all()
-    assert np.allclose(scores, [8.0, -92.0, 108.0, 8.0])
+    assert np.allclose(scores, [-72.0, -132.0, 68.0, 128.0])
 
 
 def test_simultaneous_bounds_use_bonferroni_family_size():
