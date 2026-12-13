@@ -102,7 +102,7 @@ At the primary 95% level:
 | Observed constant | 2/5 | 2/5 |
 | Observed smooth | 4/5 | 4/5 |
 
-The selected-policy oracle audit included negative-value actions under observed-null and observed-smooth confounding. Five replicates per mechanism are too few for a stable coverage estimate, but the results are a material warning. The multiplier max-t prototype did not improve joint coverage in this smoke sample.
+The selected-policy oracle audit included negative-value actions under observed-null and observed-smooth confounding. A post-artifact comparison of Student-t joint coverage using estimated nuisances, true propensity with estimated outcome regressions, and oracle nuisances found 24/30, 26/30, and 28/30 covered replicates, respectively. The observed-null miss persisted with oracle nuisances (4/5); the largest improvement was observed-constant (2/5 to 4/5). This indicates that nuisance estimation contributes materially to undercoverage, while the multiplier max-t prototype did not improve joint coverage in this smoke sample. Five replicates per mechanism are too few for a stable coverage estimate, but the results are a material warning.
 
 **Inference status:** Both methods remain NOT VALIDATED and must not be used as customer-safety gates. Real-customer targeting remains NO-GO.
 
