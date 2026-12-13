@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from ecomopti.phase3.research.abstention_policy_v1 import (
+    _derive_seed,
     dr_incremental_utility_scores,
     simultaneous_policy_value_bounds,
     simultaneous_policy_value_bounds_multiplier,
@@ -228,7 +229,10 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     )
     assert len(calibration_columns) == 12
     assert all("customerID" in columns for columns in calibration_columns)
-    assert report["protocol_version"] == "1.5.0"
+    assert report["protocol_version"] == "1.6.0"
+    assert report["seed_design"]["parameter_axis"] == "fixed_by_scenario_registry"
+    assert report["seed_design"]["parameter_uncertainty_assessed"] is False
+    assert "cpu_feature_controls" in report["runtime_versions"]
     assert report["primary_confidence_level"] == 0.95
     assert report["primary_null_replicates"] == 4
     assert (
@@ -248,6 +252,8 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
         row["reproducibility_hashes"]["policy_predictions_sha256"]
         and row["reproducibility_hashes"]["calibration_parameters_sha256"]
         and row["reproducibility_hashes"]["nuisance_predictions_sha256"]
+        and row["reproducibility_hashes"]["calibration_config_sha256"]
+        and row["reproducibility_hashes"]["seed_manifest_sha256"]
         for row in report["replicate_results"]
     )
     assert "oracle_nuisance_lower_bound_coverage_by_confidence_and_scenario" in report
@@ -258,10 +264,27 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
         row["reproducibility_hashes"]["multiplier_max_t_sha256"]
         and row["candidate_policy_bounds_multiplier"]
         and row["selected_policy_multiplier"] in {"no_action", *SUPPORTED_LEARNERS}
+        and row["seed_manifest"]["training_data_seed"]
+        != row["seed_manifest"]["evaluation_data_seed"]
         for row in report["replicate_results"]
     )
     assert output_path.is_file()
 
+
+
+
+def test_seed_derivation_is_deterministic_and_stream_separated():
+    stream_ids = (0, 1, 2, 3, 100, 101, 102, 103, 104, 200)
+    first = [
+        _derive_seed(20261215, 2, 7, stream_id)
+        for stream_id in stream_ids
+    ]
+    second = [
+        _derive_seed(20261215, 2, 7, stream_id)
+        for stream_id in stream_ids
+    ]
+    assert first == second
+    assert len(set(first)) == len(stream_ids)
 
 
 def test_meta_learners_reproduce_predictions_with_fixed_seed():
