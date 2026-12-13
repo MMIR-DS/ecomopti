@@ -7,6 +7,7 @@ include no-action as a known zero-value policy. Oracle data are evaluator-only.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Mapping, Optional
@@ -17,6 +18,7 @@ from scipy.stats import t as student_t
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import train_test_split
+from threadpoolctl import threadpool_limits
 
 from .estimators import MetaLearner, SUPPORTED_LEARNERS
 from .policy import fractional_top_k_weights
@@ -36,6 +38,16 @@ NUISANCE_HGB_PARAMS = {
     "l2_regularization": 1.0,
     "early_stopping": False,
 }
+
+
+def _sha256_array(values) -> str:
+    array = np.ascontiguousarray(np.asarray(values))
+    return hashlib.sha256(array.view(np.uint8)).hexdigest()
+
+
+def _sha256_frame(frame: pd.DataFrame) -> str:
+    payload = frame.to_csv(index=False, lineterminator="\\n").encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
 
 
 def _validate_confidence_levels(levels) -> tuple[float, ...]:
@@ -238,6 +250,9 @@ def run_abstention_policy_pilot(
     )
     train_frame = train_frame.reset_index(drop=True)
     eval_frame = eval_frame.reset_index(drop=True)
+    covariates_sha256 = _sha256_frame(covariate_frame)
+    train_covariates_sha256 = _sha256_frame(train_frame)
+    eval_covariates_sha256 = _sha256_frame(eval_frame)
     train_ids = set(train_frame[id_column].astype(str))
     eval_ids = set(eval_frame[id_column].astype(str))
     if train_ids.intersection(eval_ids):
@@ -280,24 +295,26 @@ def run_abstention_policy_pilot(
             Y_train = train_factual["Y"].to_numpy(dtype=int)
 
             learner_models = {}
-            for learner_index, kind in enumerate(SUPPORTED_LEARNERS):
-                model = MetaLearner(
-                    kind,
-                    random_state=20261230 + scenario_index * 101 + replicate * 17 + learner_index * 101,
-                    learner_params=learner_overrides.get(kind),
-                )
-                model.fit(X_train, A_train, Y_train)
-                learner_models[kind] = model
+            with threadpool_limits(limits=1):
+                for learner_index, kind in enumerate(SUPPORTED_LEARNERS):
+                    model = MetaLearner(
+                        kind,
+                        random_state=20261230 + scenario_index * 101 + replicate * 17 + learner_index * 101,
+                        learner_params=learner_overrides.get(kind),
+                    )
+                    model.fit(X_train, A_train, Y_train)
+                    learner_models[kind] = model
 
             randomized_rate = (
                 float(train_config.assignment_rate)
                 if spec.assignment_regime == "randomized" else None
             )
-            nuisance_predict = _fit_policy_nuisance(
-                X_train, A_train, Y_train,
-                randomized_rate=randomized_rate,
-                seed=seed + 300,
-            )
+            with threadpool_limits(limits=1):
+                nuisance_predict = _fit_policy_nuisance(
+                    X_train, A_train, Y_train,
+                    randomized_rate=randomized_rate,
+                    seed=seed + 300,
+                )
 
             eval_config = make_config(spec, seed=seed + 5_000_003)
             eval_generated = generate_causal_dataset(
@@ -307,16 +324,24 @@ def run_abstention_policy_pilot(
             X_eval = eval_factual.loc[:, feature_columns].to_numpy(dtype=float)
 
             # Construct every policy and its held-out predictions before oracle access.
+            with threadpool_limits(limits=1):
+                policy_score_predictions = {
+                    kind: np.asarray(model.effect(X_eval), dtype=float)
+                    for kind, model in learner_models.items()
+                }
+                e_hat, mu0, mu1 = nuisance_predict(X_eval)
+            policy_predictions_sha256 = _sha256_array(
+                np.column_stack([policy_score_predictions[kind] for kind in SUPPORTED_LEARNERS])
+            )
             policy_weights = {
                 kind: _policy_weights(
-                    model.effect(X_eval),
+                    policy_score_predictions[kind],
                     eval_config.treatment_value,
                     eval_config.treatment_cost,
                     max(1, int(np.floor(len(X_eval) * PRIMARY_CAPACITY_FRACTION))),
                 )
-                for kind, model in learner_models.items()
+                for kind in SUPPORTED_LEARNERS
             }
-            e_hat, mu0, mu1 = nuisance_predict(X_eval)
             dr_scores = dr_incremental_utility_scores(
                 eval_factual["Y"].to_numpy(dtype=int),
                 eval_factual["A"].to_numpy(dtype=int),
@@ -328,6 +353,10 @@ def run_abstention_policy_pilot(
                 kind: weights * dr_scores
                 for kind, weights in policy_weights.items()
             }
+            dr_scores_sha256 = _sha256_array(dr_scores)
+            policy_weights_sha256 = _sha256_array(
+                np.column_stack([policy_weights[kind] for kind in SUPPORTED_LEARNERS])
+            )
             bounds_by_level = {
                 str(level): simultaneous_policy_value_bounds(
                     weighted_scores, confidence_level=level
@@ -425,6 +454,18 @@ def run_abstention_policy_pilot(
                     "candidate_policy_oracle": oracle_policy_metrics,
                     "candidate_policy_bounds": bounds_by_level[level],
                     "nuisance_diagnostics": nuisance_diagnostics,
+                    "reproducibility_hashes": {
+                        "covariates_sha256": covariates_sha256,
+                        "train_covariates_sha256": train_covariates_sha256,
+                        "eval_covariates_sha256": eval_covariates_sha256,
+                        "calibration_source_feature_sha256": calibration.source_feature_sha256,
+                        "train_factual_sha256": train_generated["manifest"]["factual_sha256"],
+                        "eval_factual_sha256": eval_generated["manifest"]["factual_sha256"],
+                        "eval_oracle_sha256": eval_generated["manifest"]["oracle_sha256"],
+                        "policy_predictions_sha256": policy_predictions_sha256,
+                        "policy_weights_sha256": policy_weights_sha256,
+                        "dr_scores_sha256": dr_scores_sha256,
+                    },
                     "n_train": int(len(X_train)),
                     "n_evaluation": int(len(X_eval)),
                     "training_evaluation_ids_disjoint": True,
@@ -442,7 +483,7 @@ def run_abstention_policy_pilot(
         row for row in rows if row["confidence_level"] == PRIMARY_CONFIDENCE_LEVEL
     ]
     report = {
-        "protocol_version": "1.1.0",
+        "protocol_version": "1.2.0",
         "status": "development_only_abstention_policy_pilot",
         "decision_grade": False,
         "confirmatory": False,
@@ -555,6 +596,7 @@ def run_abstention_policy_pilot(
         "limitations": [
             "Exploratory development-only pilot; not a confirmatory or decision-grade risk guarantee.",
             "The 95% family-wise confidence level is the user-approved primary setting; 90% and 99% are sensitivity checks.",
+            "BLAS/OpenMP thread pools are limited to one thread during model fitting and prediction; hashes of inputs, factual draws, predictions, weights, and DR scores are retained for reproducibility audits.",
             "The simultaneous family comprises five nonzero learner policies; the known no-action policy has exact incremental value and lower bound zero.",
             "Lower-bound coverage summaries are exploratory with only five replicates per mechanism and must not be interpreted as a validated 95% guarantee.",
             "Bonferroni bounds are based on a Student-t approximation to held-out DR score means; coverage must be assessed across many independent replicates.",
