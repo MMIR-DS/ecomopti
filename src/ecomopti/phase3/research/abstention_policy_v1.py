@@ -493,6 +493,65 @@ def run_abstention_policy_pilot(
             }
             for level in levels
         },
+        "known_propensity_lower_bound_coverage_by_confidence_and_scenario": {
+            str(level): {
+                spec.scenario_id: {
+                    kind: {
+                        "coverage_rate": float(np.mean([
+                            row["nuisance_diagnostics"]["known_propensity_policy_bounds"][str(level)][kind]["simultaneous_lcb_per_eligible"]
+                            <= row["candidate_policy_oracle"][kind]["true_expected_incremental_value_per_eligible"]
+                            for row in rows
+                            if row["confidence_level"] == level and row["scenario_id"] == spec.scenario_id
+                        ])),
+                        "replicates": sum(
+                            row["confidence_level"] == level and row["scenario_id"] == spec.scenario_id
+                            for row in rows
+                        ),
+                    }
+                    for kind in SUPPORTED_LEARNERS
+                }
+                for spec in scenario_specs
+            }
+            for level in levels
+        },
+        "oracle_nuisance_lower_bound_coverage_by_confidence_and_scenario": {
+            str(level): {
+                spec.scenario_id: {
+                    kind: {
+                        "coverage_rate": float(np.mean([
+                            row["nuisance_diagnostics"]["oracle_nuisance_policy_bounds"][str(level)][kind]["simultaneous_lcb_per_eligible"]
+                            <= row["candidate_policy_oracle"][kind]["true_expected_incremental_value_per_eligible"]
+                            for row in rows
+                            if row["confidence_level"] == level and row["scenario_id"] == spec.scenario_id
+                        ])),
+                        "replicates": sum(
+                            row["confidence_level"] == level and row["scenario_id"] == spec.scenario_id
+                            for row in rows
+                        ),
+                    }
+                    for kind in SUPPORTED_LEARNERS
+                }
+                for spec in scenario_specs
+            }
+            for level in levels
+        },
+        "nuisance_diagnostic_summary_by_scenario": {
+            spec.scenario_id: {
+                metric: float(np.mean([
+                    row["nuisance_diagnostics"][metric]
+                    for row in rows
+                    if row["confidence_level"] == PRIMARY_CONFIDENCE_LEVEL
+                    and row["scenario_id"] == spec.scenario_id
+                ]))
+                for metric in (
+                    "estimated_propensity_mae_vs_oracle",
+                    "estimated_propensity_rmse_vs_oracle",
+                    "outcome_mu0_mae_vs_oracle",
+                    "outcome_mu1_mae_vs_oracle",
+                )
+            }
+            for spec in scenario_specs
+        },
         "limitations": [
             "Exploratory development-only pilot; not a confirmatory or decision-grade risk guarantee.",
             "The 95% family-wise confidence level is the user-approved primary setting; 90% and 99% are sensitivity checks.",
