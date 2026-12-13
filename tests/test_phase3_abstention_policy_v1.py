@@ -6,6 +6,7 @@ import pytest
 from ecomopti.phase3.research.abstention_policy_v1 import (
     dr_incremental_utility_scores,
     simultaneous_policy_value_bounds,
+    select_policy_with_abstention,
 )
 
 
@@ -50,3 +51,20 @@ def test_dr_scores_reject_misaligned_inputs():
             [0, 1], [0, 1], [0.5], [0.4, 0.4], [0.3, 0.3],
             treatment_value=100, treatment_cost=2,
         )
+
+
+
+def test_policy_selection_abstains_when_all_simultaneous_bounds_are_nonpositive():
+    bounds = {
+        "s": {"simultaneous_lcb_per_eligible": -0.01},
+        "t": {"simultaneous_lcb_per_eligible": 0.0},
+    }
+    assert select_policy_with_abstention(bounds) == "no_action"
+
+
+def test_policy_selection_chooses_largest_positive_simultaneous_bound():
+    bounds = {
+        "s": {"simultaneous_lcb_per_eligible": 0.01},
+        "t": {"simultaneous_lcb_per_eligible": 0.03},
+    }
+    assert select_policy_with_abstention(bounds) == "t"
