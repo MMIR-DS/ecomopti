@@ -1143,6 +1143,7 @@ def run_abstention_policy_pilot(
     multiplier_selected_rows = [
         row for row in rows if row["confidence_level"] == PRIMARY_CONFIDENCE_LEVEL
     ]
+    development_scenario_ids = [spec.scenario_id for spec in scenario_specs]
     conditional_variance_method_names = [
         "model_based_plugin",
         "residual_ipw_second_moment",
