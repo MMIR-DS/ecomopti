@@ -27,6 +27,11 @@ jobs:
     name: Run 95% primary policy-value LCB pilot
     runs-on: ubuntu-22.04
     timeout-minutes: 120
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
     steps:
       - name: Check out repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -68,7 +73,7 @@ jobs:
 
           report = json.loads(Path("reports/phase3/abstention_policy_v1/pilot.json").read_text())
           assert report["status"] == "development_only_abstention_policy_pilot"
-          assert report["protocol_version"] == "1.1.0"
+          assert report["protocol_version"] == "1.2.0"
           assert report["decision_grade"] is False
           assert report["confirmatory"] is False
           assert report["primary_confidence_level"] == 0.95
@@ -81,6 +86,13 @@ jobs:
           assert len(report["replicate_results"]) == 6 * 5 * 3
           assert {row["scenario_id"] for row in report["replicate_results"]} == set(report["development_scenario_ids"])
           assert all(row["training_evaluation_ids_disjoint"] for row in report["replicate_results"])
+          required_hashes = {
+              "covariates_sha256", "train_covariates_sha256", "eval_covariates_sha256",
+              "calibration_source_feature_sha256", "train_factual_sha256",
+              "eval_factual_sha256", "eval_oracle_sha256", "policy_predictions_sha256",
+              "policy_weights_sha256", "dr_scores_sha256",
+          }
+          assert all(required_hashes <= set(row["reproducibility_hashes"]) for row in report["replicate_results"])
           assert all(row["validation_generated"] is False and row["locked_test_generated"] is False for row in report["replicate_results"])
           print("Development-only abstention pilot passed evidence-boundary assertions.")
           PY
