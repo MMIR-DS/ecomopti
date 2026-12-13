@@ -1,4 +1,4 @@
-"""Development-only risk-aware policy-value pilot, protocol version 1.3.0 reproducibility repeat 2.
+"""Development-only risk-aware policy-value pilot, protocol version 1.4.0.
 
 Policies are learned on a training split and evaluated on a disjoint factual
 sample. An honest sample-split DR/AIPW utility score is
@@ -262,6 +262,9 @@ def run_abstention_policy_pilot(
         raise AssertionError("policy training and evaluation customers must be disjoint")
 
     frozen = json.loads(Path(selected_config_path).read_text(encoding="utf-8"))
+    selected_config_sha256 = hashlib.sha256(
+        json.dumps(frozen, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     if frozen.get("confirmatory") is not False or frozen.get("decision_grade") is not False:
         raise ValueError("selected learner manifest must remain exploratory")
     configs = frozen.get("learner_configurations", {})
