@@ -283,12 +283,13 @@ def run_abstention_policy_pilot(
         for replicate in range(replicates):
             seed = 20261220 + scenario_index * 100_003 + replicate * 10_007
             train_config = make_config(spec, seed=seed)
-            calibration = fit_simulator_calibration(
-                train_frame, train_config, id_column=id_column
-            )
-            train_generated = generate_causal_dataset(
-                train_frame, train_config, id_column=id_column, calibration=calibration
-            )
+            with threadpool_limits(limits=1):
+                calibration = fit_simulator_calibration(
+                    train_frame, train_config, id_column=id_column
+                )
+                train_generated = generate_causal_dataset(
+                    train_frame, train_config, id_column=id_column, calibration=calibration
+                )
             train_factual = train_generated["factual"]
             X_train = train_factual.loc[:, feature_columns].to_numpy(dtype=float)
             A_train = train_factual["A"].to_numpy(dtype=int)
@@ -317,9 +318,10 @@ def run_abstention_policy_pilot(
                 )
 
             eval_config = make_config(spec, seed=seed + 5_000_003)
-            eval_generated = generate_causal_dataset(
-                eval_frame, eval_config, id_column=id_column, calibration=calibration
-            )
+            with threadpool_limits(limits=1):
+                eval_generated = generate_causal_dataset(
+                    eval_frame, eval_config, id_column=id_column, calibration=calibration
+                )
             eval_factual = eval_generated["factual"]
             X_eval = eval_factual.loc[:, feature_columns].to_numpy(dtype=float)
 
@@ -354,6 +356,17 @@ def run_abstention_policy_pilot(
                 for kind, weights in policy_weights.items()
             }
             dr_scores_sha256 = _sha256_array(dr_scores)
+            nuisance_predictions_sha256 = _sha256_array(
+                np.column_stack([e_hat, mu0, mu1])
+            )
+            calibration_parameters_sha256 = _sha256_array(np.concatenate([
+                np.asarray(calibration.feature_mean, dtype=float).reshape(-1),
+                np.asarray(calibration.feature_scale, dtype=float).reshape(-1),
+                np.asarray([
+                    -999.0 if calibration.assignment_intercept is None
+                    else float(calibration.assignment_intercept)
+                ]),
+            ]))
             policy_weights_sha256 = _sha256_array(
                 np.column_stack([policy_weights[kind] for kind in SUPPORTED_LEARNERS])
             )
@@ -459,12 +472,14 @@ def run_abstention_policy_pilot(
                         "train_covariates_sha256": train_covariates_sha256,
                         "eval_covariates_sha256": eval_covariates_sha256,
                         "calibration_source_feature_sha256": calibration.source_feature_sha256,
+                        "calibration_parameters_sha256": calibration_parameters_sha256,
                         "train_factual_sha256": train_generated["manifest"]["factual_sha256"],
                         "eval_factual_sha256": eval_generated["manifest"]["factual_sha256"],
                         "eval_oracle_sha256": eval_generated["manifest"]["oracle_sha256"],
                         "policy_predictions_sha256": policy_predictions_sha256,
                         "policy_weights_sha256": policy_weights_sha256,
                         "dr_scores_sha256": dr_scores_sha256,
+                        "nuisance_predictions_sha256": nuisance_predictions_sha256,
                     },
                     "n_train": int(len(X_train)),
                     "n_evaluation": int(len(X_eval)),
@@ -483,7 +498,7 @@ def run_abstention_policy_pilot(
         row for row in rows if row["confidence_level"] == PRIMARY_CONFIDENCE_LEVEL
     ]
     report = {
-        "protocol_version": "1.2.0",
+        "protocol_version": "1.3.0",
         "status": "development_only_abstention_policy_pilot",
         "decision_grade": False,
         "confirmatory": False,
@@ -596,7 +611,7 @@ def run_abstention_policy_pilot(
         "limitations": [
             "Exploratory development-only pilot; not a confirmatory or decision-grade risk guarantee.",
             "The 95% family-wise confidence level is the user-approved primary setting; 90% and 99% are sensitivity checks.",
-            "BLAS/OpenMP thread pools are limited to one thread during model fitting and prediction; hashes of inputs, factual draws, predictions, weights, and DR scores are retained for reproducibility audits.",
+            "BLAS/OpenMP thread pools are limited to one thread during calibration, simulation, model fitting, and prediction; hashes of inputs, calibration parameters, factual draws, nuisance predictions, learner predictions, weights, and DR scores are retained for reproducibility audits.",
             "The simultaneous family comprises five nonzero learner policies; the known no-action policy has exact incremental value and lower bound zero.",
             "Lower-bound coverage summaries are exploratory with only five replicates per mechanism and must not be interpreted as a validated 95% guarantee.",
             "Bonferroni bounds are based on a Student-t approximation to held-out DR score means; coverage must be assessed across many independent replicates.",
