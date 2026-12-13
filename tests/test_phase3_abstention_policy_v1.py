@@ -252,6 +252,8 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     )
     assert "oracle_nuisance_lower_bound_coverage_by_confidence_and_scenario" in report
     assert "multiplier_lower_bound_coverage_by_confidence_and_scenario" in report
+    assert "joint_lower_bound_coverage_by_confidence_and_scenario" in report
+    assert "multiplier_joint_lower_bound_coverage_by_confidence_and_scenario" in report
     assert all(
         row["reproducibility_hashes"]["multiplier_max_t_sha256"]
         and row["candidate_policy_bounds_multiplier"]
