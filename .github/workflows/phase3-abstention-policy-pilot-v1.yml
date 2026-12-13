@@ -108,7 +108,7 @@ jobs:
               for row in report["replicate_results"]
           )
           assert report["multiplier_bootstrap_settings"]["method"] == "gaussian_multiplier_max_t"
-          assert report["multiplier_bootstrap_settings"]["n_bootstrap"] == 2000
+          assert report["multiplier_bootstrap_settings"]["n_bootstrap"] == 9999
           assert all(
               row["selected_policy_multiplier"] in {"no_action", "s", "t", "x", "r", "dr"}
               and set(row["candidate_policy_bounds_multiplier"]) == {"s", "t", "x", "r", "dr"}
