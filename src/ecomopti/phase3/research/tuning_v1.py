@@ -280,10 +280,6 @@ def run_development_hyperparameter_search(
                     ]))
                     for capacity in (str(value) for value in capacities)
                 }
-                null_rows = [
-                    row for row in valid_rows
-                    if "exact_null_false_action_fraction" in row["policy_metrics"][str(capacities[0])]
-                ]
                 mean_null_false_action = {
                     capacity: float(np.mean([
                         row["policy_metrics"][capacity]["exact_null_false_action_fraction"]
