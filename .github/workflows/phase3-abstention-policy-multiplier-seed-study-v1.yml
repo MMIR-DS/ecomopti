@@ -141,6 +141,7 @@ jobs:
           import json
           import os
           from pathlib import Path
+          import numpy as np
           from scipy.stats import beta
 
           report_path = Path(
