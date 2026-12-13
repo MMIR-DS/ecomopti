@@ -1,9 +1,9 @@
 """Development-only risk-aware policy-value pilot, protocol version 1.5.0.
 
 Policies are learned on a training split and evaluated on a disjoint factual
-sample. An honest sample-split DR/AIPW utility score is
-used for policy-value inference; simultaneous one-sided Bonferroni bounds
-include no-action as a known zero-value policy. Oracle data are evaluator-only.
+sample. An honest sample-split DR/AIPW utility score is used for policy-value
+inference with Student-t/Bonferroni and Gaussian multiplier max-t bounds.
+No-action is a known zero-value policy. Oracle data are evaluator-only.
 """
 from __future__ import annotations
 
@@ -155,9 +155,17 @@ def simultaneous_policy_value_bounds_multiplier(
     if not scores_by_policy:
         raise ValueError("at least one nonzero policy is required")
     levels = _validate_confidence_levels(confidence_levels)
-    if isinstance(n_bootstrap, bool) or not isinstance(n_bootstrap, int) or n_bootstrap < 1000:
+    if (
+        isinstance(n_bootstrap, bool)
+        or not isinstance(n_bootstrap, int)
+        or n_bootstrap < 1000
+    ):
         raise ValueError("n_bootstrap must be an integer of at least 1000")
-    if isinstance(random_state, bool) or not isinstance(random_state, int) or random_state < 0:
+    if (
+        isinstance(random_state, bool)
+        or not isinstance(random_state, int)
+        or random_state < 0
+    ):
         raise ValueError("random_state must be a non-negative integer")
 
     names = tuple(scores_by_policy)
@@ -200,7 +208,8 @@ def simultaneous_policy_value_bounds_multiplier(
                 "value_estimate_per_eligible": float(estimates[index]),
                 "standard_error": float(standard_deviations[index] / np.sqrt(n)),
                 "simultaneous_lcb_per_eligible": float(
-                    estimates[index] - critical_value * standard_deviations[index] / np.sqrt(n)
+                    estimates[index]
+                    - critical_value * standard_deviations[index] / np.sqrt(n)
                 ),
                 "critical_value_multiplier_max_t": critical_value,
                 "n_evaluation_rows": int(n),
@@ -625,12 +634,19 @@ def run_abstention_policy_pilot(
                     "candidate_policy_bounds": bounds_by_level[level],
                     "selected_policy_multiplier": multiplier_selected_kind,
                     "selected_policy_multiplier_lcb": (
-                        0.0 if multiplier_selected_kind == "no_action"
-                        else multiplier_bounds_by_level[level][multiplier_selected_kind]["simultaneous_lcb_per_eligible"]
+                        0.0
+                        if multiplier_selected_kind == "no_action"
+                        else multiplier_bounds_by_level[level][multiplier_selected_kind][
+                            "simultaneous_lcb_per_eligible"
+                        ]
                     ),
-                    "selected_nonzero_policy_multiplier": multiplier_selected_kind != "no_action",
+                    "selected_nonzero_policy_multiplier": (
+                        multiplier_selected_kind != "no_action"
+                    ),
                     "selected_policy_multiplier_oracle": multiplier_selected_metrics,
-                    "candidate_policy_bounds_multiplier": multiplier_bounds_by_level[level],
+                    "candidate_policy_bounds_multiplier": (
+                        multiplier_bounds_by_level[level]
+                    ),
                     "multiplier_bootstrap_metadata": multiplier_inference["metadata"],
                     "nuisance_diagnostics": nuisance_diagnostics,
                     "reproducibility_hashes": {
