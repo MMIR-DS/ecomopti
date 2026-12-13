@@ -111,9 +111,11 @@ Do not combine PEHE, policy value, harm, and false-action metrics into one arbit
 
 ## 7. Decisions required before confirmatory work
 
-No thresholds are adopted in this proposal. The following must be set before any new validation outcomes are opened:
+**Decision recorded 13 December 2026:** 95% is approved as the primary simultaneous policy-value confidence level for the first exploratory development-only prototype. The prototype also reports 90% and 99% sensitivity checks. This does not establish a confirmatory acceptance threshold or authorize customer targeting.
 
-1. Simultaneous confidence level for policy-value lower bounds (for example, 90%, 95%, or 99%).
+The following remain undecided and must be set before any new validation outcomes are opened:
+
+1. Confirmatory simultaneous confidence level for policy-value lower bounds; the exploratory 95% choice is a candidate, not automatically the final confirmatory choice.
 2. Maximum acceptable false-action probability under exact null.
 3. Harmful-treatment tolerance or tail-risk criterion, with explicit recognition that individual harm is not directly observed outside simulation.
 4. Minimum policy-value/effect of interest, if a nonzero practical-benefit margin is required.
@@ -124,6 +126,6 @@ A development-only sensitivity analysis may compare a predeclared grid of confid
 
 ## 8. Proposed next gate
 
-**Recommendation:** implement a small, testable policy-value LCB prototype on development-only simulations, with no-action as an explicit policy and no user-specific threshold baked into the code. First verify policy-value estimator bias and confidence-band coverage under randomized null and benefit mechanisms. Then stress it under observed confounding, poor overlap, and mechanism shift. Do not run new validation until the confidence level, false-action tolerance, harmful-action tolerance, estimand, and precision plan are approved.
+**Implementation update:** a first development-only sample-split prototype has been added in `src/ecomopti/phase3/research/abstention_policy_v1.py`. It uses the approved 95% primary level, with 90%/99% sensitivity checks, and keeps no-action as an exact zero-value policy. The pilot must assess policy-value estimator bias and lower-bound coverage under randomized null and benefit mechanisms before stress testing confounding and overlap. Then stress it under observed confounding, poor overlap, and mechanism shift. Do not run new validation until the confidence level, false-action tolerance, harmful-action tolerance, estimand, and precision plan are approved.
 
 **Current verdict remains:** real-customer targeting NO-GO; all results remain synthetic and exploratory.
