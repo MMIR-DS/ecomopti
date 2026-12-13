@@ -63,6 +63,10 @@ def dr_incremental_utility_scores(
         raise ValueError("AIPW inputs must be finite and contain at least two rows")
     if not np.isin(a, [0, 1]).all() or not np.isin(y, [0.0, 1.0]).all():
         raise ValueError("AIPW requires binary treatment and outcome")
+    if ((e < 0.0) | (e > 1.0)).any():
+        raise ValueError("propensities must lie in [0, 1] before clipping")
+    if not np.isfinite([treatment_value, treatment_cost]).all():
+        raise ValueError("treatment value and cost must be finite")
     lower, upper = map(float, propensity_clip)
     if not 0.0 < lower < upper < 1.0:
         raise ValueError("propensity_clip must satisfy 0 < lower < upper < 1")
@@ -117,6 +121,21 @@ def simultaneous_policy_value_bounds(
             "method": "one_sided_student_t_bonferroni",
         }
     return result
+
+
+def select_policy_with_abstention(bounds: Mapping[str, Mapping]) -> str:
+    """Choose the largest simultaneous LCB, abstaining unless it is positive."""
+    if not bounds:
+        raise ValueError("at least one nonzero policy bound is required")
+    best_kind = max(
+        bounds,
+        key=lambda kind: float(bounds[kind]["simultaneous_lcb_per_eligible"]),
+    )
+    return (
+        best_kind
+        if float(bounds[best_kind]["simultaneous_lcb_per_eligible"]) > 0.0
+        else "no_action"
+    )
 
 
 def _fit_policy_nuisance(X, A, Y, *, randomized_rate: Optional[float], seed: int):
@@ -317,17 +336,10 @@ def run_abstention_policy_pilot(
             }
 
             # No-action is a known policy with exact incremental value and LCB zero.
-            selected_by_level = {}
-            for level in levels:
-                bounds = bounds_by_level[str(level)]
-                best_kind = max(
-                    SUPPORTED_LEARNERS,
-                    key=lambda kind: bounds[kind]["simultaneous_lcb_per_eligible"],
-                )
-                best_lcb = bounds[best_kind]["simultaneous_lcb_per_eligible"]
-                selected_by_level[str(level)] = (
-                    best_kind if best_lcb > 0.0 else "no_action"
-                )
+            selected_by_level = {
+                str(level): select_policy_with_abstention(bounds_by_level[str(level)])
+                for level in levels
+            }
 
             # Evaluator-only oracle is first accessed after policy scores, bounds,
             # and selected policies have been fully determined.
