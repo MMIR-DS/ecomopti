@@ -18,7 +18,10 @@ import numpy as np
 import pandas as pd
 
 
-SIMULATOR_VERSION = "1.3.0"
+SIMULATOR_VERSION = "1.4.0"
+OUTCOME_ESTIMAND = "six_month_churn_probability"
+HORIZON_MONTHS = 6
+HISTORICAL_OUTCOME_FEATURES = frozenset({"e", "t", "churn"})
 ASSIGNMENT_REGIMES = (
     "randomized",
     "observed_confounding",
@@ -87,6 +90,23 @@ def _calibrate_intercept(scores: np.ndarray, target_rate: float) -> float:
     return (lower + upper) / 2.0
 
 
+def _validate_feature_columns(frame: pd.DataFrame) -> None:
+    """Reject known historical outcome/label fields from learner covariates."""
+    normalized = {str(column).strip().lower(): str(column) for column in frame.columns}
+    leaked = sorted(
+        normalized[name]
+        for name in HISTORICAL_OUTCOME_FEATURES
+        if name in normalized
+    )
+    if leaked:
+        raise ValueError(
+            "historical outcome/label columns are not permitted as input features: "
+            + ", ".join(leaked)
+        )
+    if any(str(column).startswith(("true_", "oracle_", "synthetic_")) for column in frame):
+        raise ValueError("oracle/economic columns are not permitted in input features")
+
+
 def _validate_config(config: SimulatorConfig) -> None:
     if config.assignment_regime not in ASSIGNMENT_REGIMES:
         raise ValueError(f"unsupported assignment_regime: {config.assignment_regime}")
@@ -136,8 +156,7 @@ def fit_simulator_calibration(
 
     if x_frame.empty or "unit_id" in x_frame.columns:
         raise ValueError("features must contain columns other than the reserved unit_id")
-    if any(str(column).startswith(("true_", "oracle_", "synthetic_")) for column in x_frame):
-        raise ValueError("oracle/economic columns are not permitted in input features")
+    _validate_feature_columns(x_frame)
     try:
         x = x_frame.to_numpy(dtype=float)
     except (TypeError, ValueError) as exc:
@@ -365,8 +384,38 @@ def generate_causal_dataset(
         "true_incremental_net_value": delta * config.treatment_value - config.treatment_cost,
     })
 
+    latent_baseline = config.assignment_regime == "latent_confounding"
     manifest = {
         "simulator_version": SIMULATOR_VERSION,
+        "outcome": {
+            "estimand": OUTCOME_ESTIMAND,
+            "type": "static_binary",
+            "event": "customer churn within six months",
+            "event_value": 1,
+            "horizon_months": HORIZON_MONTHS,
+            "survival_time_model": False,
+        },
+        "baseline_risk": {
+            "design": "generic_synthetic",
+            "conditioning": "X_and_hidden_U" if latent_baseline else "X",
+            "observed_x_only": not latent_baseline,
+            "equation": (
+                "p0 = 0.15 + 0.45 * sigmoid(-0.7 + 0.45*z0 - 0.20*z1"
+                + (" + 0.35*U)" if latent_baseline else ")")
+            ),
+            "standardized_feature_mapping": {
+                "z0": str(x_frame.columns[0]),
+                "z1": str(x_frame.columns[1]) if x_frame.shape[1] > 1 else None,
+            },
+            "historical_churn_calibration": False,
+        },
+        "economics": {
+            "scope": "phase3_scalar_synthetic",
+            "treatment_value": float(config.treatment_value),
+            "treatment_cost": float(config.treatment_cost),
+            "unit": "synthetic_value_unit",
+            "interpretation": "delta_p * treatment_value - treatment_cost",
+        },
         "config": asdict(config),
         "n_units": int(n),
         "feature_names": list(x_frame.columns),
