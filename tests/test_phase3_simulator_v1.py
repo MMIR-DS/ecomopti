@@ -1,4 +1,4 @@
-"""Contract tests for the modular Phase 3 causal simulator v1."""
+"""Contract tests for the modular Phase 3 v1.4 six-month outcome contract."""
 import numpy as np
 import pandas as pd
 import pytest
