@@ -19,6 +19,7 @@ def main() -> None:
         default=Path("configs/phase3_tuning_selected_v1.json"),
     )
     parser.add_argument("--replicates", type=int, default=5)
+    parser.add_argument("--replicate-start", type=int, default=0)
     parser.add_argument(
         "--output",
         type=Path,
@@ -31,6 +32,7 @@ def main() -> None:
         id_column="customerID",
         selected_config_path=args.selected_config,
         replicates=args.replicates,
+        replicate_start=args.replicate_start,
         output_path=args.output,
     )
     print(json.dumps({
@@ -39,6 +41,8 @@ def main() -> None:
         "sensitivity_confidence_levels": report["sensitivity_confidence_levels"],
         "development_scenarios": report["development_scenario_ids"],
         "replicates_per_scenario": report["replicates_per_development_mechanism"],
+        "replicate_index_start": report["replicate_index_start"],
+        "replicate_index_stop_exclusive": report["replicate_index_stop_exclusive"],
         "primary_null_false_action_rate": report["primary_null_false_action_rate"],
         "primary_null_replicates": report["primary_null_replicates"],
         "validation_generated": report["validation_generated"],
