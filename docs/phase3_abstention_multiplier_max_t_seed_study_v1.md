@@ -328,3 +328,16 @@ The main questions are whether the observed-null failures co-occur with:
 3. Material sample-SE underestimation relative to oracle conditional SE.
 
 No new variance estimator or confidence-bound rule is selected from this replay. All policy-value inference remains NOT VALIDATED pending a separately frozen precision/acceptance protocol and independent development evidence.
+
+
+## v1.9.1 correction — standardized score contribution
+
+A code review of the v1.9 artifact found that the metric labelled `max_absolute_standardized_contribution` divided the largest centered row score by the standard error of the sample mean, omitting the factor (n) that converts a row score into its contribution to the sample mean. This overstated the standardized contribution by a factor of (n).
+
+The v1.9.1 implementation uses:
+
+[
+\max_i \frac{|\psi_i-\bar\psi|}{n\,\widehat{SE}(\bar\psi)}
+]
+
+This is an evaluator-only reporting correction. It does not change policy scores, weights, learner fits, policy selection, confidence bounds, or the v1.9 coverage and false-action results. The 1.9.0 reported values for this one metric must not be interpreted; the 50-replicate replay should be rerun under v1.9.1 before drawing score-tail conclusions from it.
