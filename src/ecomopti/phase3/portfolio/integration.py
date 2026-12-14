@@ -27,6 +27,7 @@ def run_phase3_to_phase4(
     base_splits: Mapping[str, pd.DataFrame],
     feature_names: Sequence[str],
     *,
+    simulator_manifest: Mapping[str, object],
     output_dir: str | Path,
     source_commit: str,
     scenario: str = "smooth_heterogeneous",
@@ -91,6 +92,7 @@ def run_phase3_to_phase4(
         split="val",
         source_commit=source_commit,
         model_name="{}-Learner".format(learner_name.upper()),
+        simulator_manifest=dict(simulator_manifest),
     )
     artifact_path = write_estimated_prediction_artifact(
         artifact, root / "artifacts" / scenario / "{}_estimated_p0_p1.csv".format(learner_name)
@@ -190,6 +192,11 @@ def run_phase3_to_phase4(
         "artifact_path": str(artifact_path),
         "artifact_type": "estimated_tau_with_known_synthetic_p0",
         "evidence_status": "estimated_effect_known_synthetic_baseline",
+        "simulator_contract": {
+            "simulator_version": simulator_manifest.get("simulator_version"),
+            "outcome": simulator_manifest.get("outcome"),
+            "baseline_risk": simulator_manifest.get("baseline_risk"),
+        },
         "truth_usage": {
             "true_p0": "used only as known synthetic baseline input",
             "true_p1": "not included in Phase 4 artifact or optimizer",
@@ -239,6 +246,11 @@ def run_phase3_to_phase4(
         "schema_version": "ecomopti.run_bundle.v1",
         "run_id": run_id,
         "source_commit": source_commit,
+        "simulator_contract": {
+            "simulator_version": simulator_manifest.get("simulator_version"),
+            "outcome": simulator_manifest.get("outcome"),
+            "baseline_risk": simulator_manifest.get("baseline_risk"),
+        },
         "scenario": scenario,
         "learner": learner_name.upper(),
         "model_seed": int(model_seed),
