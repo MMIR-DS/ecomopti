@@ -7,6 +7,7 @@ outcomes or expose simulator truth to the optimizer.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -34,6 +35,11 @@ def _validate_simulator_manifest(simulator_manifest: dict) -> None:
         or outcome.get("survival_time_model") is not False
     ):
         raise Phase34ArtifactError("simulator manifest must declare the six-month static binary churn estimand")
+    config = simulator_manifest.get("config", {})
+    if config.get("assignment_regime") == "latent_confounding":
+        raise Phase34ArtifactError(
+            "Phase 4 requires p0(X); latent-U conditional baseline risk cannot be used as observed-X p0"
+        )
     baseline = simulator_manifest.get("baseline_risk", {})
     if baseline.get("design") != "generic_synthetic":
         raise Phase34ArtifactError("Phase 4 requires the approved generic synthetic baseline-risk design")
@@ -52,7 +58,7 @@ def build_estimated_prediction_artifact(
     split: str,
     source_commit: str,
     model_name: str,
-    simulator_manifest: dict,
+    simulator_manifest: Optional[dict] = None,
     model_version: str = "phase3-meta-learner-v1",
 ) -> pd.DataFrame:
     """Create ID-keyed p0/p1 inputs using verified observed-X synthetic p0.
