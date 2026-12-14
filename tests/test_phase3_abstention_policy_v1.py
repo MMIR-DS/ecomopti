@@ -234,7 +234,7 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     )
     assert len(calibration_columns) == 12
     assert all("customerID" in columns for columns in calibration_columns)
-    assert report["protocol_version"] == "1.9.0"
+    assert report["protocol_version"] == "1.9.1"
     assert report["seed_design"]["parameter_axis"] == "fixed_by_scenario_registry"
     assert report["seed_design"]["parameter_uncertainty_assessed"] is False
     assert "cpu_feature_controls" in report["runtime_versions"]
@@ -491,6 +491,10 @@ def test_policy_score_diagnostics_measure_tail_concentration_and_se_ratios():
     assert result["effective_selected_sample_size"] == pytest.approx(2.0)
     assert result["score_skewness"] == pytest.approx(0.0)
     assert result["top_1pct_squared_deviation_share"] == pytest.approx(0.5)
+    # A row's contribution to the sample mean is centered_i / n.
+    # Standardize it by the SE of the mean, not by the SE alone.
+    expected = 1.0 / (len(np.array([-1.0, 1.0, 0.0, 0.0])) * result["score_sample_standard_error"])
+    assert result["max_absolute_standardized_contribution"] == pytest.approx(expected)
     assert result["sample_to_plugin_se_ratio"] == pytest.approx(
         result["score_sample_standard_error"] / 0.5
     )
