@@ -41,7 +41,25 @@ def test_all_assignment_regimes_return_valid_factual_and_oracle(regime):
     np.testing.assert_allclose(
         oracle["true_effect_y1_minus_y0"], -oracle["true_delta_p"]
     )
-    assert result["manifest"]["config"]["assignment_regime"] == regime
+    manifest = result["manifest"]
+    assert manifest["config"]["assignment_regime"] == regime
+    assert manifest["outcome"] == {
+        "estimand": "six_month_churn_probability",
+        "type": "static_binary",
+        "event": "customer churn within six months",
+        "event_value": 1,
+        "horizon_months": 6,
+        "survival_time_model": False,
+    }
+    assert manifest["baseline_risk"]["design"] == "generic_synthetic"
+    assert manifest["baseline_risk"]["conditioning"] == (
+        "X_and_hidden_U" if regime == "latent_confounding" else "X"
+    )
+    assert manifest["economics"]["scope"] == "phase3_scalar_synthetic"
+    np.testing.assert_allclose(
+        oracle["true_incremental_net_value"],
+        oracle["true_delta_p"] * 100.0 - 2.0,
+    )
 
 
 @pytest.mark.parametrize("regime", EFFECT_REGIMES)
@@ -271,3 +289,35 @@ def test_frozen_calibration_is_reproducible_and_checks_contracts():
             id_column="customerID",
             calibration=first,
         )
+
+
+
+def test_generic_baseline_risk_equation_matches_hand_calculation():
+    frame = _features(40)
+    result = generate_causal_dataset(
+        frame, SimulatorConfig(assignment_regime="randomized", seed=919),
+        id_column="customerID",
+    )
+    x = frame[["x_risk", "x_value", "x_binary"]].to_numpy(dtype=float)
+    means = x.mean(axis=0)
+    scales = x.std(axis=0)
+    z = (x - means) / scales
+    expected = 0.15 + 0.45 / (1.0 + np.exp(-(-0.7 + 0.45*z[:, 0] - 0.20*z[:, 1])))
+    np.testing.assert_allclose(result["oracle"]["true_p0"], expected, rtol=0, atol=1e-14)
+    assert result["manifest"]["baseline_risk"]["historical_churn_calibration"] is False
+
+
+@pytest.mark.parametrize("label", ["E", "T", "Churn", "e", "t", "churn"])
+def test_historical_outcome_labels_are_rejected_as_features(label):
+    frame = _features(20)
+    frame[label] = np.arange(len(frame), dtype=float)
+    with pytest.raises(ValueError, match="historical outcome/label"):
+        generate_causal_dataset(frame, id_column="customerID")
+
+
+@pytest.mark.parametrize("label", ["E", "T", "Churn"])
+def test_calibration_rejects_historical_outcome_labels(label):
+    frame = _features(20)
+    frame[label] = np.arange(len(frame), dtype=float)
+    with pytest.raises(ValueError, match="historical outcome/label"):
+        fit_simulator_calibration(frame, id_column="customerID")
