@@ -710,6 +710,7 @@ def run_abstention_policy_pilot(
     id_column: str,
     selected_config_path: Path | str,
     replicates: int = 5,
+    replicate_start: int = 0,
     split_seed: int = 20261215,
     confidence_levels=SENSITIVITY_CONFIDENCE_LEVELS,
     output_path: Optional[Path | str] = None,
@@ -721,6 +722,8 @@ def run_abstention_policy_pilot(
         raise ValueError(f"missing id column: {id_column}")
     if isinstance(replicates, bool) or not isinstance(replicates, int) or replicates < 2:
         raise ValueError("replicates must be an integer of at least 2")
+    if isinstance(replicate_start, bool) or not isinstance(replicate_start, int) or replicate_start < 0:
+        raise ValueError("replicate_start must be a non-negative integer")
     levels = _validate_confidence_levels(confidence_levels)
     if PRIMARY_CONFIDENCE_LEVEL not in levels:
         raise ValueError("the agreed 95% primary confidence level must be included")
@@ -801,7 +804,7 @@ def run_abstention_policy_pilot(
     }
     rows = []
     for scenario_index, spec in enumerate(scenario_specs):
-        for replicate in range(replicates):
+        for replicate in range(replicate_start, replicate_start + replicates):
             train_seed = _derive_seed(split_seed, scenario_index, replicate, 0)
             eval_seed = _derive_seed(split_seed, scenario_index, replicate, 1)
             calibration_seed = _derive_seed(split_seed, scenario_index, replicate, 2)
@@ -1367,6 +1370,8 @@ def run_abstention_policy_pilot(
         "seed_design": {
             "root_seed": int(split_seed),
             "covariate_split_seed": int(split_seed),
+            "replicate_index_start": int(replicate_start),
+            "replicate_index_stop_exclusive": int(replicate_start + replicates),
             "parameter_axis": "fixed_by_scenario_registry",
             "training_data_seed": "SeedSequence([root_seed, scenario_index, replicate, 0])",
             "evaluation_data_seed": "SeedSequence([root_seed, scenario_index, replicate, 1])",
@@ -1425,6 +1430,8 @@ def run_abstention_policy_pilot(
         "policy_menu": ["no_action", *SUPPORTED_LEARNERS],
         "capacity_fraction": PRIMARY_CAPACITY_FRACTION,
         "replicates_per_development_mechanism": replicates,
+        "replicate_index_start": int(replicate_start),
+        "replicate_index_stop_exclusive": int(replicate_start + replicates),
         "development_scenario_ids": [spec.scenario_id for spec in scenario_specs],
         "validation_generated": False,
         "locked_test_generated": False,
