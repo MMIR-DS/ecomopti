@@ -3,8 +3,8 @@
 **Status:** Development-only. Not confirmatory. No customer targeting, CRM export, campaign execution, validation generation, or locked-test generation is authorized.
 
 **Repository branch:** research/phase3-hyperparameter-tuning-v1  
-**Current protocol:** v1.9.0  
-**Current code commit:** b60740600a4734bc7d98837573c0e7a33688c040  
+**Current protocol:** v1.9.1  
+**Current code commit:** 4a3c02c6f0ea37981588f3ed4cdacd03caf5b0e6  
 **PR:** [#57](https://github.com/MMIR-DS/ecomopti/pull/57), open, draft, unmerged.
 
 ## 1. Purpose
@@ -341,3 +341,10 @@ The v1.9.1 implementation uses:
 ]
 
 This is an evaluator-only reporting correction. It does not change policy scores, weights, learner fits, policy selection, confidence bounds, or the v1.9 coverage and false-action results. The 1.9.0 reported values for this one metric must not be interpreted; the 50-replicate replay should be rerun under v1.9.1 before drawing score-tail conclusions from it.
+
+
+## Gate 2 acceptance protocol v1.0
+
+A separate pre-specified acceptance protocol is now maintained at [`docs/phase3_gate2_acceptance_protocol_v1.md`](phase3_gate2_acceptance_protocol_v1.md). It fixes the primary 95% Student-t/Bonferroni method, six development mechanisms, 500 fresh replicates per mechanism using replicate indices 50–549, exact binomial confidence limits, and per-mechanism coverage/false-action thresholds. Validation and locked-test mechanisms remain excluded.
+
+The runner now accepts `--replicate-start` so fresh replicate indices can be executed without reusing the exploratory 0–49 seed range. The 500-replicate workflow is defined separately from the short diagnostic smoke workflow.
