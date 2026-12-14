@@ -41,14 +41,20 @@ def main() -> None:
     }
     run_id = uuid.uuid4().hex
     run_root = args.output_dir / "runs" / run_id
-    base_dir = run_root / "base"
     split_names = ("train", "val", "test")
     excluded = {"customerID", "E", "T", "Churn"}
     feature_names = tuple(
         column for column in historical["train"].columns if column not in excluded
     )
-    if not feature_names or "MonthlyCharges" not in feature_names or "tenure" not in feature_names:
-        raise ValueError("Phase 1 splits must provide numeric pre-treatment features including MonthlyCharges and tenure")
+    if (
+        not feature_names
+        or "MonthlyCharges" not in feature_names
+        or "tenure" not in feature_names
+    ):
+        raise ValueError(
+            "Phase 1 splits must provide numeric pre-treatment features including "
+            "MonthlyCharges and tenure"
+        )
 
     base_config = SimulatorConfig(
         assignment_regime="observed_confounding",
