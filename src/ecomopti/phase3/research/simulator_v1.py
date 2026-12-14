@@ -285,8 +285,7 @@ def generate_causal_dataset(
         raise ValueError("at least one pre-treatment feature is required")
     if "unit_id" in x_frame.columns:
         raise ValueError("unit_id is reserved for the simulator identifier")
-    if any(str(column).startswith(("true_", "oracle_", "synthetic_")) for column in x_frame):
-        raise ValueError("oracle/economic columns are not permitted in input features")
+    _validate_feature_columns(x_frame)
     try:
         x = x_frame.to_numpy(dtype=float)
     except (TypeError, ValueError) as exc:
