@@ -3,7 +3,7 @@
 **Status:** Development-only. Not confirmatory. No customer targeting, CRM export, campaign execution, validation generation, or locked-test generation is authorized.
 
 **Repository branch:** research/phase3-hyperparameter-tuning-v1  
-**Current protocol:** v1.7.0  
+**Current protocol:** v1.9.0  
 **Current code commit:** b60740600a4734bc7d98837573c0e7a33688c040  
 **PR:** [#57](https://github.com/MMIR-DS/ecomopti/pull/57), open, draft, unmerged.
 
@@ -288,3 +288,43 @@ Keep primary policy selection unchanged while diagnosing. No validation or locke
 
 
 The conditional-randomization diagnostic tests the sharp no-effect null only. It does not establish coverage under non-null heterogeneous effects, hidden confounding, weak overlap, interference, or uncertainty from training and policy learning. The oracle conditional variance is a diagnostic benchmark, not a replacement estimator. All policy-value inference remains NOT VALIDATED; validation and locked-test mechanisms remain untouched; no customer targeting or production use is authorized.
+
+
+## 8. v1.9.0 evaluator-only nuisance-calibration and score-tail diagnostics
+
+Protocol v1.9.0 adds diagnostics to the existing development-only policy pilot. It does not change the five learner policies, learner configurations, training/evaluation split, 10% capacity, AIPW score, 95% primary confidence level, Student-t/Bonferroni policy-selection rule, multiplier comparator, or any selected-policy decision.
+
+### Nuisance probability calibration
+
+For the evaluation sample, report by propensity/control-outcome/treated-outcome component:
+
+- Factual Brier score and log loss.
+- Calibration-in-the-large and mean prediction/outcome.
+- Oracle MAE, RMSE, and bias against the simulator's conditional probabilities (evaluator-only).
+- Equal-count reliability bins comparing predictions with factual outcomes and/or oracle conditional probabilities.
+
+Outcome-regression factual metrics are evaluated only in the arm in which the outcome is observed. Additional oracle reliability bins compare each arm's predictions with its oracle probabilities across the full evaluation covariate population. Oracle truth is never used to fit nuisances or construct policies.
+
+### Per-policy DR score distribution
+
+For each of S/T/X/R/DR, retain:
+
+- Score skewness and excess kurtosis.
+- Maximum absolute standardized score contribution.
+- Share of centered squared-score mass in the largest 1% and 5% of evaluation rows, plus the maximum single-row share.
+- Effective selected sample size.
+- Score mean, sample SE, estimation error versus oracle policy value, and standardized estimation error.
+- Ratios of sample SE to model-based plug-in, residual-IPW second-moment, and oracle conditional SE.
+
+These metrics are computed after policy weights and selected policy decisions are fixed. They are evaluator-only and do not enter policy selection.
+
+### Execution design and interpretation
+
+The v1.9 workflow replays the same six development mechanisms, 50 replicates per mechanism, fixed Phase 1 covariate population, and deterministic seed design used in v1.8. The replay is for additional diagnostics, not a larger Monte Carlo sample and not an increase in precision. It must not generate validation or locked-test mechanisms.
+
+The main questions are whether the observed-null failures co-occur with:
+1. Poor probability calibration or arm-specific outcome-model error;
+2. Highly skewed/concentrated policy score contributions and low effective selected sample size;
+3. Material sample-SE underestimation relative to oracle conditional SE.
+
+No new variance estimator or confidence-bound rule is selected from this replay. All policy-value inference remains NOT VALIDATED pending a separately frozen precision/acceptance protocol and independent development evidence.
