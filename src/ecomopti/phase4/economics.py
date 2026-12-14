@@ -100,6 +100,11 @@ def compute_synthetic_economics(
       gross = delta_p * M.
       net = gross - treatment_cost.
 
+    This proxy assumes all six monthly contribution periods are at risk when
+    churn probability is reduced. A static six-month churn probability does
+    not identify churn timing or the number of contribution months retained.
+    Outputs are synthetic value units, not observed profit, CLV, or ROI.
+
     The function deliberately preserves null and harmful effects. It does not
     filter customers, clip effects, infer missing values, or assign defaults.
     """
@@ -168,6 +173,11 @@ def compute_synthetic_economics(
     result.attrs[VALUE_UNIT] = "synthetic_value_unit"
     result.attrs["horizon_months"] = HORIZON_MONTHS
     result.attrs["margin_rate_assumption"] = margin
+    result.attrs["economic_interpretation"] = (
+        "Synthetic proxy: MonthlyCharges * 6 * margin_rate assumes all six "
+        "monthly contribution periods are at risk; churn timing is not modeled."
+    )
+    result.attrs["observed_profit_or_clv"] = False
     return result
 
 
@@ -193,5 +203,8 @@ def summarize_synthetic_eligibility(customers: pd.DataFrame) -> dict:
         "break_even_churn_reduction_p90": (
             float(thresholds.quantile(0.90)) if not thresholds.empty else None
         ),
-        "interpretation": "Synthetic per-customer hurdle: treatment_cost divided by six-month contribution at risk.",
+        "interpretation": (
+            "Synthetic per-customer hurdle: treatment_cost divided by six-month "
+            "contribution at risk; not observed profit, CLV, or ROI."
+        ),
     }
