@@ -1,4 +1,4 @@
-name: Phase 3 v1.8 conditional variance estimator smoke
+name: Phase 3 v1.9 nuisance calibration and score-tail smoke
 
 on:
   push:
@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: phase3-abstention-policy-pilot-v1-8-${{ github.ref }}
+  group: phase3-abstention-policy-pilot-v1-9-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -76,7 +76,7 @@ jobs:
 
           report = json.loads(Path("reports/phase3/abstention_policy_v1/pilot.json").read_text())
           assert report["status"] == "development_only_abstention_policy_pilot"
-          assert report["protocol_version"] == "1.8.0"
+          assert report["protocol_version"] == "1.9.0"
           assert report["decision_grade"] is False
           assert report["confirmatory"] is False
           assert report["primary_confidence_level"] == 0.95
@@ -144,6 +144,14 @@ jobs:
           assert all(
               set(row["candidate_policy_bounds_conditional_variance"]) == set(report["conditional_variance_method_names"])
               and "conditional_variance_standard_errors_sha256" in row["reproducibility_hashes"]
+              for row in report["replicate_results"]
+          )
+          assert all(
+              set(row["nuisance_calibration_diagnostics"]) == {
+                  "propensity", "outcome_control", "outcome_treated",
+                  "outcome_oracle_reliability",
+              }
+              and set(row["policy_score_diagnostics"]) == {"s", "t", "x", "r", "dr"}
               for row in report["replicate_results"]
           )
           assert "multiplier_lower_bound_coverage_by_confidence_and_scenario" in report
