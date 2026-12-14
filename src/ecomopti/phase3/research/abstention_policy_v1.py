@@ -74,6 +74,143 @@ def _validate_confidence_levels(levels) -> tuple[float, ...]:
     return values
 
 
+def _reliability_bins(predicted, reference, *, n_bins: int = 10) -> list[dict]:
+    """Equal-count reliability bins comparing predictions with a reference."""
+    prediction = np.asarray(predicted, dtype=float).reshape(-1)
+    target = np.asarray(reference, dtype=float).reshape(-1)
+    if prediction.shape != target.shape or prediction.size == 0:
+        raise ValueError("reliability inputs must be non-empty and aligned")
+    if not np.isfinite(prediction).all() or not np.isfinite(target).all():
+        raise ValueError("reliability inputs must be finite")
+    if isinstance(n_bins, bool) or not isinstance(n_bins, int) or n_bins < 1:
+        raise ValueError("n_bins must be a positive integer")
+    order = np.argsort(prediction, kind="mergesort")
+    groups = np.array_split(order, min(n_bins, len(order)))
+    return [
+        {
+            "n": int(len(indices)),
+            "mean_prediction": float(np.mean(prediction[indices])),
+            "mean_reference": float(np.mean(target[indices])),
+            "calibration_gap": float(
+                np.mean(prediction[indices]) - np.mean(target[indices])
+            ),
+        }
+        for indices in groups
+        if len(indices)
+    ]
+
+
+def _binary_probability_diagnostics(predicted, observed, reference_probability) -> dict:
+    """Evaluator-only calibration and proper-score diagnostics for a binary model."""
+    prediction = np.asarray(predicted, dtype=float).reshape(-1)
+    outcome = np.asarray(observed, dtype=float).reshape(-1)
+    reference = np.asarray(reference_probability, dtype=float).reshape(-1)
+    if not (prediction.shape == outcome.shape == reference.shape) or prediction.size == 0:
+        raise ValueError("probability diagnostic inputs must be non-empty and aligned")
+    if not all(np.isfinite(value).all() for value in (prediction, outcome, reference)):
+        raise ValueError("probability diagnostic inputs must be finite")
+    if (
+        ((prediction < 0.0) | (prediction > 1.0)).any()
+        or ((reference < 0.0) | (reference > 1.0)).any()
+        or not np.isin(outcome, [0.0, 1.0]).all()
+    ):
+        raise ValueError("probabilities must lie in [0,1] and outcomes must be binary")
+    clipped = np.clip(prediction, 1e-8, 1.0 - 1e-8)
+    return {
+        "n": int(len(prediction)),
+        "brier_score_factual": float(np.mean(np.square(prediction - outcome))),
+        "log_loss_factual": float(
+            -np.mean(outcome * np.log(clipped) + (1.0 - outcome) * np.log(1.0 - clipped))
+        ),
+        "calibration_in_large_factual": float(np.mean(prediction) - np.mean(outcome)),
+        "mean_prediction": float(np.mean(prediction)),
+        "mean_factual_outcome": float(np.mean(outcome)),
+        "oracle_mae": float(np.mean(np.abs(prediction - reference))),
+        "oracle_rmse": float(np.sqrt(np.mean(np.square(prediction - reference)))),
+        "oracle_bias": float(np.mean(prediction - reference)),
+        "oracle_reliability_bins": _reliability_bins(prediction, reference),
+        "factual_reliability_bins": _reliability_bins(prediction, outcome),
+    }
+
+
+def _policy_score_distribution_diagnostics(
+    scores,
+    weights,
+    *,
+    true_value: float,
+    plugin_se: float,
+    residual_second_moment_se: float,
+    oracle_conditional_se: float,
+) -> dict:
+    """Describe sparse DR score tails without changing policy selection."""
+    values = np.asarray(scores, dtype=float).reshape(-1)
+    inclusion = np.asarray(weights, dtype=float).reshape(-1)
+    if values.shape != inclusion.shape or values.size < 2:
+        raise ValueError("score and policy-weight inputs must align with at least two rows")
+    if not np.isfinite(values).all() or not np.isfinite(inclusion).all():
+        raise ValueError("score and policy-weight inputs must be finite")
+    if ((inclusion < 0.0) | (inclusion > 1.0)).any():
+        raise ValueError("policy weights must lie in [0,1]")
+    centered = values - float(np.mean(values))
+    centered_square = np.square(centered)
+    square_total = float(centered_square.sum())
+    sample_sd = float(np.std(values, ddof=1))
+    sample_se = sample_sd / np.sqrt(len(values))
+    variance_mean = float(np.mean(centered_square))
+    if variance_mean > 0.0:
+        skewness = float(np.mean(centered ** 3) / variance_mean ** 1.5)
+        excess_kurtosis = float(np.mean(centered ** 4) / variance_mean ** 2 - 3.0)
+    else:
+        skewness = None
+        excess_kurtosis = None
+    sorted_squares = np.sort(centered_square)[::-1]
+    top_one = max(1, int(np.ceil(0.01 * len(values))))
+    top_five = max(1, int(np.ceil(0.05 * len(values))))
+    weight_sum = float(inclusion.sum())
+    squared_weight_sum = float(np.square(inclusion).sum())
+
+    def ratio(numerator, denominator):
+        return float(numerator / denominator) if denominator > 0.0 else None
+
+    return {
+        "n_evaluation_rows": int(len(values)),
+        "score_mean": float(np.mean(values)),
+        "score_sample_sd": sample_sd,
+        "score_sample_standard_error": float(sample_se),
+        "score_skewness": skewness,
+        "score_excess_kurtosis": excess_kurtosis,
+        "nonzero_score_fraction": float(np.mean(np.abs(values) > 1e-12)),
+        "max_absolute_standardized_contribution": (
+            ratio(float(np.max(np.abs(centered))), sample_se)
+        ),
+        "top_1pct_squared_deviation_share": ratio(
+            float(sorted_squares[:top_one].sum()), square_total
+        ),
+        "top_5pct_squared_deviation_share": ratio(
+            float(sorted_squares[:top_five].sum()), square_total
+        ),
+        "max_squared_deviation_share": ratio(
+            float(sorted_squares[0]), square_total
+        ),
+        "selected_weight_sum": weight_sum,
+        "effective_selected_sample_size": (
+            ratio(weight_sum ** 2, squared_weight_sum)
+        ),
+        "true_policy_value_per_eligible": float(true_value),
+        "estimation_error_per_eligible": float(np.mean(values) - true_value),
+        "standardized_estimation_error": (
+            ratio(float(np.mean(values) - true_value), sample_se)
+        ),
+        "sample_to_plugin_se_ratio": ratio(sample_se, plugin_se),
+        "sample_to_residual_second_moment_se_ratio": ratio(
+            sample_se, residual_second_moment_se
+        ),
+        "sample_to_oracle_conditional_se_ratio": ratio(
+            sample_se, oracle_conditional_se
+        ),
+    }
+
+
 def dr_incremental_utility_scores(
     y, treatment, propensity, mu0, mu1, *, treatment_value: float,
     treatment_cost: float, propensity_clip=NUISANCE_PROPENSITY_CLIP,
@@ -1016,6 +1153,39 @@ def run_abstention_policy_pilot(
                     method_bounds[method_name] = policy_bounds
                 conditional_variance_bounds_by_level[level_key] = method_bounds
 
+            nuisance_calibration_diagnostics = {
+                "propensity": _binary_probability_diagnostics(
+                    e_hat, eval_a, true_e
+                ),
+                "outcome_control": _binary_probability_diagnostics(
+                    mu0[eval_a == 0], eval_y[eval_a == 0], true_p0[eval_a == 0]
+                ),
+                "outcome_treated": _binary_probability_diagnostics(
+                    mu1[eval_a == 1], eval_y[eval_a == 1], true_p1[eval_a == 1]
+                ),
+                "outcome_oracle_reliability": {
+                    "control": _reliability_bins(mu0, true_p0),
+                    "treated": _reliability_bins(mu1, true_p1),
+                },
+            }
+            policy_score_diagnostics = {
+                kind: _policy_score_distribution_diagnostics(
+                    weighted_scores[kind],
+                    policy_weights[kind],
+                    true_value=oracle_policy_metrics[kind][
+                        "true_expected_incremental_value_per_eligible"
+                    ],
+                    plugin_se=conditional_se_by_method["model_based_plugin"][kind],
+                    residual_second_moment_se=conditional_se_by_method[
+                        "residual_ipw_second_moment"
+                    ][kind],
+                    oracle_conditional_se=conditional_se_by_method[
+                        "oracle_conditional_benchmark"
+                    ][kind],
+                )
+                for kind in SUPPORTED_LEARNERS
+            }
+
             conditional_variance_standard_errors_sha256 = _sha256_array(
                 np.asarray([
                     conditional_se_by_method[method_name][kind]
@@ -1077,6 +1247,8 @@ def run_abstention_policy_pilot(
                     ),
                     "multiplier_bootstrap_metadata": multiplier_inference["metadata"],
                     "nuisance_diagnostics": nuisance_diagnostics,
+                    "nuisance_calibration_diagnostics": nuisance_calibration_diagnostics,
+                    "policy_score_diagnostics": policy_score_diagnostics,
                     "conditional_randomization_test": conditional_randomization_test,
                     "candidate_policy_bounds_conditional_variance": (
                         conditional_variance_bounds_by_level[str(level)]
@@ -1190,7 +1362,7 @@ def run_abstention_policy_pilot(
                     "exact_null_replicates": len(exact_null_group),
                 }
     report = {
-        "protocol_version": "1.8.0",
+        "protocol_version": "1.9.0",
         "runtime_versions": runtime_versions,
         "seed_design": {
             "root_seed": int(split_seed),
