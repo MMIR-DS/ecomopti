@@ -5,7 +5,7 @@ on:
     branches:
       - research/phase3-hyperparameter-tuning-v1
     paths:
-      - .github/workflows/phase3-abstention-policy-diagnostics-v1-9-1.yml
+      - .github/workflows/phase3-abstention-policy-diagnostics-v1-9.yml
   workflow_dispatch:
 
 permissions:
