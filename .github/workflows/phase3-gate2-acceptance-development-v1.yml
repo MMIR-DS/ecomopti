@@ -165,7 +165,7 @@ jobs:
           results["gate2_acceptance_pass"] = coverage_pass and false_action_pass
           results["verdict"] = "PASS" if results["gate2_acceptance_pass"] else "NOT VALIDATED / NO-GO"
           out = path.parent / "acceptance.json"
-          out.write_text(json.dumps(results, indent=2, sort_keys=True) + "\\n")
+          out.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n")
           print(json.dumps(results, indent=2, sort_keys=True))
           PY
 
@@ -205,7 +205,7 @@ jobs:
               "",
               "This is development-only evidence conditional on the fixed covariate population and six registered DGPs. It does not evaluate validation or locked-test mechanisms and does not authorize real-customer targeting or production use.",
           ])
-          summary = "\\n".join(lines) + "\\n"
+          summary = "\n".join(lines) + "\n"
           print(summary)
           with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
               handle.write(summary)
