@@ -229,12 +229,18 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
         id_column="customerID",
         selected_config_path=config_path,
         replicates=2,
+        replicate_start=50,
         confidence_levels=(0.95,),
         output_path=output_path,
     )
     assert len(calibration_columns) == 12
     assert all("customerID" in columns for columns in calibration_columns)
     assert report["protocol_version"] == "1.9.1"
+    assert report["replicate_index_start"] == 50
+    assert report["replicate_index_stop_exclusive"] == 52
+    assert report["seed_design"]["replicate_index_start"] == 50
+    assert report["seed_design"]["replicate_index_stop_exclusive"] == 52
+    assert {row["replicate"] for row in report["replicate_results"]} == {50, 51}
     assert report["seed_design"]["parameter_axis"] == "fixed_by_scenario_registry"
     assert report["seed_design"]["parameter_uncertainty_assessed"] is False
     assert "cpu_feature_controls" in report["runtime_versions"]
