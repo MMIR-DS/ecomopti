@@ -1,0 +1,217 @@
+name: Phase 3 v1.9 nuisance calibration and score-tail diagnostics
+
+on:
+  push:
+    branches:
+      - research/phase3-hyperparameter-tuning-v1
+    paths:
+      - .github/workflows/phase3-abstention-policy-diagnostics-v1-9.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase3-v1-9-policy-diagnostics-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  development-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      PYTHONHASHSEED: "0"
+      OPENBLAS_CORETYPE: "Nehalem"
+      NPY_DISABLE_CPU_FEATURES: "AVX,AVX2,FMA3,AVX512F"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pytest==8.4.2
+
+      - name: Generate Phase 1 covariate splits
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+
+      - name: Run 50-replicate development-only diagnostic replay
+        env:
+          PYTHONPATH: src
+        run: |
+          python scripts/run_phase3_abstention_policy_pilot_v1.py \
+            --replicates 50 \
+            --output reports/phase3/abstention_policy_diagnostics_v1_9/pilot.json
+
+      - name: Verify protocol, diagnostics, and evidence boundaries
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(
+              Path("reports/phase3/abstention_policy_diagnostics_v1_9/pilot.json").read_text()
+          )
+          assert report["protocol_version"] == "1.9.0"
+          assert report["decision_grade"] is False
+          assert report["confirmatory"] is False
+          assert report["replicates_per_development_mechanism"] == 50
+          assert len(report["development_scenario_ids"]) == 6
+          assert len(report["replicate_results"]) == 6 * 50 * 3
+          assert report["primary_null_replicates"] == 100
+          assert report["validation_generated"] is False
+          assert report["locked_test_generated"] is False
+          assert report["oracle_training_leakage"] is False
+          assert report["training_evaluation_customers_disjoint"] is True
+
+          required_nuisance = {
+              "propensity", "outcome_control", "outcome_treated",
+              "outcome_oracle_reliability",
+          }
+          required_score_metrics = {
+              "score_skewness", "score_excess_kurtosis",
+              "max_absolute_standardized_contribution",
+              "top_1pct_squared_deviation_share",
+              "top_5pct_squared_deviation_share",
+              "effective_selected_sample_size",
+              "sample_to_plugin_se_ratio",
+              "sample_to_residual_second_moment_se_ratio",
+              "sample_to_oracle_conditional_se_ratio",
+          }
+          for row in report["replicate_results"]:
+              assert row["validation_generated"] is False
+              assert row["locked_test_generated"] is False
+              assert set(row["nuisance_calibration_diagnostics"]) == required_nuisance
+              assert set(row["policy_score_diagnostics"]) == {"s", "t", "x", "r", "dr"}
+              for diagnostic in row["policy_score_diagnostics"].values():
+                  assert required_score_metrics.issubset(diagnostic)
+              for component in ("propensity", "outcome_control", "outcome_treated"):
+                  diagnostic = row["nuisance_calibration_diagnostics"][component]
+                  assert diagnostic["n"] > 0
+                  assert "brier_score_factual" in diagnostic
+                  assert "log_loss_factual" in diagnostic
+                  assert "oracle_reliability_bins" in diagnostic
+          assert "oracle_training_leakage" in report
+          print("v1.9 evaluator-only diagnostics and evidence boundaries verified.")
+          PY
+
+      - name: Summarize nuisance calibration and policy-score tails
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import numpy as np
+
+          report_path = Path(
+              "reports/phase3/abstention_policy_diagnostics_v1_9/pilot.json"
+          )
+          report = json.loads(report_path.read_text())
+          rows = [
+              row for row in report["replicate_results"]
+              if row["confidence_level"] == report["primary_confidence_level"]
+          ]
+          lines = [
+              "# Phase 3 v1.9 nuisance calibration and score-tail diagnostics",
+              "",
+              "- Development-only replay of the v1.8.0 six-mechanism, 50-replicate design.",
+              "- The learner configurations, training/evaluation split, seeds, policy menu, capacity, AIPW score, and primary Student-t/Bonferroni selection rule are unchanged.",
+              "- New metrics are evaluator-only and do not alter policy selection.",
+              "",
+              "## Nuisance calibration",
+              "",
+              "| Mechanism | Propensity Brier | Propensity oracle RMSE | Control factual Brier | Treated factual Brier | Control oracle RMSE | Treated oracle RMSE |",
+              "|---|---:|---:|---:|---:|---:|---:|",
+          ]
+          for scenario in report["development_scenario_ids"]:
+              group = [row for row in rows if row["scenario_id"] == scenario]
+              def avg(component, metric):
+                  return float(np.mean([
+                      row["nuisance_calibration_diagnostics"][component][metric]
+                      for row in group
+                  ]))
+              lines.append(
+                  f"| {scenario} | "
+                  f"{avg('propensity','brier_score_factual'):.4f} | "
+                  f"{avg('propensity','oracle_rmse'):.4f} | "
+                  f"{avg('outcome_control','brier_score_factual'):.4f} | "
+                  f"{avg('outcome_treated','brier_score_factual'):.4f} | "
+                  f"{avg('outcome_control','oracle_rmse'):.4f} | "
+                  f"{avg('outcome_treated','oracle_rmse'):.4f} |"
+              )
+
+          lines.extend([
+              "",
+              "## Policy score distribution and conditional-SE ratios",
+              "",
+              "| Mechanism | Policy | Skewness | Excess kurtosis | Top 1% squared-score share | Max standardized contribution | Effective selected n | Sample/plugin SE | Sample/oracle SE |",
+              "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+          ])
+          for scenario in report["development_scenario_ids"]:
+              group = [row for row in rows if row["scenario_id"] == scenario]
+              for policy in ("s", "t", "x", "r", "dr"):
+                  diag = [
+                      row["policy_score_diagnostics"][policy] for row in group
+                  ]
+                  def avg_metric(metric):
+                      values = [item[metric] for item in diag if item[metric] is not None]
+                      return float(np.mean(values)) if values else float("nan")
+                  lines.append(
+                      f"| {scenario} | {policy.upper()} | "
+                      f"{avg_metric('score_skewness'):.3f} | "
+                      f"{avg_metric('score_excess_kurtosis'):.3f} | "
+                      f"{avg_metric('top_1pct_squared_deviation_share'):.3f} | "
+                      f"{avg_metric('max_absolute_standardized_contribution'):.2f} | "
+                      f"{avg_metric('effective_selected_sample_size'):.1f} | "
+                      f"{avg_metric('sample_to_plugin_se_ratio'):.3f} | "
+                      f"{avg_metric('sample_to_oracle_conditional_se_ratio'):.3f} |"
+                  )
+
+          null_rows = [row for row in rows if row["exact_null"]]
+          false_rows = [row for row in null_rows if row["selected_nonzero_policy"]]
+          lines.extend([
+              "",
+              "## Exact-null false-action subset",
+              "",
+              f"- False actions: {len(false_rows)}/{len(null_rows)}.",
+              f"- Observed-confounding false actions: {sum(row['scenario_id'] == 'dev_observed_null' for row in false_rows)}.",
+              f"- Randomized-null false actions: {sum(row['scenario_id'] == 'dev_randomized_null' for row in false_rows)}.",
+              "- The selected-policy score diagnostics for these rows are retained in pilot.json; this summary does not choose or modify an inference rule.",
+              "",
+              "## Scope",
+              "",
+              "- This is an exact-seed diagnostic replay, not an increase in Monte Carlo replicate count or precision.",
+              "- Oracle probabilities are used only for evaluator diagnostics.",
+              "- No validation or locked-test mechanisms were generated.",
+              "- No learner tuning, policy-menu changes, inference-method selection, customer targeting, or production use is authorized.",
+          ])
+          summary = "\n".join(lines) + "\n"
+          summary_path = report_path.parent / "summary.md"
+          summary_path.write_text(summary, encoding="utf-8")
+          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write(summary)
+          print(summary)
+          PY
+
+      - name: Upload v1.9 development diagnostic artifact
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: phase3-abstention-policy-diagnostics-v1-9
+          path: reports/phase3/abstention_policy_diagnostics_v1_9/
+          if-no-files-found: warn
+          retention-days: 30
