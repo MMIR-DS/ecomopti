@@ -234,7 +234,7 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     )
     assert len(calibration_columns) == 12
     assert all("customerID" in columns for columns in calibration_columns)
-    assert report["protocol_version"] == "1.8.0"
+    assert report["protocol_version"] == "1.9.0"
     assert report["seed_design"]["parameter_axis"] == "fixed_by_scenario_registry"
     assert report["seed_design"]["parameter_uncertainty_assessed"] is False
     assert "cpu_feature_controls" in report["runtime_versions"]
@@ -253,6 +253,22 @@ def test_development_pilot_is_sample_split_and_drops_phase1_targets(
     assert all(row["training_evaluation_ids_disjoint"] for row in report["replicate_results"])
     assert all(
         row["nuisance_diagnostics"]["used_for_policy_selection"] is False
+        for row in report["replicate_results"]
+    )
+    assert all(
+        set(row["nuisance_calibration_diagnostics"]) == {
+            "propensity",
+            "outcome_control",
+            "outcome_treated",
+            "outcome_oracle_reliability",
+        }
+        and set(row["policy_score_diagnostics"]) == set(SUPPORTED_LEARNERS)
+        and all(
+            "score_skewness" in row["policy_score_diagnostics"][kind]
+            and "top_1pct_squared_deviation_share" in row["policy_score_diagnostics"][kind]
+            and "sample_to_oracle_conditional_se_ratio" in row["policy_score_diagnostics"][kind]
+            for kind in SUPPORTED_LEARNERS
+        )
         for row in report["replicate_results"]
     )
     assert all(
@@ -447,3 +463,37 @@ def test_meta_learners_reproduce_predictions_with_fixed_seed():
             first_predictions = first.effect(X)
             second_predictions = second.effect(X)
             assert np.array_equal(first_predictions, second_predictions), kind
+
+
+def test_probability_diagnostics_include_factual_scores_and_oracle_calibration():
+    predicted = np.array([0.1, 0.2, 0.8, 0.9])
+    observed = np.array([0, 0, 1, 1])
+    reference = np.array([0.15, 0.25, 0.75, 0.85])
+    result = pilot._binary_probability_diagnostics(predicted, observed, reference)
+    assert result["n"] == 4
+    assert result["brier_score_factual"] == pytest.approx(0.025)
+    assert result["log_loss_factual"] > 0.0
+    assert result["oracle_mae"] == pytest.approx(0.05)
+    assert result["oracle_rmse"] == pytest.approx(0.05)
+    assert len(result["oracle_reliability_bins"]) == 4
+    assert len(result["factual_reliability_bins"]) == 4
+
+
+def test_policy_score_diagnostics_measure_tail_concentration_and_se_ratios():
+    result = pilot._policy_score_distribution_diagnostics(
+        np.array([-1.0, 1.0, 0.0, 0.0]),
+        np.array([1.0, 1.0, 0.0, 0.0]),
+        true_value=-0.5,
+        plugin_se=0.5,
+        residual_second_moment_se=0.6,
+        oracle_conditional_se=0.4,
+    )
+    assert result["effective_selected_sample_size"] == pytest.approx(2.0)
+    assert result["score_skewness"] == pytest.approx(0.0)
+    assert result["top_1pct_squared_deviation_share"] == pytest.approx(0.5)
+    assert result["sample_to_plugin_se_ratio"] == pytest.approx(
+        result["score_sample_standard_error"] / 0.5
+    )
+    assert result["sample_to_oracle_conditional_se_ratio"] == pytest.approx(
+        result["score_sample_standard_error"] / 0.4
+    )
