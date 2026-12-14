@@ -9,7 +9,11 @@ from pathlib import Path
 import pandas as pd
 
 from ecomopti.phase3.portfolio import run_phase3_to_phase4
-from ecomopti.phase3.research.dgp_v2 import generate_v2_splits
+from ecomopti.phase3.research.simulator_v1 import (
+    SimulatorConfig,
+    fit_simulator_calibration,
+    generate_causal_dataset,
+)
 
 
 def main() -> None:
@@ -38,19 +42,68 @@ def main() -> None:
     run_id = uuid.uuid4().hex
     run_root = args.output_dir / "runs" / run_id
     base_dir = run_root / "base"
-    base = generate_v2_splits(
-        historical,
-        base_dir,
-        seed=20261210,
-        baseline_target=0.18,
-        assignment_rate=0.35,
-        harmful_fraction=0.35,
-        contribution_margin_rate=0.30,
-        treatment_cost=5.0,
+    split_names = ("train", "val", "test")
+    excluded = {"customerID", "E", "T", "Churn"}
+    feature_names = tuple(
+        column for column in historical["train"].columns if column not in excluded
     )
+    if not feature_names or "MonthlyCharges" not in feature_names or "tenure" not in feature_names:
+        raise ValueError("Phase 1 splits must provide numeric pre-treatment features including MonthlyCharges and tenure")
+
+    base_config = SimulatorConfig(
+        assignment_regime="observed_confounding",
+        effect_regime="exact_null",
+        assignment_rate=0.35,
+        treatment_value=100.0,
+        treatment_cost=5.0,
+        seed=20261210,
+    )
+    development_features = historical["train"].loc[
+        :, ["customerID", *feature_names]
+    ].copy()
+    calibration = fit_simulator_calibration(
+        development_features, base_config, id_column="customerID"
+    )
+
+    base_splits = {}
+    validation_simulator_manifest = None
+    for split_index, split_name in enumerate(split_names):
+        split_features = historical[split_name].loc[
+            :, ["customerID", *feature_names]
+        ].copy()
+        split_config = SimulatorConfig(
+            assignment_regime="observed_confounding",
+            effect_regime="exact_null",
+            assignment_rate=0.35,
+            treatment_value=100.0,
+            treatment_cost=5.0,
+            seed=20261210 + split_index,
+        )
+        generated = generate_causal_dataset(
+            split_features,
+            split_config,
+            id_column="customerID",
+            calibration=calibration,
+        )
+        factual = generated["factual"].rename(columns={"unit_id": "customerID"})
+        oracle = generated["oracle"].set_index("unit_id")
+        factual["true_propensity"] = oracle["true_propensity"].to_numpy(dtype=float)
+        factual["true_p0"] = oracle["true_p0"].to_numpy(dtype=float)
+        factual["synthetic_value_at_risk"] = (
+            factual["MonthlyCharges"].to_numpy(dtype=float) * 6.0 * args.margin_rate
+        )
+        factual["synthetic_treatment_cost"] = 5.0
+        base_splits[split_name] = factual
+        if split_name == "val":
+            validation_simulator_manifest = generated["manifest"]
+
+    if validation_simulator_manifest is None:
+        raise RuntimeError("validation simulator manifest was not generated")
+
     result = run_phase3_to_phase4(
-        base["splits"],
-        base["manifest"]["feature_names"],
+        base_splits,
+        feature_names,
+        simulator_manifest=validation_simulator_manifest,
         output_dir=run_root / "integration",
         source_commit=os.environ.get("SOURCE_COMMIT", "local-uncommitted"),
         scenario=args.scenario,
