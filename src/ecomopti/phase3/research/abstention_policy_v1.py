@@ -1,4 +1,4 @@
-"""Development-only risk-aware policy-value pilot, protocol version 1.9.0.
+"""Development-only risk-aware policy-value pilot, protocol version 1.9.1.
 
 Policies are learned on a training split and evaluated on a disjoint factual
 sample. An honest sample-split DR/AIPW utility score is used for policy-value
@@ -181,7 +181,7 @@ def _policy_score_distribution_diagnostics(
         "score_excess_kurtosis": excess_kurtosis,
         "nonzero_score_fraction": float(np.mean(np.abs(values) > 1e-12)),
         "max_absolute_standardized_contribution": (
-            ratio(float(np.max(np.abs(centered))), sample_se)
+            ratio(float(np.max(np.abs(centered))), len(values) * sample_se)
         ),
         "top_1pct_squared_deviation_share": ratio(
             float(sorted_squares[:top_one].sum()), square_total
@@ -1362,7 +1362,7 @@ def run_abstention_policy_pilot(
                     "exact_null_replicates": len(exact_null_group),
                 }
     report = {
-        "protocol_version": "1.9.0",
+        "protocol_version": "1.9.1",
         "runtime_versions": runtime_versions,
         "seed_design": {
             "root_seed": int(split_seed),
