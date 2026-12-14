@@ -1,18 +1,18 @@
-name: Phase 3 v1.9 nuisance calibration and score-tail diagnostics
+name: Phase 3 v1.9.1 nuisance calibration and score-tail diagnostics
 
 on:
   push:
     branches:
       - research/phase3-hyperparameter-tuning-v1
     paths:
-      - .github/workflows/phase3-abstention-policy-diagnostics-v1-9.yml
+      - .github/workflows/phase3-abstention-policy-diagnostics-v1-9-1.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: phase3-v1-9-policy-diagnostics-${{ github.ref }}
+  group: phase3-v1-9-1-policy-diagnostics-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -56,7 +56,7 @@ jobs:
         run: |
           python scripts/run_phase3_abstention_policy_pilot_v1.py \
             --replicates 50 \
-            --output reports/phase3/abstention_policy_diagnostics_v1_9/pilot.json
+            --output reports/phase3/abstention_policy_diagnostics_v1_9_1/pilot.json
 
       - name: Verify protocol, diagnostics, and evidence boundaries
         run: |
@@ -65,9 +65,9 @@ jobs:
           from pathlib import Path
 
           report = json.loads(
-              Path("reports/phase3/abstention_policy_diagnostics_v1_9/pilot.json").read_text()
+              Path("reports/phase3/abstention_policy_diagnostics_v1_9_1/pilot.json").read_text()
           )
-          assert report["protocol_version"] == "1.9.0"
+          assert report["protocol_version"] == "1.9.1"
           assert report["decision_grade"] is False
           assert report["confirmatory"] is False
           assert report["replicates_per_development_mechanism"] == 50
@@ -107,7 +107,7 @@ jobs:
                   assert "log_loss_factual" in diagnostic
                   assert "oracle_reliability_bins" in diagnostic
           assert "oracle_training_leakage" in report
-          print("v1.9 evaluator-only diagnostics and evidence boundaries verified.")
+          print("v1.9.1 evaluator-only diagnostics and evidence boundaries verified.")
           PY
 
       - name: Summarize nuisance calibration and policy-score tails
@@ -118,7 +118,7 @@ jobs:
           import numpy as np
 
           report_path = Path(
-              "reports/phase3/abstention_policy_diagnostics_v1_9/pilot.json"
+              "reports/phase3/abstention_policy_diagnostics_v1_9_1/pilot.json"
           )
           report = json.loads(report_path.read_text())
           rows = [
@@ -126,7 +126,7 @@ jobs:
               if row["confidence_level"] == report["primary_confidence_level"]
           ]
           lines = [
-              "# Phase 3 v1.9 nuisance calibration and score-tail diagnostics",
+              "# Phase 3 v1.9.1 nuisance calibration and score-tail diagnostics",
               "",
               "- Development-only replay of the v1.8.0 six-mechanism, 50-replicate design.",
               "- The learner configurations, training/evaluation split, seeds, policy menu, capacity, AIPW score, and primary Student-t/Bonferroni selection rule are unchanged.",
@@ -207,11 +207,11 @@ jobs:
           print(summary)
           PY
 
-      - name: Upload v1.9 development diagnostic artifact
+      - name: Upload v1.9.1 development diagnostic artifact
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: phase3-abstention-policy-diagnostics-v1-9
-          path: reports/phase3/abstention_policy_diagnostics_v1_9/
+          name: phase3-abstention-policy-diagnostics-v1-9-1
+          path: reports/phase3/abstention_policy_diagnostics_v1_9_1/
           if-no-files-found: warn
           retention-days: 30
