@@ -8,22 +8,32 @@ from ecomopti.phase3.research.nested_training_eval_diagnostic_v1 import (
 )
 
 
-def test_nested_seed_coordinates_are_reproducible_and_distinct():
+def test_full_nested_seed_grid_is_reproducible_unique_and_separate_from_training():
+    # Exercise every seed used by the 24,000-draw diagnostic, not a small sample.
     coordinates = [
         (20261215, scenario, training, evaluation, 1)
         for scenario in range(6)
-        for training in range(550, 553)
-        for evaluation in range(5)
+        for training in range(550, 570)
+        for evaluation in range(200)
     ]
-    seeds = [
-        derive_nested_seed(*coordinate)
-        for coordinate in coordinates
-    ]
-    assert seeds == [
-        derive_nested_seed(*coordinate)
-        for coordinate in coordinates
-    ]
+    seeds = [derive_nested_seed(*coordinate) for coordinate in coordinates]
+    assert seeds == [derive_nested_seed(*coordinate) for coordinate in coordinates]
+    assert len(seeds) == 6 * 20 * 200
     assert len(seeds) == len(set(seeds))
+    assert all(0 <= value < 2**64 for value in seeds)
+
+    # Existing training/calibration/nuisance/learner streams use the legacy
+    # 32-bit derivation. Check that the evaluation namespace does not overlap.
+    from ecomopti.phase3.research.abstention_policy_v1 import _derive_seed
+
+    training_seeds = {
+        _derive_seed(20261215, scenario, training, stream)
+        for scenario in range(6)
+        for training in range(550, 570)
+        for stream in (0, 2, 3, 100, 101, 102, 103, 104)
+    }
+    assert len(training_seeds) == 6 * 20 * 8
+    assert not training_seeds.intersection(seeds)
 
 
 def test_error_mse_decomposition_identity():

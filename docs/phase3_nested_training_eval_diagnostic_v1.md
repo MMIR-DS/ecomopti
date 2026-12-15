@@ -31,9 +31,12 @@ For each of the six registered development mechanisms:
 - Total: 4,000 evaluation draws per mechanism and 24,000 overall.
 
 The nested evaluation seed uses a five-coordinate SeedSequence namespace
-(root, mechanism, training replicate, evaluation draw, stream). The training
-replicate IDs are a subset of the pre-registered v2 selection partition
-550–1849. No acceptance indices 1850–3149 are generated or inspected.
+(root, mechanism, training replicate, evaluation draw, stream) and combines two
+32-bit SeedSequence words into a 64-bit integer. The complete 24,000-seed grid is
+checked for uniqueness and against the legacy training/calibration/nuisance/
+learner seed namespace. The training replicate IDs are a subset of the
+pre-registered v2 selection partition 550–1849. No acceptance indices 1850–3149
+are generated or inspected.
 
 ## Estimands and diagnostics
 
@@ -49,10 +52,17 @@ The diagnostic records:
 - Exact-null false-action frequency and selected-policy frequencies.
 - Conditional evaluation SD versus mean reported full-score SE.
 - Standardized-error mean, SD, 95th and 99th percentiles.
-- A mean-squared-error decomposition:
+- A descriptive mean-squared-error decomposition that closes exactly over
+  the observed nested grid:
   - mean within-training evaluation-error variance;
-  - between-training variance of conditional estimation bias;
+  - raw between-training variance of estimated conditional bias;
   - squared overall mean bias.
+- A separate method-of-moments correction to the between-training component:
+  subtract the average within-training evaluation variance divided by 200 from
+  the unbiased sample variance of the 20 estimated conditional biases. This
+  correction is not truncated at zero; a negative result indicates inadequate
+  resolution at the current design. The 20 training draws remain exploratory,
+  not a precise final variance estimate.
 
 The decomposition is performed on estimation errors relative to each training
 draw's own oracle policy value. Raw estimates are not pooled as if all training

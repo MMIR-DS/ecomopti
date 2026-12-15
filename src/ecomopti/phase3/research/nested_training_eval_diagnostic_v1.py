@@ -69,7 +69,8 @@ def derive_nested_seed(
             int(stream_id),
         ]
     )
-    return int(sequence.generate_state(1, dtype=np.uint32)[0])
+    words = sequence.generate_state(2, dtype=np.uint32)
+    return (int(words[0]) << 32) | int(words[1])
 
 
 def summarize_error_decomposition(errors_by_training_draw: np.ndarray) -> dict:
@@ -89,20 +90,45 @@ def summarize_error_decomposition(errors_by_training_draw: np.ndarray) -> dict:
     within_evaluation_variance = errors.var(axis=1, ddof=0)
     mean_bias = float(conditional_bias.mean())
     within = float(within_evaluation_variance.mean())
-    between = float(conditional_bias.var(ddof=0))
+
+    # Descriptive finite-grid decomposition uses population moments and closes
+    # exactly to the empirical MSE over the observed nested grid.
+    between_raw = float(conditional_bias.var(ddof=0))
     squared_mean_bias = mean_bias**2
-    decomposed_mse = within + between + squared_mean_bias
+    decomposed_mse = within + between_raw + squared_mean_bias
     empirical_mse = float(np.mean(np.square(errors)))
     if not np.isclose(decomposed_mse, empirical_mse, rtol=1e-10, atol=1e-12):
         raise AssertionError("nested error MSE decomposition failed its identity check")
+
+    # Each row mean estimates a training-conditional bias using m evaluation
+    # draws. Its Monte Carlo variance is approximately sigma_T^2 / m.
+    # Subtract the average within-training variance / m from the unbiased
+    # across-training sample variance. Do not truncate negative estimates:
+    # a negative value signals that 20 training draws do not resolve this
+    # variance component at the available evaluation precision.
+    n_training, n_evaluation = errors.shape
+    correction = within / n_evaluation
+    corrected_between = float(conditional_bias.var(ddof=1) - correction)
+    corrected_decomposition = within + corrected_between + squared_mean_bias
     return {
         "mean_conditional_bias": mean_bias,
-        "between_training_conditional_bias_variance": between,
+        "between_training_conditional_bias_variance": between_raw,
+        "raw_descriptive_between_training_conditional_bias_variance": between_raw,
+        "finite_evaluation_sample_correction": correction,
+        "finite_evaluation_sample_corrected_between_training_conditional_bias_variance": corrected_between,
+        "corrected_variance_component_may_be_negative": bool(corrected_between < 0.0),
         "mean_within_training_evaluation_error_variance": within,
         "squared_mean_bias": squared_mean_bias,
         "decomposed_total_error_mse": decomposed_mse,
+        "finite_evaluation_corrected_decomposition_mse": corrected_decomposition,
         "empirical_total_error_mse": empirical_mse,
         "decomposition_identity_absolute_error": abs(decomposed_mse - empirical_mse),
+        "training_draws": int(n_training),
+        "evaluation_draws_per_training": int(n_evaluation),
+        "training_variance_precision_note": (
+            "The corrected between-training component is a method-of-moments estimate "
+            "from only the observed training draws; it is exploratory and may be negative."
+        ),
     }
 
 
