@@ -31,7 +31,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           # Pin the reviewed diagnostic snapshot; update this SHA only after review.
-          ref: 963a6532380e811444dd342a8588b39cc713775f
+          ref: 7ec3cb8855eebbc8d78de838fde131332a32d016
           path: diagnostic
 
       - name: Set up Python
