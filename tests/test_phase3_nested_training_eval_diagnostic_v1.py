@@ -63,3 +63,26 @@ def test_covariate_contract_drops_historical_outcome_metadata():
         "customerID", "MonthlyCharges", "Contract_Month"
     ]
     assert features == ["MonthlyCharges", "Contract_Month"]
+
+
+def test_error_decomposition_reports_finite_evaluation_sample_correction():
+    errors = np.array([
+        [0.0, 1.0, 2.0],
+        [1.0, 2.0, 3.0],
+        [3.0, 4.0, 5.0],
+    ])
+    result = summarize_error_decomposition(errors)
+    expected_within = float(errors.var(axis=1, ddof=0).mean())
+    expected_correction = expected_within / errors.shape[1]
+    expected_raw_between = float(errors.mean(axis=1).var(ddof=0))
+    expected_corrected_between = float(errors.mean(axis=1).var(ddof=1) - expected_correction)
+    assert np.isclose(result["mean_within_training_evaluation_error_variance"], expected_within)
+    assert np.isclose(result["finite_evaluation_sample_correction"], expected_correction)
+    assert np.isclose(
+        result["raw_descriptive_between_training_conditional_bias_variance"],
+        expected_raw_between,
+    )
+    assert np.isclose(
+        result["finite_evaluation_sample_corrected_between_training_conditional_bias_variance"],
+        expected_corrected_between,
+    )
