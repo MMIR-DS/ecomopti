@@ -1,0 +1,118 @@
+name: Phase 3 — nested training/evaluation diagnostic v1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase3-nested-training-eval-diagnostic-v1
+  cancel-in-progress: false
+
+jobs:
+  nested-diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      PYTHONHASHSEED: "0"
+      OPENBLAS_CORETYPE: "Nehalem"
+      NPY_DISABLE_CPU_FEATURES: "AVX,AVX2,FMA3,AVX512F"
+
+    steps:
+      - name: Check out selected branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pytest==8.4.2
+
+      - name: Compile diagnostic module
+        env:
+          PYTHONPATH: src
+        run: python -m compileall -q src/ecomopti/phase3/research/nested_training_eval_diagnostic_v1.py scripts/run_phase3_nested_training_eval_diagnostic_v1.py
+
+      - name: Run focused diagnostic tests
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q tests/test_phase3_nested_training_eval_diagnostic_v1.py
+
+      - name: Generate the fixed Phase 1 covariate split
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+
+      - name: Run nested diagnostic (selection partition only)
+        env:
+          PYTHONPATH: src
+        run: |
+          python scripts/run_phase3_nested_training_eval_diagnostic_v1.py \
+            --covariates-csv data/splits/train.csv \
+            --selected-config configs/phase3_tuning_selected_v1.json \
+            --output reports/phase3/nested_training_eval_diagnostic_v1/report.json
+
+      - name: Publish diagnostic summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("reports/phase3/nested_training_eval_diagnostic_v1/report.json")
+          if not path.exists():
+              print("Nested diagnostic report was not generated.")
+              raise SystemExit(0)
+          report = json.loads(path.read_text())
+          lines = [
+              "# Nested training/evaluation diagnostic v1",
+              "",
+              "**Status: development diagnostic only — not Gate 2 acceptance.**",
+              "",
+              "- Training draws per mechanism: 20 (replicate IDs 550–569).",
+              "- Evaluation draws per training fit: 200.",
+              "- Evaluation draws per mechanism: 4,000.",
+              "- Total evaluation draws: 24,000.",
+              "- Fixed Phase 1 evaluation covariates and fixed training fit/policy within each nested group.",
+              "- No validation or locked-test mechanisms generated.",
+              "",
+              "| Mechanism | Joint coverage | False-action rate |",
+              "|---|---:|---:|",
+          ]
+          for name, item in report["scenario_summaries"].items():
+              coverage = f"{item['mean_joint_coverage_rate_across_training_draws']:.3%}"
+              false_rate = (
+                  "—" if item["mean_false_action_rate_across_training_draws"] is None
+                  else f"{item['mean_false_action_rate_across_training_draws']:.3%}"
+              )
+              lines.append(f"| {name} | {coverage} | {false_rate} |")
+          lines.extend([
+              "",
+              "This report decomposes conditional evaluation error and training-stage variability for each policy relative to its own training-draw-specific finite-cohort oracle value. It does not choose a variance estimator or authorize customer targeting.",
+          ])
+          summary = "\n".join(lines) + "\n"
+          print(summary)
+          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write(summary)
+          PY
+
+      - name: Upload nested diagnostic artifacts
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: phase3-nested-training-eval-diagnostic-v1
+          path: reports/phase3/nested_training_eval_diagnostic_v1/
+          if-no-files-found: warn
+          retention-days: 30
