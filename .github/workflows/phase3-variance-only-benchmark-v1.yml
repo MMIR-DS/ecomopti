@@ -44,3 +44,99 @@ jobs:
           python -m pytest -q
           tests/test_phase3_abstention_policy_v1.py
           -k deployed_aipw_variance
+
+  variance-only-nested-diagnostic:
+    name: 24,000-draw variance-only diagnostic
+    needs: variance-only-tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      PYTHONHASHSEED: "0"
+      OPENBLAS_CORETYPE: "Nehalem"
+      NPY_DISABLE_CPU_FEATURES: "AVX,AVX2,FMA3,AVX512F"
+    steps:
+      - name: Check out benchmark branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Compile variance-only diagnostic
+        env:
+          PYTHONPATH: src
+        run: python -m compileall -q src/ecomopti/phase3/research/nested_training_eval_variance_only_benchmark_v1.py scripts/run_phase3_variance_only_nested_diagnostic_v1.py
+      - name: Generate the fixed Phase 1 covariate split
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+      - name: Run variance-only nested diagnostic (selection partition only)
+        env:
+          PYTHONPATH: src
+        run: |
+          python scripts/run_phase3_variance_only_nested_diagnostic_v1.py \
+            --covariates-csv data/splits/train.csv \
+            --selected-config configs/phase3_tuning_selected_v1.json \
+            --output reports/phase3/variance_only_nested_diagnostic_v1/report.json
+      - name: Publish variance-only diagnostic summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("reports/phase3/variance_only_nested_diagnostic_v1/report.json")
+          if not path.exists():
+              print("Variance-only nested diagnostic report was not generated.")
+              raise SystemExit(0)
+          report = json.loads(path.read_text())
+          lines = [
+              "# Phase 3 variance-only nested diagnostic v1",
+              "",
+              "**Status: development-only evaluator benchmark — not Gate 2 acceptance.**",
+              "",
+              "- Training replicates: 550–569, within the pre-registered selection partition.",
+              "- Evaluation draws: 200 per training fit × 20 fits × six development mechanisms = 24,000.",
+              "- The five learned policies S/T/X/R/DR form the simultaneous family.",
+              "- Point estimates, policy weights, Bonferroni critical values, and original selector decisions are unchanged.",
+              "- Oracle propensity/outcome probabilities are used only in the evaluator-side conditional variance calculation.",
+              "- No validation or locked-test mechanisms are generated.",
+              "",
+              "| Mechanism | Original joint coverage | Variance-only joint coverage | Original false-action rate |",
+              "|---|---:|---:|---:|",
+          ]
+          for name, item in report["scenario_summaries"].items():
+              original = f"{item['mean_joint_coverage_rate_across_training_draws']:.3%}"
+              variance_only = f"{item['mean_variance_only_joint_coverage_rate_across_training_draws']:.3%}"
+              false_rate = (
+                  "—" if item["mean_false_action_rate_across_training_draws"] is None
+                  else f"{item['mean_false_action_rate_across_training_draws']:.3%}"
+              )
+              lines.append(f"| {name} | {original} | {variance_only} | {false_rate} |")
+          lines.extend([
+              "",
+              "The variance-only lower bounds are not passed to the policy selector. False-action rates therefore describe the unchanged original selector, not a deployable variance-only policy.",
+              "The result is conditional on fixed training fits/policies and the simulator's row-level oracle state; it is not a deployable variance estimator.",
+          ])
+          summary = "\n".join(lines) + "\n"
+          print(summary)
+          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write(summary)
+          PY
+      - name: Upload variance-only diagnostic artifact
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: phase3-variance-only-nested-diagnostic-v1
+          path: reports/phase3/variance_only_nested_diagnostic_v1/
+          if-no-files-found: warn
+          retention-days: 30
