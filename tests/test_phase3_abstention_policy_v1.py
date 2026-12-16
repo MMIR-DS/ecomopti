@@ -11,6 +11,7 @@ from ecomopti.phase3.research.abstention_policy_v1 import (
     _summarize_oracle_policy,
     conditional_randomization_max_t_test,
     dr_incremental_utility_scores,
+    deployed_aipw_conditional_policy_standard_error,
     model_based_conditional_policy_standard_error,
     oracle_conditional_policy_standard_error,
     residual_ipw_second_moment_policy_standard_error,
@@ -506,4 +507,143 @@ def test_policy_score_diagnostics_measure_tail_concentration_and_se_ratios():
     )
     assert result["sample_to_oracle_conditional_se_ratio"] == pytest.approx(
         result["score_sample_standard_error"] / 0.4
+    )
+
+
+def test_deployed_aipw_variance_uses_joint_residual_covariance_and_preserves_point_estimate():
+    weights = np.array([0.8, 0.3, 1.0, 0.0])
+    e_true = np.array([0.20, 0.40, 0.65, 0.80])
+    e_hat = np.array([0.25, 0.35, 0.55, 0.75])
+    p0 = np.array([0.30, 0.40, 0.50, 0.60])
+    p1 = np.array([0.20, 0.35, 0.55, 0.45])
+    mu0 = np.array([0.25, 0.48, 0.42, 0.55])
+    mu1 = np.array([0.22, 0.31, 0.50, 0.52])
+    treatment_value = 80.0
+
+    q0 = p0 * (1.0 - mu0) ** 2 + (1.0 - p0) * mu0 ** 2
+    q1 = p1 * (1.0 - mu1) ** 2 + (1.0 - p1) * mu1 ** 2
+    residual_mean = (
+        (1.0 - e_true) * (p0 - mu0) / (1.0 - e_hat)
+        - e_true * (p1 - mu1) / e_hat
+    )
+    residual_second_moment = (
+        (1.0 - e_true) * q0 / (1.0 - e_hat) ** 2
+        + e_true * q1 / e_hat ** 2
+    )
+    exact_variance = residual_second_moment - residual_mean ** 2
+    expected_se = np.sqrt(
+        treatment_value ** 2 * np.sum(weights ** 2 * exact_variance) / len(weights) ** 2
+    )
+
+    outcome = np.array([0, 1, 1, 0])
+    treatment = np.array([0, 1, 0, 1])
+    score_before = dr_incremental_utility_scores(
+        outcome, treatment, e_hat, mu0, mu1,
+        treatment_value=treatment_value, treatment_cost=3.5,
+    )
+    point_estimate_before = float(np.mean(weights * score_before))
+    observed_se = deployed_aipw_conditional_policy_standard_error(
+        weights, e_true, e_hat, p0, p1, mu0, mu1,
+        treatment_value=treatment_value,
+    )
+    score_after = dr_incremental_utility_scores(
+        outcome, treatment, e_hat, mu0, mu1,
+        treatment_value=treatment_value, treatment_cost=3.5,
+    )
+    point_estimate_after = float(np.mean(weights * score_after))
+
+    assert observed_se == pytest.approx(expected_se)
+    assert point_estimate_after == point_estimate_before
+
+
+def test_deployed_aipw_variance_does_not_mutate_nuisance_predictions_or_hashes():
+    weights = np.array([1.0, 0.5, 0.0])
+    e_true = np.array([0.3, 0.5, 0.7])
+    e_hat = np.array([0.25, 0.45, 0.75])
+    mu0 = np.array([0.2, 0.4, 0.6])
+    mu1 = np.array([0.1, 0.3, 0.5])
+    nuisance = [e_hat, mu0, mu1]
+    before = [value.copy() for value in nuisance]
+    hashes_before = [pilot._sha256_array(value) for value in nuisance]
+
+    deployed_aipw_conditional_policy_standard_error(
+        weights, e_true, e_hat, e_true, e_true - 0.05, mu0, mu1,
+        treatment_value=100.0,
+    )
+
+    assert all(np.array_equal(actual, expected) for actual, expected in zip(nuisance, before))
+    assert [pilot._sha256_array(value) for value in nuisance] == hashes_before
+
+
+def test_deployed_aipw_variance_reduces_to_existing_oracle_variance_when_nuisances_are_oracle():
+    weights = np.array([1.0, 0.5, 0.25])
+    e_true = np.array([0.2, 0.45, 0.7])
+    p0 = np.array([0.2, 0.4, 0.6])
+    p1 = np.array([0.15, 0.35, 0.55])
+
+    observed = deployed_aipw_conditional_policy_standard_error(
+        weights, e_true, e_true, p0, p1, p0, p1,
+        treatment_value=125.0,
+    )
+    oracle = oracle_conditional_policy_standard_error(
+        weights, e_true, p0, p1, treatment_value=125.0,
+    )
+    assert observed == pytest.approx(oracle, rel=1e-12, abs=1e-12)
+
+
+def test_deployed_aipw_variance_applies_the_deployed_propensity_clipping():
+    weights = np.array([1.0, 0.5, 0.25, 0.75])
+    e_true = np.array([0.2, 0.4, 0.6, 0.8])
+    e_hat_raw = np.array([0.0, 1.0, 0.01, 0.99])
+    clipped = np.clip(e_hat_raw, *pilot.NUISANCE_PROPENSITY_CLIP)
+    p0 = np.array([0.2, 0.3, 0.4, 0.5])
+    p1 = np.array([0.1, 0.25, 0.35, 0.45])
+    mu0 = np.array([0.3, 0.25, 0.45, 0.55])
+    mu1 = np.array([0.2, 0.2, 0.4, 0.5])
+
+    raw_result = deployed_aipw_conditional_policy_standard_error(
+        weights, e_true, e_hat_raw, p0, p1, mu0, mu1,
+        treatment_value=90.0,
+    )
+    clipped_result = deployed_aipw_conditional_policy_standard_error(
+        weights, e_true, clipped, p0, p1, mu0, mu1,
+        treatment_value=90.0,
+    )
+    assert raw_result == pytest.approx(clipped_result)
+
+
+def test_deployed_aipw_variance_keeps_policy_weights_and_economic_cost_out_of_variance():
+    weights = np.array([1.0, 0.5, 0.25, 0.0])
+    weights_before = weights.copy()
+    e_true = np.array([0.2, 0.4, 0.6, 0.8])
+    e_hat = np.array([0.25, 0.45, 0.55, 0.75])
+    p0 = np.array([0.3, 0.4, 0.5, 0.6])
+    p1 = np.array([0.2, 0.3, 0.4, 0.5])
+    mu0 = np.array([0.25, 0.35, 0.45, 0.55])
+    mu1 = np.array([0.15, 0.25, 0.35, 0.45])
+    outcome = np.array([0, 1, 0, 1])
+    treatment = np.array([0, 1, 1, 0])
+
+    se_100 = deployed_aipw_conditional_policy_standard_error(
+        weights, e_true, e_hat, p0, p1, mu0, mu1, treatment_value=100.0,
+    )
+    se_200 = deployed_aipw_conditional_policy_standard_error(
+        weights, e_true, e_hat, p0, p1, mu0, mu1, treatment_value=200.0,
+    )
+    scores_cost_1 = dr_incremental_utility_scores(
+        outcome, treatment, e_hat, mu0, mu1,
+        treatment_value=100.0, treatment_cost=1.0,
+    )
+    scores_cost_9 = dr_incremental_utility_scores(
+        outcome, treatment, e_hat, mu0, mu1,
+        treatment_value=100.0, treatment_cost=9.0,
+    )
+    point_cost_1 = float(np.mean(weights * scores_cost_1))
+    point_cost_9 = float(np.mean(weights * scores_cost_9))
+
+    assert se_200 == pytest.approx(2.0 * se_100)
+    assert se_100 >= 0.0
+    assert np.array_equal(weights, weights_before)
+    assert point_cost_9 - point_cost_1 == pytest.approx(
+        -8.0 * float(np.mean(weights))
     )
