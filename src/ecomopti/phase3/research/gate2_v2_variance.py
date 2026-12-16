@@ -265,9 +265,13 @@ def evaluate_conditional_variance_candidates(
             "training_oof_residual_mean": float(moment_models["training_oof_residual_mean"]),
             "training_oof_residual_second_moment": float(moment_models["training_oof_residual_second_moment"]),
             "evaluation_rows": int(n),
-            "bootstrap_draws": int(n_bootstrap),
-            "bootstrap_seed": int(bootstrap_seed),
-            "bootstrap_studentization": "recomputed with each draw's multiplier-weighted residual squares",
+            "wild_bootstrap_executed": bool(include_wild_bootstrap),
+            "wild_bootstrap_draws": int(n_bootstrap) if include_wild_bootstrap else 0,
+            "wild_bootstrap_seed": int(bootstrap_seed) if include_wild_bootstrap else None,
+            "wild_bootstrap_studentization": (
+                "recomputed with each draw's multiplier-weighted residual squares"
+                if include_wild_bootstrap else None
+            ),
         },
         "selected_policy_by_candidate": {
             "candidate_a_hc0": select_policy_with_abstention(candidate_a),
