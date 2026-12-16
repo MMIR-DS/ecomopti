@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import platform
 import sys
 from pathlib import Path
@@ -498,11 +499,14 @@ def run_nested_training_eval_diagnostic(
                 seed=nuisance_seed,
             )
             X_eval = eval_frame.loc[:, feature_columns].to_numpy(dtype=float)
+            moment_model_seed = _derive_seed(
+                ROOT_SEED, scenario_index, training_replicate, 300
+            )
             with threadpool_limits(limits=1):
                 moment_models = fit_oof_residual_moment_models(
                     X_train, A_train, Y_train,
                     randomized_rate=randomized_rate,
-                    seed=_derive_seed(ROOT_SEED, scenario_index, training_replicate, 300),
+                    seed=moment_model_seed,
                     n_splits=5,
                 )
             with threadpool_limits(limits=1):
@@ -721,6 +725,15 @@ def run_nested_training_eval_diagnostic(
                 evaluation_rows,
                 true_null,
             )
+            training_summary["seed_manifest"] = {
+                "training_seed": int(train_seed),
+                "calibration_seed": int(calibration_seed),
+                "nuisance_seed": int(nuisance_seed),
+                "learner_random_states": {
+                    name: int(value) for name, value in learner_random_states.items()
+                },
+                "moment_model_seed": int(moment_model_seed),
+            }
             scenario_training_results.append(training_summary)
             all_training_results.append(training_summary)
             if true_null:
@@ -824,6 +837,9 @@ def run_nested_training_eval_diagnostic(
         "candidate_selection_performed": False,
         "candidate_policy_selection_performed": True,
         "inference_candidate_selected": False,
+        "acceptance_indices_accessed": False,
+        "locked_mechanisms_accessed": False,
+        "source_commit_sha": os.environ.get("GITHUB_SHA"),
         "inference_method_selected": False,
         "real_customer_targeting_authorized": False,
         "validation_generated": False,
@@ -882,6 +898,10 @@ def run_nested_training_eval_diagnostic(
                 TRAINING_REPLICATE_START,
                 TRAINING_REPLICATE_START + N_TRAINING_DRAWS - 1,
             ],
+            "method_selection_partition_indices": [550, 1849],
+            "reserved_acceptance_partition_indices": [1850, 3149],
+            "training_seed_derivation": "_derive_seed(root_seed, scenario_index, training_replicate, stream_id)",
+            "evaluation_seed_derivation": "SeedSequence([root_seed, scenario_index, training_replicate, evaluation_draw, stream_id=1])",
             "training_draws_per_mechanism": N_TRAINING_DRAWS,
             "evaluation_draws_per_training": N_EVALUATION_DRAWS,
             "evaluation_draws_per_mechanism": N_TRAINING_DRAWS * N_EVALUATION_DRAWS,
@@ -919,7 +939,10 @@ def run_nested_training_eval_diagnostic(
             "diagnostic_module_sha256": hashlib.sha256(
                 Path(__file__).read_bytes()
             ).hexdigest(),
-            "variance_estimator_module_sha256": hashlib.sha256(
+            "candidate_variance_module_sha256": hashlib.sha256(
+                Path(__file__).with_name("gate2_v2_variance.py").read_bytes()
+            ).hexdigest(),
+            "base_policy_module_sha256": hashlib.sha256(
                 Path(__file__).with_name("abstention_policy_v1.py").read_bytes()
             ).hexdigest(),
             "simulator_module_sha256": hashlib.sha256(
