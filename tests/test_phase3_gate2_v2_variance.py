@@ -107,6 +107,37 @@ def test_candidate_bounds_preserve_point_estimates_and_candidate_specific_select
     assert result["diagnostics"]["fraction_variance_truncated_at_zero"] == 0.0
 
 
+
+def test_disabled_wild_bootstrap_is_reported_as_not_executed():
+    n = 100
+    X = np.zeros((n, 2))
+    weights = {"S": np.r_[np.ones(10), np.zeros(n - 10)]}
+    models = {
+        "mean_model": _ConstantModel(0.0),
+        "second_moment_model": _ConstantModel(0.4),
+        "training_oof_residual_mean": 0.0,
+        "training_oof_residual_second_moment": 0.4,
+    }
+    result = evaluate_conditional_variance_candidates(
+        y_eval=np.tile([0, 1], n // 2),
+        treatment_eval=np.tile([0, 1], n // 2),
+        propensity_eval=np.full(n, 0.5),
+        mu0_eval=np.full(n, 0.2),
+        mu1_eval=np.full(n, 0.15),
+        X_eval=X,
+        scores_by_policy={"S": np.zeros(n)},
+        weights_by_policy=weights,
+        moment_models=models,
+        treatment_value=1.0,
+        n_bootstrap=1200,
+        include_wild_bootstrap=False,
+    )
+    assert result["candidate_a_wild_bootstrap"] is None
+    assert "candidate_a_wild_bootstrap" not in result["selected_policy_by_candidate"]
+    assert result["diagnostics"]["wild_bootstrap_executed"] is False
+    assert result["diagnostics"]["wild_bootstrap_draws"] == 0
+    assert result["diagnostics"]["wild_bootstrap_seed"] is None
+
 def test_oof_moment_models_are_training_only_and_predict_finite_values():
     rng = np.random.default_rng(41)
     n = 600
