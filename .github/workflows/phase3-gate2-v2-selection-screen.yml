@@ -97,10 +97,17 @@ jobs:
           assert report["design"]["wild_bootstrap_draws_per_replicate"] == 9999
           assert report["design"]["coverage_success_minimum"] == 1189
           assert report["design"]["false_action_count_maximum_per_null"] == 39
+          assert report["design"]["outcome_horizon_months"] == 6
+          assert report["design"]["baseline_risk_design"] == "generic"
+          assert report["design"]["economic_scope"] == "separate treatment value and treatment cost"
+          assert report["design"]["policy_family"] == ["s", "t", "x", "r", "dr"]
+          assert report["design"]["capacity_fraction"] == 0.10
           assert set(report["scenario_summaries"]) == expected_scenarios
           rows = report["replicate_results"]
           assert len(rows) == 7800
           assert len({(row["scenario_id"], row["replicate"]) for row in rows}) == 7800
+          assert all(row["bootstrap_draws"] == 9999 for row in rows)
+          assert all(row["candidate_policy_selection_performed"] for row in rows)
           for scenario in expected_scenarios:
               group = [row for row in rows if row["scenario_id"] == scenario]
               assert len(group) == 1300
