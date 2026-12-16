@@ -1667,3 +1667,127 @@ def run_abstention_policy_pilot(
             encoding="utf-8",
         )
     return report
+
+
+def deployed_aipw_conditional_policy_standard_error(
+    weights,
+    true_propensity,
+    estimated_propensity,
+    p0,
+    p1,
+    mu0,
+    mu1,
+    *,
+    treatment_value: float,
+    propensity_clip=NUISANCE_PROPENSITY_CLIP,
+) -> float:
+    """Exact conditional SE of the deployed AIPW score under simulator truth.
+
+    Conditions on X and the fitted nuisance predictions. Treatment is drawn
+    with the simulator's true propensity, while the score uses the clipped
+    estimated propensity and fitted outcome regressions. This is an
+    evaluator-only variance benchmark: oracle inputs must never enter the
+    deployed estimator, policy construction, or selection.
+
+    The two residual contributions are mutually exclusive components of the
+    same AIPW score. Their covariance is therefore included by computing
+    E[R**2 | X] - E[R | X]**2 for their combined residual R. Treatment cost
+    is constant in each score and contributes no conditional variance.
+    """
+    w = np.asarray(weights, dtype=float).reshape(-1)
+    e_true = np.asarray(true_propensity, dtype=float).reshape(-1)
+    e_hat_raw = np.asarray(estimated_propensity, dtype=float).reshape(-1)
+    control = np.asarray(p0, dtype=float).reshape(-1)
+    treated = np.asarray(p1, dtype=float).reshape(-1)
+    mu_control = np.asarray(mu0, dtype=float).reshape(-1)
+    mu_treated = np.asarray(mu1, dtype=float).reshape(-1)
+    arrays = (w, e_true, e_hat_raw, control, treated, mu_control, mu_treated)
+    if len({value.shape for value in arrays}) != 1:
+        raise ValueError("deployed variance inputs must have identical shapes")
+    if w.size < 2 or not all(np.isfinite(value).all() for value in arrays):
+        raise ValueError(
+            "deployed variance inputs must be finite and contain at least two rows"
+        )
+    if ((w < 0.0) | (w > 1.0)).any():
+        raise ValueError("policy weights must lie in [0,1]")
+    if ((e_true <= 0.0) | (e_true >= 1.0)).any():
+        raise ValueError("true propensities must lie strictly inside (0,1)")
+    if ((e_hat_raw < 0.0) | (e_hat_raw > 1.0)).any():
+        raise ValueError("estimated propensities must lie in [0,1] before clipping")
+    probabilities = (control, treated, mu_control, mu_treated)
+    if any(((value < 0.0) | (value > 1.0)).any() for value in probabilities):
+        raise ValueError("outcome probabilities must lie in [0,1]")
+    if not np.isfinite(treatment_value) or treatment_value < 0.0:
+        raise ValueError("treatment_value must be finite and non-negative")
+    lower, upper = map(float, propensity_clip)
+    if not 0.0 < lower < upper < 1.0:
+        raise ValueError("propensity_clip must satisfy 0 < lower < upper < 1")
+
+    e_hat = np.clip(e_hat_raw, lower, upper)
+    q0 = control * np.square(1.0 - mu_control) + (1.0 - control) * np.square(mu_control)
+    q1 = treated * np.square(1.0 - mu_treated) + (1.0 - treated) * np.square(mu_treated)
+    residual_mean = (
+        (1.0 - e_true) * (control - mu_control) / (1.0 - e_hat)
+        - e_true * (treated - mu_treated) / e_hat
+    )
+    residual_second_moment = (
+        (1.0 - e_true) * q0 / np.square(1.0 - e_hat)
+        + e_true * q1 / np.square(e_hat)
+    )
+    conditional_variance = residual_second_moment - np.square(residual_mean)
+    # Roundoff can produce tiny negative values at degenerate probability limits.
+    conditional_variance = np.maximum(conditional_variance, 0.0)
+    weighted_variance = np.square(float(treatment_value)) * np.square(w) * conditional_variance
+    return float(np.sqrt(weighted_variance.sum() / (w.size ** 2)))
+
+
+def variance_only_policy_value_bounds(
+    scores_by_policy: Mapping[str, np.ndarray],
+    weights_by_policy: Mapping[str, np.ndarray],
+    true_propensity,
+    estimated_propensity,
+    p0,
+    p1,
+    mu0,
+    mu1,
+    *,
+    treatment_value: float,
+    confidence_level: float = PRIMARY_CONFIDENCE_LEVEL,
+) -> dict:
+    """Replace only the SE in existing bounds with the oracle variance benchmark.
+
+    Point estimates, policy weights, policy family, confidence level, and
+    Bonferroni critical values are inherited unchanged from
+    simultaneous_policy_value_bounds. This function does not select a
+    policy or expose oracle inputs to the deployed estimator.
+    """
+    if not scores_by_policy or set(scores_by_policy) != set(weights_by_policy):
+        raise ValueError("score and policy-weight mappings must have identical non-empty keys")
+    baseline = simultaneous_policy_value_bounds(
+        scores_by_policy, confidence_level=confidence_level
+    )
+    result = {}
+    for name in scores_by_policy:
+        score_values = np.asarray(scores_by_policy[name], dtype=float).reshape(-1)
+        policy_weights = np.asarray(weights_by_policy[name], dtype=float).reshape(-1)
+        if score_values.shape != policy_weights.shape:
+            raise ValueError("each policy score vector must align with its policy weights")
+        estimate = baseline[name]["value_estimate_per_eligible"]
+        critical = baseline[name]["critical_value_bonferroni_one_sided"]
+        standard_error = deployed_aipw_conditional_policy_standard_error(
+            policy_weights,
+            true_propensity,
+            estimated_propensity,
+            p0,
+            p1,
+            mu0,
+            mu1,
+            treatment_value=treatment_value,
+        )
+        result[name] = {
+            **baseline[name],
+            "standard_error": standard_error,
+            "simultaneous_lcb_per_eligible": estimate - critical * standard_error,
+            "method": "variance_only_exact_conditional_deployed_aipw",
+        }
+    return result
