@@ -778,6 +778,32 @@ def run_nested_training_eval_diagnostic(
             "sd_plugin_model_based_joint_coverage_rate_across_training_draws": float(np.std([
                 item["plugin_model_based_joint_coverage_rate"] for item in scenario_training_results
             ], ddof=1)),
+            "candidate_method_summaries": {
+                method_name: {
+                    "mean_joint_coverage_rate_across_training_draws": float(np.mean([
+                        item[f"{method_name}_joint_coverage_rate"]
+                        for item in scenario_training_results
+                    ])),
+                    "sd_joint_coverage_rate_across_training_draws": float(np.std([
+                        item[f"{method_name}_joint_coverage_rate"]
+                        for item in scenario_training_results
+                    ], ddof=1)),
+                    "mean_false_action_rate_across_training_draws": (
+                        float(np.mean([
+                            item[f"{method_name}_false_action_rate"]
+                            for item in scenario_training_results
+                        ])) if spec.effect_regime == "exact_null" else None
+                    ),
+                    "selected_policy_frequency": {
+                        name: float(np.mean([
+                            item[f"{method_name}_selected_policy_frequency"][name]
+                            for item in scenario_training_results
+                        ]))
+                        for name in ("no_action", *SUPPORTED_LEARNERS)
+                    },
+                }
+                for method_name in ("candidate_a_hc0", "candidate_b_conditional_moments")
+            },
             "mean_false_action_rate_across_training_draws": (
                 float(np.mean(false_action_rates)) if false_action_rates else None
             ),
