@@ -179,7 +179,7 @@ Freeze point estimates, policy weights, candidate policy construction, economic 
 
 ## 8. Method-selection and acceptance rules
 
-Selection partition: indices 550–1849 only. Compare candidates paired on identical mechanism/replicate seeds. Candidate-specific selection and false-action metrics must use each candidate's own bounds with the unchanged selector rule. A deployable candidate is eligible to advance only if its observed selection-stage false-action rate is at most 3.0% in EACH exact-null mechanism. Oracle methods are never eligible. If no candidate meets the screen, stop before acceptance; do not relax 3.0%.
+Selection partition: indices 550–1849 only. Compare candidates paired on identical mechanism/replicate seeds. Candidate-specific selection and false-action metrics must use each candidate's own bounds with the unchanged selector rule. Candidate-specific selection and false-action metrics must use each candidate's own bounds with the unchanged selector rule. A deployable candidate is eligible to advance only if its observed selection-stage false-action rate is at most 3.0% in EACH exact-null mechanism. Oracle methods are never eligible. If no candidate meets the screen, stop before acceptance; do not relax 3.0%.
 
 After candidate selection, freeze formulas, source, environment, protocol, hashes, and power analysis. Only then may acceptance indices 1850–3149 be generated and inspected. Final acceptance uses the approved intersection-union gate:
 - Each of six joint-coverage mechanisms: one-sided 95% Clopper–Pearson lower limit >= 90% (currently 1,189/1,300 successes).
