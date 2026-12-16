@@ -647,6 +647,15 @@ def run_nested_training_eval_diagnostic(
             "diagnostic_module_sha256": hashlib.sha256(
                 Path(__file__).read_bytes()
             ).hexdigest(),
+            "variance_estimator_module_sha256": hashlib.sha256(
+                Path(__file__).with_name("abstention_policy_v1.py").read_bytes()
+            ).hexdigest(),
+            "simulator_module_sha256": hashlib.sha256(
+                Path(__file__).with_name("simulator_v1.py").read_bytes()
+            ).hexdigest(),
+            "scenario_registry_module_sha256": hashlib.sha256(
+                Path(__file__).with_name("scenario_registry_v1.py").read_bytes()
+            ).hexdigest(),
         },
         "runtime": {
             "python": sys.version.split()[0],
