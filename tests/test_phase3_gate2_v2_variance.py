@@ -132,6 +132,8 @@ def test_nested_benchmark_is_confined_to_selection_seed_partition():
     )
 
     assert TRAINING_REPLICATE_START == 550
+    assert N_TRAINING_DRAWS == 20
+    assert N_EVALUATION_DRAWS == 200
     assert TRAINING_REPLICATE_START + N_TRAINING_DRAWS - 1 == 569
     assert TRAINING_REPLICATE_START + N_TRAINING_DRAWS - 1 <= 1849
     seeds = {
