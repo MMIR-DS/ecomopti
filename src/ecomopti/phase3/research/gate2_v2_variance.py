@@ -202,6 +202,7 @@ def evaluate_conditional_variance_candidates(
     confidence_level: float = 0.95,
     n_bootstrap: int = 9999,
     bootstrap_seed: int = 20261216,
+    include_wild_bootstrap: bool = True,
 ) -> dict:
     """Compute Candidate A HC0, Candidate A wild bootstrap, and Candidate B bounds."""
     names = tuple(scores_by_policy)
@@ -238,18 +239,20 @@ def evaluate_conditional_variance_candidates(
     candidate_b = _student_t_bounds(
         scores_by_policy, se_b, confidence_level=confidence_level
     )
-    critical = _wild_bootstrap_critical_values(
-        residualized, weights_by_policy, n_bootstrap=n_bootstrap, seed=bootstrap_seed
-    )
-    wild = {}
-    for name in names:
-        estimate = float(candidate_a[name]["value_estimate_per_eligible"])
-        wild[name] = {
-            **candidate_a[name],
-            "critical_value_wild_studentized": float(critical[name]),
-            "simultaneous_lcb_per_eligible": estimate - float(critical[name]) * se_a[name],
-            "method": "mammen_studentized_wild_bootstrap_bonferroni",
-        }
+    wild = None
+    if include_wild_bootstrap:
+        critical = _wild_bootstrap_critical_values(
+            residualized, weights_by_policy, n_bootstrap=n_bootstrap, seed=bootstrap_seed
+        )
+        wild = {}
+        for name in names:
+            estimate = float(candidate_a[name]["value_estimate_per_eligible"])
+            wild[name] = {
+                **candidate_a[name],
+                "critical_value_wild_studentized": float(critical[name]),
+                "simultaneous_lcb_per_eligible": estimate - float(critical[name]) * se_a[name],
+                "method": "mammen_studentized_wild_bootstrap_bonferroni",
+            }
     return {
         "candidate_a_hc0": candidate_a,
         "candidate_a_wild_bootstrap": wild,
@@ -269,7 +272,10 @@ def evaluate_conditional_variance_candidates(
         },
         "selected_policy_by_candidate": {
             "candidate_a_hc0": select_policy_with_abstention(candidate_a),
-            "candidate_a_wild_bootstrap": select_policy_with_abstention(wild),
+            **(
+                {"candidate_a_wild_bootstrap": select_policy_with_abstention(wild)}
+                if wild is not None else {}
+            ),
             "candidate_b_conditional_moments": select_policy_with_abstention(candidate_b),
         },
     }
