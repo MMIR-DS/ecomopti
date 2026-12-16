@@ -664,12 +664,25 @@ def test_deployed_aipw_variance_keeps_policy_weights_and_economic_cost_out_of_va
         outcome, treatment, e_hat, mu0, mu1,
         treatment_value=100.0, treatment_cost=9.0,
     )
-    point_cost_1 = float(np.mean(weights * scores_cost_1))
-    point_cost_9 = float(np.mean(weights * scores_cost_9))
+    bounds_cost_1 = variance_only_policy_value_bounds(
+        {"policy": weights * scores_cost_1},
+        {"policy": weights},
+        e_true, e_hat, p0, p1, mu0, mu1,
+        treatment_value=100.0,
+    )
+    bounds_cost_9 = variance_only_policy_value_bounds(
+        {"policy": weights * scores_cost_9},
+        {"policy": weights},
+        e_true, e_hat, p0, p1, mu0, mu1,
+        treatment_value=100.0,
+    )
 
     assert se_200 == pytest.approx(2.0 * se_100)
     assert se_100 >= 0.0
-    assert np.array_equal(weights, weights_before)
-    assert point_cost_9 - point_cost_1 == pytest.approx(
-        -8.0 * float(np.mean(weights))
+    assert bounds_cost_9["policy"]["standard_error"] == pytest.approx(
+        bounds_cost_1["policy"]["standard_error"]
     )
+    assert bounds_cost_9["policy"]["value_estimate_per_eligible"] - (
+        bounds_cost_1["policy"]["value_estimate_per_eligible"]
+    ) == pytest.approx(-8.0 * float(np.mean(weights)))
+    assert np.array_equal(weights, weights_before)
