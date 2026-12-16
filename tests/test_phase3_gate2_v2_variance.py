@@ -121,3 +121,23 @@ def test_oof_moment_models_are_training_only_and_predict_finite_values():
     assert fitted["training_rows"] == n
     assert fitted["n_splits"] == 5
     assert "transport" in fitted["evaluation_nuisance_transport_assumption"]
+
+
+def test_nested_benchmark_is_confined_to_selection_seed_partition():
+    from ecomopti.phase3.research.nested_training_eval_gate2_v2_benchmark import (
+        TRAINING_REPLICATE_START,
+        N_TRAINING_DRAWS,
+        N_EVALUATION_DRAWS,
+        derive_nested_seed,
+    )
+
+    assert TRAINING_REPLICATE_START == 550
+    assert TRAINING_REPLICATE_START + N_TRAINING_DRAWS - 1 == 569
+    assert TRAINING_REPLICATE_START + N_TRAINING_DRAWS - 1 <= 1849
+    seeds = {
+        derive_nested_seed(20261215, scenario, replicate, draw, 1)
+        for scenario in range(6)
+        for replicate in range(TRAINING_REPLICATE_START, TRAINING_REPLICATE_START + N_TRAINING_DRAWS)
+        for draw in range(N_EVALUATION_DRAWS)
+    }
+    assert len(seeds) == 6 * N_TRAINING_DRAWS * N_EVALUATION_DRAWS
