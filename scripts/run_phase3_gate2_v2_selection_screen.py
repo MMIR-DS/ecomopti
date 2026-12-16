@@ -31,7 +31,6 @@ from ecomopti.phase3.research.abstention_policy_v1 import (
     _sha256_frame,
     _summarize_oracle_policy,
     dr_incremental_utility_scores,
-    select_policy_with_abstention,
     simultaneous_policy_value_bounds,
 )
 from ecomopti.phase3.research.gate2_v2_variance import (
@@ -450,7 +449,7 @@ def run_selection_screen(
             "selected_config_sha256": selected_config_sha256,
             "runner_module_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             "candidate_variance_module_sha256": hashlib.sha256(
-                Path(__file__).parents[1].joinpath("ecomopti", "phase3", "research", "gate2_v2_variance.py").read_bytes()
+                Path(__file__).parents[1].joinpath("src", "ecomopti", "phase3", "research", "gate2_v2_variance.py").read_bytes()
             ).hexdigest(),
             "base_policy_module_sha256": hashlib.sha256(
                 Path(__file__).parents[1].joinpath("ecomopti", "phase3", "research", "abstention_policy_v1.py").read_bytes()
@@ -477,7 +476,6 @@ def run_selection_screen(
         "scenario_summaries": scenario_results,
         "candidate_screen_summary": overall,
         "eligible_candidates": eligible,
-        "method_selected": False,
         "replicate_results": all_rows,
         "integrity": {
             "replicate_units": len(all_rows),
