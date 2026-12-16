@@ -1,9 +1,6 @@
 name: Gate 2 v2 nested development diagnostic
 
 on:
-  push:
-    branches:
-      - research/phase3-gate2-v2-inference
   workflow_dispatch:
 
 permissions:
