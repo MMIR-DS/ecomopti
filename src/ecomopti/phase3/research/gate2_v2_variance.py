@@ -81,7 +81,7 @@ def fit_oof_residual_moment_models(
         predict = _fit_policy_nuisance(
             X[fit_idx], a[fit_idx], y[fit_idx],
             randomized_rate=randomized_rate,
-            seed=int(seed + 1009 * (fold + 1)),
+            seed=int((seed + 1009 * (fold + 1)) % (2**32 - 1)),
         )
         e, m0, m1 = predict(X[hold_idx])
         oof_residual[hold_idx] = aipw_residual_component(
@@ -89,10 +89,10 @@ def fit_oof_residual_moment_models(
         )
 
     mean_model = HistGradientBoostingRegressor(
-        **MOMENT_HGB_PARAMS, random_state=int(seed + 50001)
+        **MOMENT_HGB_PARAMS, random_state=int((seed + 50001) % (2**32 - 1))
     )
     second_moment_model = HistGradientBoostingRegressor(
-        **MOMENT_HGB_PARAMS, random_state=int(seed + 50002)
+        **MOMENT_HGB_PARAMS, random_state=int((seed + 50002) % (2**32 - 1))
     )
     mean_model.fit(X, oof_residual)
     second_moment_model.fit(X, np.square(oof_residual))
