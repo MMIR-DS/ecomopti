@@ -102,6 +102,11 @@ jobs:
           assert report["design"]["economic_scope"] == "separate treatment value and treatment cost"
           assert report["design"]["policy_family"] == ["s", "t", "x", "r", "dr"]
           assert report["design"]["capacity_fraction"] == 0.10
+          operating = report["operating_characteristics"]
+          assert abs(operating["false_action_screen"]["pass_probability_at_true_rate_3_percent"] - 0.54245) < 0.0001
+          assert abs(operating["false_action_screen"]["pass_probability_at_true_rate_2_5_percent"] - 0.89080) < 0.0001
+          assert abs(operating["coverage_screen"]["pass_probability_at_true_coverage_92_percent"] - 0.78015) < 0.0001
+          assert abs(operating["coverage_screen"]["pass_probability_at_true_coverage_94_percent"] - 0.99989) < 0.0001
           assert set(report["scenario_summaries"]) == expected_scenarios
           rows = report["replicate_results"]
           assert len(rows) == 7800
@@ -146,6 +151,15 @@ jobs:
           ]
           for name, result in report["candidate_screen_summary"].items():
               lines.append(f"| {name} | {'YES' if result['eligible_to_advance'] else 'NO'} |")
+          op = report["operating_characteristics"]
+          lines.extend([
+              "",
+              "## Pre-registered screen operating characteristics",
+              "",
+              f"- At a true 3.0% false-action rate, per-null pass probability: {op['false_action_screen']['pass_probability_at_true_rate_3_percent']:.3%}; joint probability if independent: {op['false_action_screen']['joint_pass_probability_at_true_rate_3_percent_if_independent']:.3%}.",
+              f"- At a true 2.5% false-action rate, per-null pass probability: {op['false_action_screen']['pass_probability_at_true_rate_2_5_percent']:.3%}; joint probability if independent: {op['false_action_screen']['joint_pass_probability_at_true_rate_2_5_percent_if_independent']:.3%}.",
+              f"- Coverage screen pass probability: {op['coverage_screen']['pass_probability_at_true_coverage_92_percent']:.3%} at true 92% coverage; {op['coverage_screen']['pass_probability_at_true_coverage_94_percent']:.3%} at true 94% coverage.",
+          ])
           lines.extend(["", "## Per-mechanism coverage and exact-null false actions", "",
                         "| Mechanism | Candidate | Joint coverage | CP lower | Coverage | False actions | False-action screen |",
                         "|---|---|---:|---:|---|---:|---|"])
