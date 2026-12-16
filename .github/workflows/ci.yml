@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - "remediation/**"
+      - "research/phase3-hyperparameter-tuning-v1"
   workflow_dispatch:
 
 permissions:
