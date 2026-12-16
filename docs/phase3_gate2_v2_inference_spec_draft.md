@@ -187,7 +187,7 @@ After candidate selection, freeze formulas, source, environment, protocol, hashe
 - G2-C integrity/reproducibility requirements all pass.
 Every component must pass. No pooling to conceal a mechanism failure.
 
-The 3% development screen is the planning operating point, not a final guarantee. The 90% coverage lower-limit floor is not a direct proof of true coverage >=95%. Report the approved power curves and assumptions prominently.
+The 3% development screen is the planning operating point, not a final guarantee. Its operating characteristics are strict: with n=1,300 and a screen of at most 39 false actions, a candidate whose true false-action rate is exactly 3.0% passes with probability about 54.2% in each null mechanism (about 29.4% across both if the mechanism-specific counts are independent). At a true 2.5% rate, the corresponding probabilities are about 89.1% per mechanism and 79.4% jointly. This screen can therefore reject a genuinely 3%-rate candidate due to Monte Carlo variation; report that risk and do not silently change the approved threshold. The 90% coverage lower-limit floor is not a direct proof of true coverage >=95%. At n=1,300 and the 1,189-success cutoff, true 92% coverage passes with probability about 78.0% (fails about 22.0%), while true 94% coverage passes about 99.99% of the time. Report the approved power curves and assumptions prominently.
 
 ## 9. Independent-review checklist — required before implementation/experiments
 
