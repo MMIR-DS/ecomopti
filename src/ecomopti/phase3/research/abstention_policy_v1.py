@@ -639,6 +639,54 @@ def deployed_aipw_conditional_policy_standard_error(
     weighted_variance = np.square(float(treatment_value)) * np.square(w) * conditional_variance
     return float(np.sqrt(weighted_variance.sum() / (w.size ** 2)))
 
+
+def variance_only_policy_value_bounds(
+    scores_by_policy: Mapping[str, np.ndarray],
+    weights_by_policy: Mapping[str, np.ndarray],
+    true_propensity,
+    estimated_propensity,
+    p0,
+    p1,
+    mu0,
+    mu1,
+    *,
+    treatment_value: float,
+    confidence_level: float = PRIMARY_CONFIDENCE_LEVEL,
+) -> dict:
+    """Replace only the SE in existing bounds with the oracle variance benchmark.
+
+    Point estimates, policy weights, policy family, confidence level, and
+    Bonferroni critical values are inherited unchanged from
+    simultaneous_policy_value_bounds. This function does not select a
+    policy or expose oracle inputs to the deployed estimator.
+    """
+    if not scores_by_policy or set(scores_by_policy) != set(weights_by_policy):
+        raise ValueError("score and policy-weight mappings must have identical non-empty keys")
+    baseline = simultaneous_policy_value_bounds(
+        scores_by_policy, confidence_level=confidence_level
+    )
+    result = {}
+    for name in scores_by_policy:
+        estimate = baseline[name]["value_estimate_per_eligible"]
+        critical = baseline[name]["critical_value_bonferroni_one_sided"]
+        standard_error = deployed_aipw_conditional_policy_standard_error(
+            weights_by_policy[name],
+            true_propensity,
+            estimated_propensity,
+            p0,
+            p1,
+            mu0,
+            mu1,
+            treatment_value=treatment_value,
+        )
+        result[name] = {
+            **baseline[name],
+            "standard_error": standard_error,
+            "simultaneous_lcb_per_eligible": estimate - critical * standard_error,
+            "method": "variance_only_exact_conditional_deployed_aipw",
+        }
+    return result
+
 def model_based_conditional_policy_standard_error(
     weights, propensity, mu0, mu1, *, treatment_value: float
 ) -> float:
