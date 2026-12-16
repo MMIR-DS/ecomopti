@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import Mapping
 
 import numpy as np
-from scipy.stats import t as student_t
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.model_selection import KFold
 
