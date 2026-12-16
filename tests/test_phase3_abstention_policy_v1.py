@@ -12,6 +12,7 @@ from ecomopti.phase3.research.abstention_policy_v1 import (
     conditional_randomization_max_t_test,
     dr_incremental_utility_scores,
     deployed_aipw_conditional_policy_standard_error,
+    variance_only_policy_value_bounds,
     model_based_conditional_policy_standard_error,
     oracle_conditional_policy_standard_error,
     residual_ipw_second_moment_policy_standard_error,
@@ -511,7 +512,7 @@ def test_policy_score_diagnostics_measure_tail_concentration_and_se_ratios():
 
 
 def test_deployed_aipw_variance_uses_joint_residual_covariance_and_preserves_point_estimate():
-    weights = np.array([0.8, 0.3, 1.0, 0.0])
+    base_weights = np.array([0.8, 0.3, 1.0, 0.0])
     e_true = np.array([0.20, 0.40, 0.65, 0.80])
     e_hat = np.array([0.25, 0.35, 0.55, 0.75])
     p0 = np.array([0.30, 0.40, 0.50, 0.60])
@@ -519,6 +520,22 @@ def test_deployed_aipw_variance_uses_joint_residual_covariance_and_preserves_poi
     mu0 = np.array([0.25, 0.48, 0.42, 0.55])
     mu1 = np.array([0.22, 0.31, 0.50, 0.52])
     treatment_value = 80.0
+    outcome = np.array([0, 1, 1, 0])
+    treatment = np.array([0, 1, 0, 1])
+    dr_scores = dr_incremental_utility_scores(
+        outcome, treatment, e_hat, mu0, mu1,
+        treatment_value=treatment_value, treatment_cost=3.5,
+    )
+    policy_weights = {
+        name: base_weights * factor
+        for name, factor in zip(("s", "t", "x", "r", "dr"), (1.0, 0.9, 0.8, 0.7, 0.6))
+    }
+    weighted_scores = {
+        name: weights * dr_scores for name, weights in policy_weights.items()
+    }
+    original_bounds = simultaneous_policy_value_bounds(
+        weighted_scores, confidence_level=0.95
+    )
 
     q0 = p0 * (1.0 - mu0) ** 2 + (1.0 - p0) * mu0 ** 2
     q1 = p1 * (1.0 - mu1) ** 2 + (1.0 - p1) * mu1 ** 2
@@ -532,28 +549,37 @@ def test_deployed_aipw_variance_uses_joint_residual_covariance_and_preserves_poi
     )
     exact_variance = residual_second_moment - residual_mean ** 2
     expected_se = np.sqrt(
-        treatment_value ** 2 * np.sum(weights ** 2 * exact_variance) / len(weights) ** 2
+        treatment_value ** 2
+        * np.sum(policy_weights["s"] ** 2 * exact_variance)
+        / len(base_weights) ** 2
     )
 
-    outcome = np.array([0, 1, 1, 0])
-    treatment = np.array([0, 1, 0, 1])
-    score_before = dr_incremental_utility_scores(
-        outcome, treatment, e_hat, mu0, mu1,
-        treatment_value=treatment_value, treatment_cost=3.5,
-    )
-    point_estimate_before = float(np.mean(weights * score_before))
-    observed_se = deployed_aipw_conditional_policy_standard_error(
-        weights, e_true, e_hat, p0, p1, mu0, mu1,
+    benchmark_bounds = variance_only_policy_value_bounds(
+        weighted_scores,
+        policy_weights,
+        e_true,
+        e_hat,
+        p0,
+        p1,
+        mu0,
+        mu1,
         treatment_value=treatment_value,
+        confidence_level=0.95,
     )
-    score_after = dr_incremental_utility_scores(
-        outcome, treatment, e_hat, mu0, mu1,
-        treatment_value=treatment_value, treatment_cost=3.5,
-    )
-    point_estimate_after = float(np.mean(weights * score_after))
 
-    assert observed_se == pytest.approx(expected_se)
-    assert point_estimate_after == point_estimate_before
+    for name in weighted_scores:
+        assert benchmark_bounds[name]["value_estimate_per_eligible"] == (
+            original_bounds[name]["value_estimate_per_eligible"]
+        )
+        assert benchmark_bounds[name]["critical_value_bonferroni_one_sided"] == (
+            original_bounds[name]["critical_value_bonferroni_one_sided"]
+        )
+        assert benchmark_bounds[name]["family_size_nonzero_policies"] == 5
+    assert benchmark_bounds["s"]["standard_error"] == pytest.approx(expected_se)
+    assert benchmark_bounds["s"]["simultaneous_lcb_per_eligible"] == pytest.approx(
+        original_bounds["s"]["value_estimate_per_eligible"]
+        - original_bounds["s"]["critical_value_bonferroni_one_sided"] * expected_se
+    )
 
 
 def test_deployed_aipw_variance_does_not_mutate_nuisance_predictions_or_hashes():
