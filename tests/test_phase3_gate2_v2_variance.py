@@ -8,6 +8,10 @@ from ecomopti.phase3.research.gate2_v2_variance import (
     evaluate_conditional_variance_candidates,
     fit_oof_residual_moment_models,
 )
+from ecomopti.phase3.research.abstention_policy_v1 import (
+    deployed_aipw_conditional_policy_standard_error,
+    variance_only_policy_value_bounds,
+)
 
 
 def test_aipw_residual_component_matches_deployed_sign_and_clipping():
@@ -143,3 +147,55 @@ def test_nested_benchmark_is_confined_to_selection_seed_partition():
         for draw in range(N_EVALUATION_DRAWS)
     }
     assert len(seeds) == 6 * N_TRAINING_DRAWS * N_EVALUATION_DRAWS
+
+
+def test_oracle_conditional_se_matches_hand_calculation():
+    weights = np.array([1.0, 0.5])
+    e = np.array([0.4, 0.6])
+    m0 = np.array([0.2, 0.3])
+    m1 = np.array([0.1, 0.25])
+    p0 = np.array([0.3, 0.4])
+    p1 = np.array([0.2, 0.1])
+    ehat = np.array([0.4, 0.6])
+    q0 = p0 * (1 - m0) ** 2 + (1 - p0) * m0**2
+    q1 = p1 * (1 - m1) ** 2 + (1 - p1) * m1**2
+    mean = (1 - e) * (p0 - m0) / (1 - ehat) - e * (p1 - m1) / ehat
+    second = (1 - e) * q0 / (1 - ehat) ** 2 + e * q1 / ehat**2
+    variance = np.maximum(second - mean**2, 0)
+    expected = np.sqrt(np.sum(weights**2 * variance) / 4)
+    actual = deployed_aipw_conditional_policy_standard_error(
+        weights, e, ehat, p0, p1, m0, m1, treatment_value=1.0
+    )
+    assert actual == pytest.approx(expected, rel=1e-12, abs=1e-12)
+
+
+def test_variance_only_bounds_preserve_estimates_and_no_action():
+    scores = {"S": np.array([0.1, -0.1, 0.2]), "T": np.zeros(3)}
+    weights = {"S": np.array([1.0, 0.0, 1.0]), "T": np.zeros(3)}
+    e = np.full(3, 0.5)
+    p0 = np.full(3, 0.3)
+    p1 = np.full(3, 0.2)
+    mu0 = np.full(3, 0.25)
+    mu1 = np.full(3, 0.15)
+    result = variance_only_policy_value_bounds(
+        scores, weights, e, e, p0, p1, mu0, mu1, treatment_value=1.0
+    )
+    assert result["S"]["value_estimate_per_eligible"] == pytest.approx(
+        float(np.mean(scores["S"]))
+    )
+    assert result["T"]["value_estimate_per_eligible"] == 0.0
+    assert result["T"]["standard_error"] == 0.0
+    assert result["T"]["simultaneous_lcb_per_eligible"] == 0.0
+
+
+def test_oracle_conditional_se_rejects_invalid_propensity_and_shapes():
+    with pytest.raises(ValueError):
+        deployed_aipw_conditional_policy_standard_error(
+            [1.0, 1.0], [0.5, 0.5], [0.5], [0.2, 0.2], [0.1, 0.1],
+            [0.2, 0.2], [0.1, 0.1], treatment_value=1.0
+        )
+    with pytest.raises(ValueError):
+        deployed_aipw_conditional_policy_standard_error(
+            [1.0, 1.0], [0.0, 0.5], [0.5, 0.5], [0.2, 0.2], [0.1, 0.1],
+            [0.2, 0.2], [0.1, 0.1], treatment_value=1.0
+        )
