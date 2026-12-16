@@ -667,10 +667,14 @@ def variance_only_policy_value_bounds(
     )
     result = {}
     for name in scores_by_policy:
+        score_values = np.asarray(scores_by_policy[name], dtype=float).reshape(-1)
+        policy_weights = np.asarray(weights_by_policy[name], dtype=float).reshape(-1)
+        if score_values.shape != policy_weights.shape:
+            raise ValueError("each policy score vector must align with its policy weights")
         estimate = baseline[name]["value_estimate_per_eligible"]
         critical = baseline[name]["critical_value_bonferroni_one_sided"]
         standard_error = deployed_aipw_conditional_policy_standard_error(
-            weights_by_policy[name],
+            policy_weights,
             true_propensity,
             estimated_propensity,
             p0,
