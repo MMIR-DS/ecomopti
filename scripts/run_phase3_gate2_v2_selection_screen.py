@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 import scipy
 import sklearn
-from scipy.stats import beta
+from scipy.stats import beta, binom
 from sklearn.model_selection import train_test_split
 from threadpoolctl import threadpool_info, threadpool_limits
 
@@ -394,6 +394,34 @@ def run_selection_screen(
         }
 
     eligible = [name for name, value in overall.items() if value["eligible_to_advance"]]
+    operating_characteristics = {
+        "false_action_screen": {
+            "replicates_per_null_mechanism": N_REPLICATES,
+            "maximum_false_actions": FALSE_ACTION_COUNT_MAX,
+            "pass_probability_at_true_rate_3_percent": float(
+                binom.cdf(FALSE_ACTION_COUNT_MAX, N_REPLICATES, 0.03)
+            ),
+            "pass_probability_at_true_rate_2_5_percent": float(
+                binom.cdf(FALSE_ACTION_COUNT_MAX, N_REPLICATES, 0.025)
+            ),
+            "joint_pass_probability_at_true_rate_3_percent_if_independent": float(
+                binom.cdf(FALSE_ACTION_COUNT_MAX, N_REPLICATES, 0.03) ** 2
+            ),
+            "joint_pass_probability_at_true_rate_2_5_percent_if_independent": float(
+                binom.cdf(FALSE_ACTION_COUNT_MAX, N_REPLICATES, 0.025) ** 2
+            ),
+        },
+        "coverage_screen": {
+            "replicates_per_mechanism": N_REPLICATES,
+            "minimum_successes": COVERAGE_SUCCESS_MIN,
+            "pass_probability_at_true_coverage_92_percent": float(
+                binom.sf(COVERAGE_SUCCESS_MIN - 1, N_REPLICATES, 0.92)
+            ),
+            "pass_probability_at_true_coverage_94_percent": float(
+                binom.sf(COVERAGE_SUCCESS_MIN - 1, N_REPLICATES, 0.94)
+            ),
+        },
+    }
     report = {
         "protocol": "phase3_gate2_v2_method_selection_screen_v1",
         "protocol_version": "2.0.0",
@@ -481,6 +509,7 @@ def run_selection_screen(
         },
         "scenario_summaries": scenario_results,
         "candidate_screen_summary": overall,
+        "operating_characteristics": operating_characteristics,
         "eligible_candidates": eligible,
         "replicate_results": all_rows,
         "integrity": {
