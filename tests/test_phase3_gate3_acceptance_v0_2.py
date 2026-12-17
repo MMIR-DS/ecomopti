@@ -1,4 +1,4 @@
-"""Regression tests for the Gate 3 v0.2 acceptance runner and aggregator."""
+"""Regression tests for the Gate 3 v0.2.1 acceptance runner and aggregator."""
 from __future__ import annotations
 
 import json
@@ -31,6 +31,25 @@ def test_acceptance_seed_namespace_is_deterministic_and_separate_from_pilot():
     assert first == second
     assert first != pilot
     assert first != runner.derive_gate3_acceptance_seed(0, 1, runner.STREAMS["training"])
+
+
+def test_learner_seed_stream_is_unique_across_all_primary_replicates():
+    scenario_indices = [
+        index for index, scenario in enumerate(runner.SCENARIOS)
+        if scenario.scenario_id in PRIMARY_SCENARIO_IDS
+    ]
+    seeds = [
+        runner.derive_gate3_acceptance_seed(
+            scenario_index, replicate, runner.LEARNER_STREAM_BASE + learner_index
+        )
+        for scenario_index in scenario_indices
+        for replicate in range(runner.REPLICATE_STOP)
+        for learner_index, _ in enumerate(SUPPORTED_LEARNERS)
+    ]
+    assert len(seeds) == 7 * 1300 * len(SUPPORTED_LEARNERS)
+    assert len(set(seeds)) == len(seeds)
+    assert all(0 <= seed <= 0xFFFFFFFF for seed in seeds)
+    assert runner.derive_gate3_acceptance_seed(5, 409, 121) != runner.derive_gate3_acceptance_seed(5, 464, 120)
 
 
 def _valid_null_row():
@@ -102,7 +121,7 @@ def test_aggregator_rejects_a_replicate_with_a_wrong_seed():
 def test_acceptance_runner_fails_closed_without_freeze_manifest(tmp_path, monkeypatch):
     monkeypatch.setattr(
         runner, "GATE3_FREEZE_MANIFEST",
-        tmp_path / "phase3_gate3_acceptance_v0_2_freeze.json",
+        tmp_path / "phase3_gate3_acceptance_v0_2_1_freeze.json",
     )
     with pytest.raises(RuntimeError, match="not frozen"):
         runner._require_frozen_protocol()

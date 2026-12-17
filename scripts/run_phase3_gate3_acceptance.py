@@ -1,4 +1,4 @@
-"""Frozen Candidate B Gate 3 acceptance shard runner v0.2.
+"""Frozen Candidate B Gate 3 acceptance shard runner v0.2.1.
 
 Uses the exact Gate 2 Phase 1 covariate frame and frozen Candidate B implementation.
 Each invocation executes one primary scenario and a fixed replicate slice.
@@ -48,8 +48,8 @@ from ecomopti.phase3.research.simulator_v1 import (
     generate_causal_dataset,
 )
 
-PROTOCOL_ID = "phase3_gate3_candidate_b_acceptance_v0_2"
-PROTOCOL_VERSION = "0.2.0"
+PROTOCOL_ID = "phase3_gate3_candidate_b_acceptance_v0_2_1"
+PROTOCOL_VERSION = "0.2.1"
 REPLICATE_START = 0
 REPLICATE_STOP = 1300
 CONFIDENCE_LEVEL = 0.95
@@ -62,7 +62,7 @@ STREAMS = {
     "evaluation": 110,
 }
 LEARNER_STREAM_BASE = 120
-ROOT_SEED = 20261218
+ROOT_SEED = 20261219
 PRIMARY_SCENARIO_IDS = (
     "dev_randomized_null",
     "dev_randomized_constant",
@@ -74,16 +74,35 @@ PRIMARY_SCENARIO_IDS = (
 )
 
 
+def _mix_seed_u32(value: int) -> int:
+    """Apply a bijective 32-bit finalizer so encoded learner coordinates stay unique."""
+    value &= 0xFFFFFFFF
+    value ^= value >> 16
+    value = (value * 0x85EBCA6B) & 0xFFFFFFFF
+    value ^= value >> 13
+    value = (value * 0xC2B2AE35) & 0xFFFFFFFF
+    value ^= value >> 16
+    return value
+
+
 def derive_gate3_acceptance_seed(scenario_index: int, replicate: int, stream_id: int) -> int:
-    """Derive a deterministic seed in the dedicated Gate 3 acceptance namespace."""
+    """Derive deterministic seeds; learner streams are collision-free over the registered design."""
     coordinates = (ROOT_SEED, scenario_index, replicate, stream_id)
     if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in coordinates):
         raise ValueError("seed coordinates must be non-negative integers")
+    if LEARNER_STREAM_BASE <= stream_id < LEARNER_STREAM_BASE + len(SUPPORTED_LEARNERS):
+        learner_index = stream_id - LEARNER_STREAM_BASE
+        base = int(np.random.SeedSequence([ROOT_SEED, LEARNER_STREAM_BASE]).generate_state(1, dtype="uint32")[0])
+        linear_index = (
+            (scenario_index * REPLICATE_STOP + replicate) * len(SUPPORTED_LEARNERS)
+            + learner_index
+        )
+        return _mix_seed_u32((base + linear_index) & 0xFFFFFFFF)
     sequence = np.random.SeedSequence(list(coordinates))
     return int(sequence.generate_state(1, dtype="uint32")[0])
 
 
-GATE3_FREEZE_MANIFEST = Path("configs/phase3_gate3_acceptance_v0_2_freeze.json")
+GATE3_FREEZE_MANIFEST = Path("configs/phase3_gate3_acceptance_v0_2_1_freeze.json")
 GATE2_FREEZE_MANIFEST = Path("configs/phase3_gate2_v2_method_freeze_candidate_b.json")
 
 
@@ -115,11 +134,11 @@ def _require_frozen_protocol() -> str:
     if mismatches:
         raise RuntimeError(f"Gate 3 freeze manifest does not match runner contract: {mismatches}")
     expected_files = {
-        "protocol_document_sha256": Path("docs/phase3_gate3_acceptance_protocol_v0_2.md"),
+        "protocol_document_sha256": Path("docs/phase3_gate3_acceptance_protocol_v0_2_1.md"),
         "acceptance_helper_sha256": Path("src/ecomopti/phase3/research/gate3_acceptance_protocol_v0_2.py"),
         "acceptance_runner_sha256": Path(__file__),
         "acceptance_aggregator_sha256": Path("scripts/aggregate_phase3_gate3_acceptance_shards.py"),
-        "acceptance_workflow_sha256": Path(".github/workflows/phase3-gate3-v02-acceptance.yml"),
+        "acceptance_workflow_sha256": Path(".github/workflows/phase3-gate3-v021-acceptance.yml"),
         "gate2_freeze_manifest_sha256": GATE2_FREEZE_MANIFEST,
         "selected_config_sha256": Path("configs/phase3_tuning_selected_v1.json"),
     }

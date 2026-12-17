@@ -1,4 +1,4 @@
-"""Validate and aggregate the frozen Gate 3 v0.2 Candidate B acceptance shards."""
+"""Validate and aggregate the frozen Gate 3 v0.2.1 Candidate B acceptance shards."""
 from __future__ import annotations
 
 import argparse
@@ -18,7 +18,7 @@ from ecomopti.phase3.research.gate3_acceptance_protocol_v0_2 import (
     minimum_coverage_successes,
 )
 from ecomopti.phase3.research.gate3_protocol_v1 import SCENARIOS
-ROOT_SEED = 20261218
+ROOT_SEED = 20261219
 REPLICATE_STOP = 1300
 LEARNER_STREAM_BASE = 120
 STREAMS = {
@@ -39,10 +39,29 @@ PRIMARY_SCENARIO_IDS = (
 )
 
 
+def _mix_seed_u32(value: int) -> int:
+    """Apply a bijective 32-bit finalizer so encoded learner coordinates stay unique."""
+    value &= 0xFFFFFFFF
+    value ^= value >> 16
+    value = (value * 0x85EBCA6B) & 0xFFFFFFFF
+    value ^= value >> 13
+    value = (value * 0xC2B2AE35) & 0xFFFFFFFF
+    value ^= value >> 16
+    return value
+
+
 def derive_gate3_acceptance_seed(scenario_index: int, replicate: int, stream_id: int) -> int:
     coordinates = (ROOT_SEED, scenario_index, replicate, stream_id)
     if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in coordinates):
         raise ValueError("seed coordinates must be non-negative integers")
+    if LEARNER_STREAM_BASE <= stream_id < LEARNER_STREAM_BASE + len(SUPPORTED_LEARNERS):
+        learner_index = stream_id - LEARNER_STREAM_BASE
+        base = int(np.random.SeedSequence([ROOT_SEED, LEARNER_STREAM_BASE]).generate_state(1, dtype="uint32")[0])
+        linear_index = (
+            (scenario_index * REPLICATE_STOP + replicate) * len(SUPPORTED_LEARNERS)
+            + learner_index
+        )
+        return _mix_seed_u32((base + linear_index) & 0xFFFFFFFF)
     sequence = np.random.SeedSequence(list(coordinates))
     return int(sequence.generate_state(1, dtype="uint32")[0])
 
@@ -319,9 +338,9 @@ def aggregate_shard_reports(
     }
 
     for report in reports:
-        if report.get("protocol") != "phase3_gate3_candidate_b_acceptance_v0_2":
+        if report.get("protocol") != "phase3_gate3_candidate_b_acceptance_v0_2_1":
             raise AssertionError("shard protocol identifier mismatch")
-        if report.get("protocol_version") != "0.2.0":
+        if report.get("protocol_version") != "0.2.1":
             raise AssertionError("shard protocol version mismatch")
         if report.get("status") != "frozen_acceptance_shard_complete":
             raise AssertionError("shard is not marked complete")
@@ -559,8 +578,8 @@ def aggregate_shard_reports(
         verdict = "CALIBRATED_WITH_PARTIAL_SYNTHETIC_USEFULNESS_EVIDENCE"
 
     result = {
-        "protocol": "phase3_gate3_candidate_b_acceptance_v0_2",
-        "protocol_version": "0.2.0",
+        "protocol": "phase3_gate3_candidate_b_acceptance_v0_2_1",
+        "protocol_version": "0.2.1",
         "status": "gate3_acceptance_study_complete",
         "confirmatory": True,
         "decision_grade": False,
