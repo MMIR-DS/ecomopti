@@ -401,25 +401,30 @@ def run_acceptance_study(
 
     eligible = [name for name, value in overall.items() if value["eligible_to_advance"]]
     operating_characteristics = {
-        "false_action_screen": {
+        "false_action_acceptance": {
             "replicates_per_null_mechanism": N_REPLICATES,
+            "one_sided_cp_upper_limit": 0.95,
             "maximum_false_actions": FALSE_ACTION_COUNT_MAX,
+            "maximum_false_action_rate": FALSE_ACTION_RATE_MAX,
+            "pass_probability_at_true_rate_5_percent": float(
+                binom.cdf(FALSE_ACTION_COUNT_MAX, N_REPLICATES, 0.05)
+            ),
             "pass_probability_at_true_rate_3_percent": float(
                 binom.cdf(FALSE_ACTION_COUNT_MAX, N_REPLICATES, 0.03)
             ),
             "pass_probability_at_true_rate_2_5_percent": float(
                 binom.cdf(FALSE_ACTION_COUNT_MAX, N_REPLICATES, 0.025)
             ),
-            "joint_pass_probability_at_true_rate_3_percent_if_independent": float(
-                binom.cdf(FALSE_ACTION_COUNT_MAX, N_REPLICATES, 0.03) ** 2
-            ),
-            "joint_pass_probability_at_true_rate_2_5_percent_if_independent": float(
-                binom.cdf(FALSE_ACTION_COUNT_MAX, N_REPLICATES, 0.025) ** 2
+            "joint_pass_probability_at_observed_candidate_b_rates_if_independent": float(
+                binom.cdf(FALSE_ACTION_COUNT_MAX, N_REPLICATES, 24 / N_REPLICATES)
+                * binom.cdf(FALSE_ACTION_COUNT_MAX, N_REPLICATES, 38 / N_REPLICATES)
             ),
         },
-        "coverage_screen": {
+        "joint_coverage_acceptance": {
             "replicates_per_mechanism": N_REPLICATES,
+            "one_sided_cp_lower_limit": 0.95,
             "minimum_successes": COVERAGE_SUCCESS_MIN,
+            "minimum_coverage_lower_bound": COVERAGE_FLOOR,
             "pass_probability_at_true_coverage_92_percent": float(
                 binom.sf(COVERAGE_SUCCESS_MIN - 1, N_REPLICATES, 0.92)
             ),
@@ -427,6 +432,11 @@ def run_acceptance_study(
                 binom.sf(COVERAGE_SUCCESS_MIN - 1, N_REPLICATES, 0.94)
             ),
         },
+        "assumptions": [
+            "Each mechanism-specific count is binomial under independent replicate seeds conditional on the fixed covariate population and registered DGP.",
+            "The joint false-action probability is illustrative and multiplies the two mechanism-specific pass probabilities; it assumes independence between the two mechanism-level counts.",
+            "The six coverage components and two false-action components form an intersection-union acceptance gate; every component must pass separately.",
+        ],
     }
     report = {
         "protocol": "phase3_gate2_v2_frozen_acceptance_candidate_b_v1",
@@ -439,6 +449,7 @@ def run_acceptance_study(
         "confirmatory": True,
         "decision_grade": False,
         "method_selected": True,
+        "candidate_selection_performed": False,
         "frozen_candidate": "candidate_b_conditional_moments",
         "candidate_methods": list(CANDIDATES),
         "candidate_policy_selection_performed": True,
