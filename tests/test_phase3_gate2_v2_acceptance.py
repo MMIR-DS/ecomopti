@@ -106,7 +106,7 @@ def _synthetic_acceptance_reports():
                         }
                     },
                 })
-            shard_runtime = dict(runtime)
+            shard_runtime = {**runtime, "threadpools": [dict(pool) for pool in runtime["threadpools"]]}
             shard_runtime["platform"] = (
                 "Linux-6.8.0-1073-azure-x86_64-with-glibc2.35"
                 if start % 200 == 50 else
