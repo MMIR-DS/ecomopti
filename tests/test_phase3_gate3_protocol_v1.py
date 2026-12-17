@@ -1,4 +1,3 @@
-import numpy as np
 import pytest
 
 from ecomopti.phase3.research.gate3_protocol_v1 import (
