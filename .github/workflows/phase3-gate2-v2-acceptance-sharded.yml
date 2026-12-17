@@ -119,8 +119,11 @@ jobs:
           assert manifest["acceptance_partition"]["replicate_start_inclusive"] == 1850
           assert manifest["acceptance_partition"]["replicate_stop_exclusive"] == 3150
           assert manifest["acceptance_partition"]["total_mechanism_replicate_units"] == 7800
-          assert hashlib.sha256(config_path.read_bytes()).hexdigest() == manifest["selection_input_hashes"]["selected_config_sha256"]
           config = json.loads(config_path.read_text())
+          canonical_config_hash = hashlib.sha256(
+              json.dumps(config, sort_keys=True, separators=(",", ":")).encode("utf-8")
+          ).hexdigest()
+          assert canonical_config_hash == manifest["selection_input_hashes"]["selected_config_sha256"]
           assert config["confirmatory"] is False
           assert config["decision_grade"] is False
           PY
