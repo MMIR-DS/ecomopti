@@ -124,3 +124,127 @@ def test_acceptance_runner_rejects_a_non_frozen_manifest(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "GATE3_FREEZE_MANIFEST", path)
     with pytest.raises(RuntimeError, match="does not match"):
         runner._require_frozen_protocol()
+
+
+
+def test_aggregator_accepts_complete_9100_unit_synthetic_fixture():
+    from scripts.aggregate_phase3_gate3_acceptance_shards import aggregate_shard_reports
+
+    reports = []
+    scenario_indices = {
+        scenario.scenario_id: index
+        for index, scenario in enumerate(runner.SCENARIOS)
+    }
+    for scenario_id in PRIMARY_SCENARIO_IDS:
+        scenario = next(
+            item for item in runner.SCENARIOS if item.scenario_id == scenario_id
+        )
+        exact_null = scenario.effect_regime == "exact_null"
+        positive = scenario_id in {
+            "dev_randomized_constant",
+            "dev_randomized_smooth",
+            "dev_observed_constant",
+            "dev_observed_smooth",
+        }
+        for start in range(0, 1300, 100):
+            stop = min(start + 100, 1300)
+            rows = []
+            for replicate in range(start, stop):
+                index = scenario_indices[scenario_id]
+                seeds = {
+                    name: runner.derive_gate3_acceptance_seed(index, replicate, stream)
+                    for name, stream in runner.STREAMS.items()
+                    if name != "evaluation"
+                }
+                seeds["learner_random_states"] = {
+                    learner: runner.derive_gate3_acceptance_seed(
+                        index, replicate, runner.LEARNER_STREAM_BASE + learner_index
+                    )
+                    for learner_index, learner in enumerate(SUPPORTED_LEARNERS)
+                }
+                oracle_value = 0.1 if positive else 0.0
+                best_value = 0.05 if positive else 0.0
+                rows.append({
+                    "scenario_id": scenario_id,
+                    "replicate": replicate,
+                    "exact_null": exact_null,
+                    "identification_status": scenario.identification_status,
+                    "selected_policy": "no_action",
+                    "joint_covered": True,
+                    "false_action": False,
+                    "selected_policy_true_value_per_eligible": 0.0,
+                    "oracle_policy_true_value_per_eligible": oracle_value,
+                    "best_learner_policy_true_value_per_eligible": best_value,
+                    "learner_menu_regret_per_eligible": oracle_value - best_value,
+                    "candidate_b_selection_penalty_per_eligible": best_value,
+                    "regret_vs_oracle_per_eligible": oracle_value,
+                    "selected_fraction": 0.0,
+                    "harmful_treatment_fraction_selected": 0.0,
+                    "policies": {learner: {} for learner in SUPPORTED_LEARNERS},
+                    "training_seed_manifest": seeds,
+                    "evaluation_seed": runner.derive_gate3_acceptance_seed(
+                        index, replicate, runner.STREAMS["evaluation"]
+                    ),
+                    "training_evaluation_ids_disjoint": True,
+                    "training_columns": ["customerID", "A", "Y"],
+                    "oracle_training_leakage": False,
+                    "registered_validation_stress_scenario": False,
+                    "blind_gate4_holdout_access": False,
+                    "wild_bootstrap_draws": 0,
+                })
+            reports.append({
+                "protocol": runner.PROTOCOL_ID,
+                "protocol_version": runner.PROTOCOL_VERSION,
+                "status": "frozen_acceptance_shard_complete",
+                "confirmatory": True,
+                "decision_grade": False,
+                "candidate": "candidate_b_conditional_moments_frozen_at_gate2_v2",
+                "candidate_selection_performed": False,
+                "hyperparameter_tuning_performed": False,
+                "gate2_acceptance_data_access": False,
+                "acceptance_indices_accessed": True,
+                "locked_mechanisms_accessed": False,
+                "blind_gate4_holdout_access": False,
+                "real_customer_targeting_authorized": False,
+                "source_commit_sha": "synthetic-fixture-commit",
+                "freeze_manifest_sha256": "synthetic-fixture-freeze",
+                "design": {
+                    "scenario_ids": [scenario_id],
+                    "replicate_indices": [start, stop - 1],
+                    "root_seed": runner.ROOT_SEED,
+                    "replicates_per_scenario": 1300,
+                },
+                "inputs": {
+                    "runner_module_sha256": "runner-hash",
+                    "gate3_protocol_module_sha256": "protocol-hash",
+                    "covariates_sha256": "covariate-hash",
+                },
+                "runtime": {
+                    "python": "3.11.18",
+                    "numpy": "1.26.4",
+                    "pandas": "2.2.3",
+                    "scipy": "1.13.1",
+                    "scikit_learn": "1.5.2",
+                },
+                "integrity": {
+                    "blind_gate4_holdout_access": False,
+                    "gate2_acceptance_data_access": False,
+                    "acceptance_indices_accessed": True,
+                    "locked_mechanisms_accessed": False,
+                    "wild_bootstrap_draws": 0,
+                },
+                "replicate_results": rows,
+            })
+    result = aggregate_shard_reports(
+        reports,
+        expected_source_commit="synthetic-fixture-commit",
+        expected_freeze_manifest_sha256="synthetic-fixture-freeze",
+    )
+    assert result["integrity"]["replicate_units"] == 9100
+    assert result["integrity"]["observed_shards"] == 91
+    assert result["gate_results"]["G3-A_coverage"] is True
+    assert result["gate_results"]["G3-B_false_action_control"] is True
+    assert result["gate_results"]["G3-C_integrity"] is True
+    assert result["gate_results"]["inference_robustness_pass"] is True
+    assert result["gate_results"]["policy_usefulness_all_four_mechanisms"] is False
+    assert result["verdict"] == "CALIBRATED_BUT_NOT_DEMONSTRABLY_USEFUL_ACROSS_ALL_FOUR_MECHANISMS"
