@@ -102,4 +102,4 @@ def test_exact_null_false_action_is_reported_without_gate_verdict():
 
 def test_clopper_pearson_descriptive_bounds_are_ordered():
     assert 0.0 < _cp_lower(95, 100) < 0.95
-    assert 0.95 < _cp_upper(5, 100) < 1.0
+    assert 0.05 < _cp_upper(5, 100) < 0.2
