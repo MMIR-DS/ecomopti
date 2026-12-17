@@ -99,7 +99,7 @@ For the four positive-effect primary mechanisms (randomized/observed × constant
 
 A mechanism demonstrates positive synthetic policy usefulness only if its one-sided Student-t test of mean selected net value > 0 has a Holm-adjusted p-value ≤0.05 across the four positive-effect mechanisms. Also report the ordinary one-sided 95% Monte Carlo lower confidence bound for each mean. Holm-adjusted p-values, not unadjusted intervals, govern the familywise usefulness claim.
 
-This is a synthetic usefulness statement conditional on the fixed Phase 1 population and registered DGP—not a real-customer ROI claim. The Gate 3 report must show the inference-robustness result and usefulness result side by side. A statistical PASS with usefulness not demonstrated is explicitly **CALIBRATED BUT NOT DEMONSTRABLY USEFUL**, not an overall product GO.
+This is a synthetic usefulness statement conditional on the fixed Phase 1 population and registered DGP—not a real-customer ROI claim. The Gate 3 report must show inference robustness and usefulness side by side, with each mechanism's adjusted p-value reported separately. If zero of four mechanisms passes, label the result **CALIBRATED BUT NOT DEMONSTRABLY USEFUL**; if some but not all pass, label it **CALIBRATED WITH PARTIAL SYNTHETIC USEFULNESS EVIDENCE**; only if all four pass may the full four-mechanism usefulness claim be made. None of these synthetic outcomes is an overall product GO.
 
 ## 7. Precision and reporting
 

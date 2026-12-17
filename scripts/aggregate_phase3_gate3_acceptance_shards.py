@@ -410,13 +410,18 @@ def aggregate_shard_reports(
         }
 
     inference_pass = bool(coverage_pass and false_action_pass and integrity_pass)
-    all_usefulness = all(item["positive_value_demonstrated"] for item in usefulness.values())
+    usefulness_positive_count = sum(
+        bool(item["positive_value_demonstrated"]) for item in usefulness.values()
+    )
+    all_usefulness = usefulness_positive_count == len(POSITIVE_SCENARIOS)
     if not inference_pass:
         verdict = "NO_GO_INFERENCE_ROBUSTNESS_NOT_VALIDATED"
+    elif usefulness_positive_count == 0:
+        verdict = "CALIBRATED_BUT_NOT_DEMONSTRABLY_USEFUL"
     elif all_usefulness:
         verdict = "INFERENCE_ROBUSTNESS_PASS_AND_SYNTHETIC_USEFULNESS_DEMONSTRATED"
     else:
-        verdict = "CALIBRATED_BUT_NOT_DEMONSTRABLY_USEFUL_ACROSS_ALL_FOUR_MECHANISMS"
+        verdict = "CALIBRATED_WITH_PARTIAL_SYNTHETIC_USEFULNESS_EVIDENCE"
 
     result = {
         "protocol": "phase3_gate3_candidate_b_acceptance_v0_2",
@@ -452,6 +457,7 @@ def aggregate_shard_reports(
             "G3-C_integrity": bool(integrity_pass),
             "inference_robustness_pass": inference_pass,
             "policy_usefulness_all_four_mechanisms": bool(all_usefulness),
+            "policy_usefulness_positive_mechanism_count": int(usefulness_positive_count),
         },
         "verdict": verdict,
         "integrity": {

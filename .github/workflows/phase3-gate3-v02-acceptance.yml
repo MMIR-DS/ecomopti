@@ -279,7 +279,7 @@ jobs:
               f"**Verdict:** {report['verdict']}",
               "",
               f"**Inference robustness:** {'PASS' if report['gate_results']['inference_robustness_pass'] else 'FAIL'}",
-              f"**Policy usefulness demonstrated in all four mechanisms:** {report['gate_results']['policy_usefulness_all_four_mechanisms']}",
+              f"**Policy usefulness demonstrated in {report['gate_results']['policy_usefulness_positive_mechanism_count']}/4 mechanisms**",
               "",
               "| Mechanism | Joint coverage | CP lower (FWER) | Coverage | False actions | CP upper (FWER) | False-action control |",
               "|---|---:|---:|---|---:|---:|---|",

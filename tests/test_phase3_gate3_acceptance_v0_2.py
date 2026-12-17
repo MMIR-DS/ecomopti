@@ -247,4 +247,5 @@ def test_aggregator_accepts_complete_9100_unit_synthetic_fixture():
     assert result["gate_results"]["G3-C_integrity"] is True
     assert result["gate_results"]["inference_robustness_pass"] is True
     assert result["gate_results"]["policy_usefulness_all_four_mechanisms"] is False
-    assert result["verdict"] == "CALIBRATED_BUT_NOT_DEMONSTRABLY_USEFUL_ACROSS_ALL_FOUR_MECHANISMS"
+    assert result["verdict"] == "CALIBRATED_BUT_NOT_DEMONSTRABLY_USEFUL"
+    assert result["gate_results"]["policy_usefulness_positive_mechanism_count"] == 0
