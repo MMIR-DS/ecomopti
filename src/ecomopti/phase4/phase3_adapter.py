@@ -7,6 +7,7 @@ outcomes or expose simulator truth to the optimizer.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -22,6 +23,34 @@ class Phase34ArtifactError(ValueError):
     """Raised when Phase 3 predictions cannot form a valid Phase 4 artifact."""
 
 
+def _validate_simulator_manifest(simulator_manifest: dict) -> None:
+    """Require evidence that p0 is an observed-X six-month synthetic baseline."""
+    if not isinstance(simulator_manifest, dict):
+        raise Phase34ArtifactError("simulator_manifest is required to verify baseline-risk provenance")
+    outcome = simulator_manifest.get("outcome", {})
+    if (
+        outcome.get("estimand") != ESTIMAND
+        or outcome.get("horizon_months") != HORIZON_MONTHS
+        or outcome.get("type") != "static_binary"
+        or outcome.get("survival_time_model") is not False
+    ):
+        raise Phase34ArtifactError("simulator manifest must declare the six-month static binary churn estimand")
+    config = simulator_manifest.get("config", {})
+    if config.get("assignment_regime") == "latent_confounding":
+        raise Phase34ArtifactError(
+            "Phase 4 requires p0(X); latent-U conditional baseline risk cannot be used as observed-X p0"
+        )
+    baseline = simulator_manifest.get("baseline_risk", {})
+    if baseline.get("design") != "generic_synthetic":
+        raise Phase34ArtifactError("Phase 4 requires the approved generic synthetic baseline-risk design")
+    if baseline.get("conditioning") != "X" or baseline.get("observed_x_only") is not True:
+        raise Phase34ArtifactError(
+            "Phase 4 requires p0(X); latent-U conditional baseline risk cannot be used as observed-X p0"
+        )
+    if baseline.get("historical_churn_calibration") is not False:
+        raise Phase34ArtifactError("historical churn calibration is not part of the approved baseline-risk design")
+
+
 def build_estimated_prediction_artifact(
     scenario_frame: pd.DataFrame,
     estimated_tau,
@@ -29,14 +58,17 @@ def build_estimated_prediction_artifact(
     split: str,
     source_commit: str,
     model_name: str,
+    simulator_manifest: Optional[dict] = None,
     model_version: str = "phase3-meta-learner-v1",
 ) -> pd.DataFrame:
-    """Create ID-keyed p0/p1 inputs using true synthetic p0 and estimated tau.
+    """Create ID-keyed p0/p1 inputs using verified observed-X synthetic p0.
 
-    Sign convention: tau_hat = E[Y(1)-Y(0)|X], with Y=1 meaning churn.
+    A simulator manifest is mandatory: latent-U conditional p0 cannot be passed
+    off as p0(X). Sign convention: tau_hat = E[Y(1)-Y(0)|X], with Y=1 meaning churn.
     Therefore p1_hat = p0 + tau_hat; negative tau_hat is beneficial.
     Values outside [0, 1] are rejected, never clipped.
     """
+    _validate_simulator_manifest(simulator_manifest)
     if not isinstance(scenario_frame, pd.DataFrame) or scenario_frame.empty:
         raise Phase34ArtifactError("scenario_frame must be a non-empty DataFrame")
     if split not in {"train", "val", "test"}:

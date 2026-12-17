@@ -7,9 +7,33 @@ import pytest
 
 from ecomopti.phase3.portfolio.phase4_adapter import (
     Phase34ArtifactError,
-    build_estimated_prediction_artifact,
+    build_estimated_prediction_artifact as _build_estimated_prediction_artifact,
 )
 from ecomopti.phase4 import estimated
+
+
+def _simulator_manifest(regime="randomized"):
+    latent = regime == "latent_confounding"
+    return {
+        "outcome": {
+            "estimand": "six_month_churn_probability",
+            "type": "static_binary",
+            "horizon_months": 6,
+            "survival_time_model": False,
+        },
+        "baseline_risk": {
+            "design": "generic_synthetic",
+            "conditioning": "X_and_hidden_U" if latent else "X",
+            "observed_x_only": not latent,
+            "historical_churn_calibration": False,
+        },
+        "config": {"assignment_regime": regime},
+    }
+
+
+def build_estimated_prediction_artifact(*args, **kwargs):
+    kwargs.setdefault("simulator_manifest", _simulator_manifest())
+    return _build_estimated_prediction_artifact(*args, **kwargs)
 
 
 def _scenario():
@@ -157,3 +181,45 @@ def test_estimated_loader_uses_the_supplied_validation_snapshot(tmp_path, monkey
         estimated.load_estimated_economic_population(
             str(artifact_path), "val", margin_rate=0.25, base_customers=mismatched
         )
+
+
+
+def test_adapter_rejects_horizon_mismatch_and_latent_u_baseline():
+    with pytest.raises(Phase34ArtifactError, match="six-month static binary"):
+        _build_estimated_prediction_artifact(
+            _scenario(), [-0.10, 0.05, 0.00], split="val",
+            source_commit="abc123", model_name="S-Learner",
+            simulator_manifest={
+                **_simulator_manifest(),
+                "outcome": {
+                    "estimand": "six_month_churn_probability",
+                    "type": "static_binary",
+                    "horizon_months": 12,
+                    "survival_time_model": False,
+                },
+            },
+        )
+
+    with pytest.raises(Phase34ArtifactError, match="latent-U conditional"):
+        _build_estimated_prediction_artifact(
+            _scenario(), [-0.10, 0.05, 0.00], split="val",
+            source_commit="abc123", model_name="S-Learner",
+            simulator_manifest=_simulator_manifest("latent_confounding"),
+        )
+
+
+def test_adapter_requires_manifest_and_preserves_canonical_sign():
+    with pytest.raises(Phase34ArtifactError, match="simulator_manifest is required"):
+        _build_estimated_prediction_artifact(
+            _scenario(), [-0.10, 0.05, 0.00], split="val",
+            source_commit="abc123", model_name="S-Learner",
+        )
+    artifact = build_estimated_prediction_artifact(
+        _scenario(), [-0.10, 0.05, 0.00], split="val",
+        source_commit="abc123", model_name="S-Learner",
+    )
+    np.testing.assert_allclose(
+        artifact["treated_churn_probability"] - artifact["base_churn_probability"],
+        [-0.10, 0.05, 0.00],
+    )
+    assert artifact["horizon_months"].eq(6).all()

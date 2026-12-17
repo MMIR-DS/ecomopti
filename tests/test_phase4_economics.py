@@ -164,3 +164,31 @@ def test_break_even_and_positive_net_value_eligibility_are_explicit():
     assert summary["positive_net_value_eligible_share"] == pytest.approx(1 / 3)
     assert summary["break_even_churn_reduction_median"] == pytest.approx(5 / 240)
     assert summary["interpretation"].startswith("Synthetic per-customer hurdle")
+
+
+
+def test_economic_proxy_is_explicitly_synthetic_and_not_observed_profit_or_clv():
+    result = compute_synthetic_economics(_customers(), margin_rate=0.25)
+    assert result.attrs["horizon_months"] == 6
+    assert result.attrs["observed_profit_or_clv"] is False
+    assert "churn timing is not modeled" in result.attrs["economic_interpretation"]
+    summary = summarize_synthetic_eligibility(result)
+    assert "not observed profit, CLV, or ROI" in summary["interpretation"]
+
+
+def test_zero_effect_with_positive_cost_has_negative_net_value():
+    data = _customers().iloc[[1]].copy()
+    data[TREATED_CHURN] = data[BASE_CHURN]
+    result = compute_synthetic_economics(data, margin_rate=0.25)
+    assert result.loc[result.index[0], EXPECTED_NET_VALUE] == pytest.approx(-5.0)
+
+
+def test_harmful_effect_always_reduces_net_value_relative_to_zero_effect():
+    data = _customers().iloc[[0]].copy()
+    null_data = data.copy()
+    null_data[TREATED_CHURN] = null_data[BASE_CHURN]
+    harmful = data.copy()
+    harmful[TREATED_CHURN] = harmful[BASE_CHURN] + 0.05
+    null_value = compute_synthetic_economics(null_data, margin_rate=0.25)[EXPECTED_NET_VALUE].iloc[0]
+    harmful_value = compute_synthetic_economics(harmful, margin_rate=0.25)[EXPECTED_NET_VALUE].iloc[0]
+    assert harmful_value < null_value

@@ -1,0 +1,135 @@
+name: Phase 3 development-only tuning feasibility
+
+on:
+  push:
+    branches:
+      - research/phase3-hyperparameter-tuning-v1
+    paths:
+      - scripts/run_phase3_tuning_v1.py
+      - src/ecomopti/phase3/research/tuning_v1.py
+      - src/ecomopti/phase3/research/estimators.py
+      - src/ecomopti/phase3/research/cross_family_benchmark_v1.py
+      - src/ecomopti/phase3/research/simulator_v1.py
+      - src/ecomopti/phase3/research/scenario_registry_v1.py
+      - .github/workflows/phase3-tuning-feasibility.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase3-tuning-feasibility-v1
+  cancel-in-progress: false
+
+jobs:
+  tuning-smoke:
+    name: Run development-only tuning feasibility smoke
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Generate Phase 1 development covariates
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+
+      - name: Run bounded tuning smoke (one data seed, two candidates per learner)
+        env:
+          PYTHONPATH: src
+        run: python scripts/run_phase3_tuning_v1.py --smoke
+
+      - name: Verify evidence boundaries and baseline completion
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("reports/phase3/hyperparameter_tuning_v1/tuning_report.json")
+          report = json.loads(path.read_text(encoding="utf-8"))
+          assert report["status"] == "development_only_tuning_search"
+          assert report["validation_generated"] is False
+          assert report["validation_evaluated"] is False
+          assert report["locked_test_generated"] is False
+          assert report["locked_test_evaluated"] is False
+          assert report["oracle_training_leakage"] is False
+          assert report["prediction_frozen_before_oracle_read"] is True
+          assert report["candidate_budget_per_learner"] == 2
+          assert len(report["trials"]) == 10
+
+          baseline = {
+              trial["learner"]: trial
+              for trial in report["trials"]
+              if trial["candidate_role"] == "fixed_baseline"
+          }
+          assert set(baseline) == {"s", "t", "x", "r", "dr"}
+          for learner, trial in baseline.items():
+              assert trial["failure"] is None, (learner, trial["failure"])
+              assert trial["successful_fold_count"] == trial["expected_fold_count"] == 6
+
+          successful_search_candidates = sum(
+              trial["candidate_role"] == "random_search_candidate"
+              and trial["failure"] is None
+              for trial in report["trials"]
+          )
+          print(json.dumps({
+              "status": report["status"],
+              "learners": report["learner_kinds"],
+              "trials": len(report["trials"]),
+              "successful_search_candidates": successful_search_candidates,
+              "development_folds_per_trial": 6,
+              "validation_generated": report["validation_generated"],
+              "locked_test_generated": report["locked_test_generated"],
+          }, indent=2))
+          PY
+
+      - name: Add tuning smoke summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path("reports/phase3/hyperparameter_tuning_v1/tuning_report.json")
+          if not path.is_file():
+              print("No tuning report was produced.")
+              raise SystemExit(0)
+          report = json.loads(path.read_text(encoding="utf-8"))
+          lines = [
+              "## Phase 3 development-only tuning feasibility",
+              "",
+              "**Smoke run only; not confirmatory and not a learner-selection recommendation.**",
+              "",
+              f"- Trial count: {len(report['trials'])}",
+              f"- Learners: {', '.join(report['learner_kinds'])}",
+              f"- Data seeds: {len(report['data_seeds'])}",
+              f"- Validation generated/evaluated: {report['validation_generated']}/{report['validation_evaluated']}",
+              f"- Locked test generated/evaluated: {report['locked_test_generated']}/{report['locked_test_evaluated']}",
+          ]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+
+      - name: Upload tuning report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phase3-development-tuning-feasibility-v1
+          path: reports/phase3/hyperparameter_tuning_v1/
+          if-no-files-found: warn
+          retention-days: 14

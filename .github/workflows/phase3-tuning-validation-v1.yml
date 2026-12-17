@@ -1,0 +1,133 @@
+name: Phase 3 frozen validation mechanism diagnostic
+
+on:
+  push:
+    branches:
+      - research/phase3-hyperparameter-tuning-v1
+    paths:
+      - configs/phase3_tuning_selected_v1.json
+      - scripts/run_phase3_tuning_validation_v1.py
+      - src/ecomopti/phase3/research/cross_family_benchmark_v1.py
+      - src/ecomopti/phase3/research/estimators.py
+      - src/ecomopti/phase3/research/simulator_v1.py
+      - src/ecomopti/phase3/research/scenario_registry_v1.py
+      - .github/workflows/phase3-tuning-validation-v1.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase3-frozen-validation-diagnostic-v1
+  cancel-in-progress: false
+
+jobs:
+  frozen-validation:
+    name: Run paired baseline-versus-tuned validation diagnostic
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Generate Phase 1 covariate splits
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+
+      - name: Run frozen baseline-versus-tuned validation comparison
+        env:
+          PYTHONPATH: src
+        run: |
+          python scripts/run_phase3_tuning_validation_v1.py             --output reports/phase3/hyperparameter_tuning_v1/validation_comparison.json
+
+      - name: Verify validation boundary and paired draws
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("reports/phase3/hyperparameter_tuning_v1/validation_comparison.json")
+          report = json.loads(path.read_text(encoding="utf-8"))
+          assert report["status"] == "one_time_frozen_validation_mechanism_diagnostic"
+          assert report["decision_grade"] is False
+          assert report["confirmatory"] is False
+          assert report["acceptance_thresholds_frozen"] is False
+          assert report["model_selection_performed"] is False
+          assert report["hyperparameter_tuning_performed"] is False
+          assert report["locked_test_generated"] is False
+          assert report["locked_test_evaluated"] is False
+          assert report["oracle_training_leakage"] is False
+          assert report["prediction_frozen_before_oracle_read"] is True
+          assert report["comparison"]["paired_generation_verified"] is True
+          rows = report["comparison"]["scenario_learner_results"]
+          assert len(rows) == 10
+          assert {row["scenario"] for row in rows} == {
+              "val_poor_overlap_sparse",
+              "val_nonlinear_piecewise_harm",
+          }
+          assert {row["learner"] for row in rows} == {"s", "t", "x", "r", "dr"}
+          assert report["baseline_report"]["locked_test_generated"] is False
+          assert report["tuned_report"]["locked_test_generated"] is False
+          print("Frozen validation comparison passed all evidence-boundary assertions.")
+          PY
+
+      - name: Add validation diagnostic summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path("reports/phase3/hyperparameter_tuning_v1/validation_comparison.json")
+          if not path.is_file():
+              print("No validation report was produced.")
+              raise SystemExit(0)
+          report = json.loads(path.read_text(encoding="utf-8"))
+          lines = [
+              "## Frozen Phase 3 validation mechanism diagnostic",
+              "",
+              "**One-time exploratory diagnostic only; not confirmatory or decision-grade.**",
+              "",
+              f"- Validation mechanisms: {report['baseline_report']['validation_scenario_ids']}",
+              f"- Data/model seeds: {report['data_seed']} / {report['model_seed']}",
+              f"- Paired scenario/learner comparisons: {len(report['comparison']['scenario_learner_results'])}",
+              "- Locked-test generated/evaluated: false/false",
+              "",
+              "| Scenario | Learner | Baseline PEHE | Tuned PEHE | Δ PEHE | Baseline net value | Tuned net value |",
+              "|---|---|---:|---:|---:|---:|---:|",
+          ]
+          for row in report["comparison"]["scenario_learner_results"]:
+              lines.append(
+                  f"| {row['scenario']} | {row['learner']} | "
+                  f"{row['baseline_pehe']:.6f} | {row['tuned_pehe']:.6f} | "
+                  f"{row['delta_pehe_tuned_minus_baseline']:+.6f} | "
+                  f"{row['baseline_policy_net_value_total']:.2f} | "
+                  f"{row['tuned_policy_net_value_total']:.2f} |"
+              )
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+
+      - name: Upload validation comparison report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phase3-frozen-validation-diagnostic-v1
+          path: reports/phase3/hyperparameter_tuning_v1/
+          if-no-files-found: warn
+          retention-days: 14

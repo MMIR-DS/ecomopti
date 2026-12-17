@@ -1,0 +1,162 @@
+{
+  "protocol": "phase3_gate2_v2_frozen_acceptance_candidate_b_v1",
+  "protocol_version": "1.0.0",
+  "selected_candidate": "candidate_b_conditional_moments",
+  "selection_source_commit": "230b3130f60d11e74e319166ad90a5917bd36470",
+  "selection_workflow_run": 49999693975,
+  "acceptance_partition": {
+    "replicate_start_inclusive": 1850,
+    "replicate_stop_exclusive": 3150,
+    "replicates_per_mechanism": 1300,
+    "mechanisms": [
+      "dev_randomized_null",
+      "dev_randomized_constant",
+      "dev_randomized_smooth",
+      "dev_observed_null",
+      "dev_observed_constant",
+      "dev_observed_smooth"
+    ],
+    "total_mechanism_replicate_units": 7800
+  },
+  "inference": {
+    "residual_moment_models": "5-fold shuffled KFold; training-only out-of-fold AIPW residuals; separate HistGradientBoostingRegressor models for conditional residual mean and second moment",
+    "moment_model_params": {
+      "learning_rate": 0.06,
+      "max_iter": 100,
+      "max_leaf_nodes": 15,
+      "min_samples_leaf": 30,
+      "l2_regularization": 1,
+      "early_stopping": false
+    },
+    "nuisance_model_params": {
+      "learning_rate": 0.06,
+      "max_iter": 100,
+      "max_leaf_nodes": 15,
+      "min_samples_leaf": 20,
+      "l2_regularization": 1,
+      "early_stopping": false
+    },
+    "variance": "vhat_i = max(M2hat_R(X_i) - muhat_R(X_i)^2, 0)",
+    "standard_error": "SE_k^2 = V^2 / n^2 * sum_i(w_ik^2 * vhat_i)",
+    "interval": "one-sided 95% Student-t with df n-1; Bonferroni across five nonzero policies (0.99 per-policy quantile)",
+    "selector": "choose largest candidate-B lower confidence bound; abstain unless maximum lower bound is strictly positive",
+    "bootstrap": "not used; wild-bootstrap draws = 0"
+  },
+  "experiment": {
+    "root_seed": 20261215,
+    "covariate_split_seed": 20261215,
+    "evaluation_seed_stream_id": 2,
+    "training_seed_streams": {
+      "training": 0,
+      "calibration": 2,
+      "nuisance": 3,
+      "moment_model": 300,
+      "learner_random_state_base": 100
+    },
+    "outcome_horizon_months": 6,
+    "baseline_risk_design": "generic",
+    "economic_scope": "separate treatment value and treatment cost",
+    "policy_family": [
+      "s",
+      "t",
+      "x",
+      "r",
+      "dr"
+    ],
+    "capacity_fraction": 0.1,
+    "no_action_policy": "exact zero value and lower bound",
+    "confidence_level": 0.95
+  },
+  "acceptance_gates": {
+    "joint_coverage": {
+      "per_mechanism": 6,
+      "one_sided_clopper_pearson_confidence": 0.95,
+      "lower_limit_minimum": 0.9,
+      "minimum_successes": 1189
+    },
+    "exact_null_false_action": {
+      "per_mechanism": 2,
+      "one_sided_clopper_pearson_confidence": 0.95,
+      "upper_limit_maximum": 0.05,
+      "maximum_false_actions": 51
+    },
+    "g2c_integrity": "all source/input/runtime/partition/seed/disjointness/no-leakage/locked-boundary checks must pass",
+    "intersection_union": "every one of the eight statistical components and G2-C must pass separately; no pooling"
+  },
+  "selection_input_hashes": {
+    "candidate_variance_module_sha256": "172f887e0adaf14afc91e7546042f2255b11501acc426f66fdc7a646150e7fcb",
+    "base_policy_module_sha256": "d2cdf59e64db64b4ff7f90cd9fab1fe5c0ea768c844a0e4ddc46d439f88ab4dd",
+    "selection_runner_module_sha256": "5028fea3ca0ff567c84a8dc53bdd7ca9cb39d24447175cde8143573b50f5fedc",
+    "selected_config_sha256": "386c3f08a6a1e94d131748d0588ba7578b62f694416e1553bb205702c953e1a8",
+    "covariates_sha256": "cb051b0e83076c88ab498926da1a1861f5280ab4b05aff1176189cb8bf0b46c4",
+    "evaluation_covariates_sha256": "d5665914258d5a8e8397fdebb04a5913cceb77ab3c1df1ece193f6b5fa3df100",
+    "training_covariates_sha256": "23c2f9fce428ef8a6bada0bb4ec4018386a42f1ec8810ed9fc33858cd290cc44",
+    "nested_diagnostic_module_sha256": "e98abaf274c00afa5d27243fd9586cc2815096fec159c5315538c3478df539e8",
+    "scenario_registry_module_sha256": "cda890443c32fa68a8ab16a04091876ef4622a1437c72bfad022e9761d7329d6",
+    "simulator_module_sha256": "fa49c8bb579805650f23ff9098bcb527247257fbca8d30719acb120d183b8cd1"
+  },
+  "runtime_contract": {
+    "python": "3.11.18",
+    "numpy": "1.26.4",
+    "pandas": "2.2.3",
+    "scipy": "1.13.1",
+    "scikit_learn": "1.5.2",
+    "platform": "Linux x86_64, glibc 2.35; normalize only ephemeral Ubuntu Azure kernel build ID",
+    "blas_openmp": [
+      {
+        "user_api": "blas",
+        "internal_api": "openblas",
+        "version": "0.3.23.dev",
+        "architecture": "Haswell",
+        "num_threads": 1,
+        "threading_layer": "pthreads"
+      },
+      {
+        "user_api": "blas",
+        "internal_api": "openblas",
+        "version": "0.3.27",
+        "architecture": "Haswell",
+        "num_threads": 1,
+        "threading_layer": "pthreads"
+      },
+      {
+        "user_api": "openmp",
+        "internal_api": "openmp",
+        "prefix": "libgomp",
+        "num_threads": 1
+      }
+    ],
+    "env": {
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "NUMEXPR_NUM_THREADS": "1",
+      "OPENBLAS_CORETYPE": "Haswell",
+      "PYTHONHASHSEED": "0"
+    }
+  },
+  "power_analysis": {
+    "coverage_pass_probability_at_true_92_percent": 0.7801524819,
+    "coverage_pass_probability_at_true_94_percent": 0.9998942612,
+    "false_action_pass_probability_at_true_5_percent": 0.0392072751,
+    "false_action_pass_probability_at_true_4_percent": 0.4804258417,
+    "false_action_pass_probability_at_true_3_percent": 0.9752014776,
+    "false_action_pass_probability_at_true_2_5_percent": 0.999156889,
+    "plug_in_observed_selection_rates": {
+      "randomized_null_false_action": "24/1300 (1.846%)",
+      "observed_null_false_action": "38/1300 (2.923%)"
+    },
+    "plug_in_acceptance_pass_probability_at_selection_rates": {
+      "randomized_null": 0.9999996328,
+      "observed_null": 0.9836404391,
+      "joint_if_independent": 0.9836400779
+    },
+    "assumptions": "Binomial mechanism-specific replicate counts; joint false-action probability assumes independence across the two null-mechanism counts. Plug-in calculations use noisy development estimates and are planning diagnostics, not guarantees."
+  },
+  "boundary": {
+    "acceptance_indices_accessed_before_freeze": false,
+    "locked_mechanisms_accessed": false,
+    "real_customer_targeting_authorized": false,
+    "merge_authorized": false
+  }
+}

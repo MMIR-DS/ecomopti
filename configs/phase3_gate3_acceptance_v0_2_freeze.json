@@ -1,0 +1,79 @@
+{
+  "protocol": "phase3_gate3_candidate_b_acceptance_v0_2",
+  "protocol_version": "0.2.0",
+  "status": "FROZEN",
+  "frozen_at": "2026-12-17",
+  "frozen_code_commit_sha": "7e5e3aebdc97116ab35c87173d3d45050471128a",
+  "root_seed": 20261218,
+  "primary_scenario_ids": [
+    "dev_randomized_null",
+    "dev_randomized_constant",
+    "dev_randomized_smooth",
+    "dev_observed_null",
+    "dev_observed_constant",
+    "dev_observed_smooth",
+    "gate3_nonlinear_observed_confounding_exact_null"
+  ],
+  "replicates_per_scenario": 1300,
+  "shard_size": 100,
+  "expected_shards": 91,
+  "expected_primary_units": 9100,
+  "candidate": "candidate_b_conditional_moments_frozen_at_gate2_v2",
+  "decision_grade": false,
+  "real_customer_targeting_authorized": false,
+  "gate2_acceptance_data_access": false,
+  "gate4_blind_holdout_access": false,
+  "secondary_stress_scenarios_included": false,
+  "no_optional_stopping_or_seed_replacement": true,
+  "coverage_family": {
+    "size": 7,
+    "family_alpha": 0.05,
+    "one_sided_clopper_pearson_lower_minimum": 0.9,
+    "minimum_successes_per_mechanism": 1197
+  },
+  "false_action_family": {
+    "size": 3,
+    "family_alpha": 0.05,
+    "one_sided_clopper_pearson_upper_maximum": 0.05,
+    "maximum_false_actions_per_mechanism": 48
+  },
+  "policy_usefulness_family": {
+    "size": 4,
+    "family_alpha": 0.05,
+    "test": "One-sided Student-t test of mean selected simulator-truth net value per eligible customer > 0",
+    "multiplicity": "Holm-adjusted p-values",
+    "continuous_metrics": "Replicate mean, SD, Monte Carlo SE, two-sided 95% t interval",
+    "selected_net_value_lower_bound": "Ordinary one-sided 95% Monte Carlo t lower bound",
+    "no_action_rate_interval": "Two-sided 95% exact Clopper-Pearson interval",
+    "partial_usefulness_reporting": true
+  },
+  "seed_namespace": {
+    "root_seed": 20261218,
+    "derivation": "NumPy SeedSequence(root_seed, scenario_index, replicate_index, stream_id)",
+    "streams": {
+      "training": 101,
+      "calibration": 102,
+      "nuisance": 103,
+      "moment_model": 104,
+      "evaluation": 110,
+      "learner_random_state_base": 120
+    }
+  },
+  "execution": {
+    "workflow": ".github/workflows/phase3-gate3-v02-acceptance.yml",
+    "trigger": "Push adding this freeze manifest on research/phase3-gate3-robustness",
+    "max_parallel_shards": 20,
+    "shard_timeout_minutes": 360,
+    "python_version": "3.11",
+    "scipy_version": "1.13.1"
+  },
+  "file_hashes": {
+    "protocol_document_sha256": "f254ea0c42027d992ee737e4d8e3c9b67850bd37bc4dff96a71c335c1dcbde48",
+    "acceptance_helper_sha256": "809677346fb0abac74f0ce1ad1ade1bc16fd3c276a671082523e7087e30e3cb6",
+    "acceptance_runner_sha256": "9d899b2caf71bfeecec8b7a7dda895fca1a1bfdfc21c01919511069cf9cb20d4",
+    "acceptance_aggregator_sha256": "fa4e8a583ba2df93486cd40002792c90b6cc29eef150a18fc084e9daf43f398e",
+    "acceptance_workflow_sha256": "00aab72e047573ea6a6b54f2fa6a6d34f881b7b670088bbdda4b4103994abbdc",
+    "gate2_freeze_manifest_sha256": "b3ec761585631652fa0fdc710cdf5e4a0ab4f507e2039dbb3abe9a7184f59a9e",
+    "selected_config_sha256": "d775e6a8944416a6c18e9c99cbb33c54e768d0ccba0ba55ae910f5dbbc800898"
+  }
+}

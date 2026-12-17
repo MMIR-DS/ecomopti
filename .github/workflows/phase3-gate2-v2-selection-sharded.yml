@@ -1,0 +1,250 @@
+name: Gate 2 v2 parallel development method-selection screen
+
+on:
+  push:
+    branches:
+      - research/phase3-gate2-v2-inference
+    paths:
+      - .github/workflows/phase3-gate2-v2-selection-sharded.yml
+      - scripts/run_phase3_gate2_v2_selection_screen.py
+      - scripts/aggregate_phase3_gate2_v2_selection_shards.py
+      - src/ecomopti/phase3/research/gate2_v2_variance.py
+      - src/ecomopti/phase3/research/abstention_policy_v1.py
+      - src/ecomopti/phase3/research/nested_training_eval_gate2_v2_benchmark.py
+      - src/ecomopti/phase3/research/scenario_registry_v1.py
+      - src/ecomopti/phase3/research/simulator_v1.py
+      - configs/phase3_tuning_selected_v1.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate2-v2-parallel-selection-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  selection-shards:
+    name: ${{ matrix.scenario }} / reps ${{ matrix.replicate_start }}–${{ matrix.replicate_start }}+99
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        scenario:
+          - dev_randomized_null
+          - dev_randomized_constant
+          - dev_randomized_smooth
+          - dev_observed_null
+          - dev_observed_constant
+          - dev_observed_smooth
+        replicate_start:
+          - 550
+          - 650
+          - 750
+          - 850
+          - 950
+          - 1050
+          - 1150
+          - 1250
+          - 1350
+          - 1450
+          - 1550
+          - 1650
+          - 1750
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      OPENBLAS_CORETYPE: "Haswell"
+      PYTHONHASHSEED: "0"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install project and research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r src/ecomopti/phase2/requirements.txt
+          python -m pip install -r requirements-dev.txt
+
+      - name: Generate deterministic Phase 1 covariate population
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+
+      - name: Verify frozen learner configuration
+        run: |
+          test -s configs/phase3_tuning_selected_v1.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path("configs/phase3_tuning_selected_v1.json").read_text())
+          assert config["confirmatory"] is False
+          assert config["decision_grade"] is False
+          PY
+
+      - name: Run one deterministic development shard
+        env:
+          PYTHONPATH: src
+        run: |
+          start="${{ matrix.replicate_start }}"
+          stop=$((start + 100))
+          if [ "$stop" -gt 1850 ]; then stop=1850; fi
+          output="reports/phase3/gate2_v2_selection_shards/${{ matrix.scenario }}-$start/report.json"
+          python scripts/run_phase3_gate2_v2_selection_screen.py \
+            --covariates-csv data/splits/train.csv \
+            --selected-config configs/phase3_tuning_selected_v1.json \
+            --scenario-id "${{ matrix.scenario }}" \
+            --replicate-start "$start" \
+            --replicate-stop "$stop" \
+            --output "$output"
+
+      - name: Verify shard boundary
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          SCENARIO_ID: ${{ matrix.scenario }}
+          REPLICATE_START: ${{ matrix.replicate_start }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          start = int(os.environ["REPLICATE_START"])
+          stop = min(start + 100, 1850)
+          path = Path(f"reports/phase3/gate2_v2_selection_shards/{os.environ['SCENARIO_ID']}-{start}/report.json")
+          report = json.loads(path.read_text())
+          assert report["status"] == "development_method_selection_shard_complete"
+          assert report["source_commit_sha"] == os.environ["EXPECTED_SHA"]
+          assert report["design"]["development_scenario_ids"] == [os.environ["SCENARIO_ID"]]
+          assert report["design"]["replicate_indices"] == [start, stop - 1]
+          assert report["design"]["training_replicates_per_mechanism"] == stop - start
+          assert len(report["replicate_results"]) == stop - start
+          assert all(row["bootstrap_draws"] == 9999 for row in report["replicate_results"])
+          assert report["acceptance_indices_accessed"] is False
+          assert report["locked_mechanisms_accessed"] is False
+          assert report["validation_generated"] is False
+          assert report["locked_test_generated"] is False
+          PY
+
+      - name: Upload immutable selection shard
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gate2-v2-shard-${{ matrix.scenario }}-${{ matrix.replicate_start }}
+          path: reports/phase3/gate2_v2_selection_shards/${{ matrix.scenario }}-${{ matrix.replicate_start }}/report.json
+          if-no-files-found: error
+          retention-days: 30
+
+  aggregate-selection-screen:
+    name: Validate and aggregate all 7,800 development units
+    needs: selection-shards
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      OPENBLAS_CORETYPE: "Haswell"
+      PYTHONHASHSEED: "0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install project and research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r src/ecomopti/phase2/requirements.txt
+          python -m pip install -r requirements-dev.txt
+
+      - name: Download all immutable shard reports
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: gate2-v2-shard-*
+          path: reports/phase3/gate2_v2_selection_shards
+          merge-multiple: false
+
+      - name: Aggregate and validate the full registered screen
+        env:
+          PYTHONPATH: src
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          python scripts/aggregate_phase3_gate2_v2_selection_shards.py \
+            --shards-dir reports/phase3/gate2_v2_selection_shards \
+            --expected-source-commit "$EXPECTED_SHA" \
+            --output reports/phase3/gate2_v2_selection_screen/report.json
+
+      - name: Publish candidate-screen summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          report = json.loads(Path("reports/phase3/gate2_v2_selection_screen/report.json").read_text())
+          lines = [
+              "# Gate 2 v2 pre-registered development method-selection screen",
+              "",
+              "**Development-only; not final acceptance and not a Gate 2 pass.**",
+              "",
+              "| Candidate | All six coverage mechanisms | Both exact-null false-action screens | Eligible to advance |",
+              "|---|---|---|---|",
+          ]
+          for name, result in report["candidate_screen_summary"].items():
+              lines.append(
+                  f"| {name} | {'PASS' if result['coverage_pass_all_six_mechanisms'] else 'FAIL'} "
+                  f"| {'PASS' if result['false_action_pass_both_null_mechanisms'] else 'FAIL'} "
+                  f"| {'YES' if result['eligible_to_advance'] else 'NO'} |"
+              )
+          lines.extend([
+              "",
+              "## Per-mechanism results",
+              "",
+              "| Mechanism | Candidate | Joint coverage | CP lower 95% | Coverage | False actions | False-action screen |",
+              "|---|---|---:|---:|---|---:|---|",
+          ])
+          for scenario, summary in report["scenario_summaries"].items():
+              for candidate, result in summary["candidates"].items():
+                  coverage = f"{result['joint_coverage_count']}/1300 ({result['joint_coverage_rate']:.1%})"
+                  lower = f"{result['joint_coverage_cp_lower_95']:.4f}"
+                  false_count = "—" if result["exact_null_false_action_count"] is None else str(result["exact_null_false_action_count"])
+                  false_status = "—" if result["exact_null_false_action_pass"] is None else ("PASS" if result["exact_null_false_action_pass"] else "FAIL")
+                  lines.append(f"| {scenario} | {candidate} | {coverage} | {lower} | {'PASS' if result['joint_coverage_pass'] else 'FAIL'} | {false_count} | {false_status} |")
+          lines.extend([
+              "",
+              f"- Replicate units: {report['integrity']['replicate_units']}; shards: {report['aggregation']['observed_shards']}.",
+              "- Development partition only: indices 550–1849. Acceptance indices 1850–3149 and all locked mechanisms remain untouched.",
+              "- Passing makes a candidate eligible for method freeze and a separately reserved acceptance study only; it does not authorize real-customer targeting.",
+          ])
+          summary = "\n".join(lines) + "\n"
+          print(summary)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write(summary)
+          Path("reports/phase3/gate2_v2_selection_screen/summary.md").write_text(summary, encoding="utf-8")
+          PY
+
+      - name: Upload aggregated Gate 2 v2 method-selection evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gate2-v2-method-selection-screen-sharded
+          path: reports/phase3/gate2_v2_selection_screen/
+          if-no-files-found: error
+          retention-days: 30

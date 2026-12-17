@@ -1,0 +1,62 @@
+name: Phase 3 Gate 3 DGP Characterization
+
+on:
+  push:
+    branches:
+      - research/phase3-gate3-robustness
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/phase3-gate3-characterization.yml
+      - scripts/run_phase3_gate3_inference_pilot.py
+      - tests/test_phase3_gate3_inference_pilot.py
+      - docs/phase3_gate3_candidate_b_inference_pilot_v0_1.md
+      - src/ecomopti/phase3/research/gate3_protocol_v1.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase3-gate3-characterization-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  characterization:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-dev.txt
+      - name: Run Gate 3 protocol tests
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q tests/test_phase3_gate3_protocol_v1.py
+      - name: Run exploratory DGP characterization
+        env:
+          PYTHONPATH: src
+        run: |
+          python scripts/run_phase3_gate3_characterization.py \
+            --covariates-csv data/raw/telco.csv \
+            --output reports/phase3/gate3_characterization_v1/report.json
+      - name: Upload characterization report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phase3-gate3-dgp-characterization
+          path: reports/phase3/gate3_characterization_v1/report.json
+          if-no-files-found: error
+          retention-days: 30
