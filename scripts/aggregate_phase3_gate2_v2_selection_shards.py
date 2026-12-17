@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from run_phase3_gate2_v2_selection_screen import (
@@ -22,6 +23,17 @@ EXPECTED_SCENARIOS = (
     "dev_observed_smooth",
 )
 SHARD_SIZE = 100
+
+
+def _normalized_runtime(runtime: dict) -> dict:
+    """Normalize ephemeral Azure kernel build IDs, retaining reproducibility-relevant runtime fields."""
+    normalized = dict(runtime)
+    platform_value = normalized.get("platform")
+    if isinstance(platform_value, str):
+        normalized["platform"] = re.sub(
+            r"^(Linux)-\\d+(?:\\.\\d+)*-\\d+-azure-", r"\\1-", platform_value
+        )
+    return normalized
 
 
 def expected_shard_ranges() -> tuple[tuple[int, int], ...]:
