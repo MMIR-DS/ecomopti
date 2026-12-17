@@ -458,6 +458,7 @@ def run_acceptance_study(
         "acceptance_indices_accessed": True,
         "locked_mechanisms_accessed": False,
         "oracle_training_leakage": False,
+        "real_customer_targeting_authorized": False,
         "source_commit_sha": os.environ.get("GITHUB_SHA"),
         "design": {
             "root_seed": ROOT_SEED,
