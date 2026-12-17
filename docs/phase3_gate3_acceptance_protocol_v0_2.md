@@ -1,6 +1,6 @@
-# Phase 3 Gate 3 — Candidate B acceptance protocol v0.2.0 (draft)
+# Phase 3 Gate 3 — Candidate B acceptance protocol v0.2.0
 
-**Status:** Proposed protocol for review; NOT frozen and NOT authorized as a confirmatory run until the decision rules below are reviewed.
+**Status:** FROZEN for this registered synthetic acceptance study. This is not decision-grade evidence and does not authorize real-customer targeting or production use.
 **Date:** 2026-12-17
 **Candidate:** Candidate B conditional residual moments, unchanged from Gate 2 v2.
 **Base evidence:** Gate 3 inference pilot, commit `9ea4c5870145784c5c6dc2db4537ec1000a685e4`, 16 scenarios × 100 replicates.
@@ -125,18 +125,19 @@ The acceptance execution path is implemented as a manually dispatched, sharded w
 - 7 primary mechanisms × 13 shards × 100 replicates = 91 immutable shards and 9,100 primary units.
 - Maximum parallelism: 20 shard jobs; each shard has a six-hour timeout, followed by deterministic aggregation.
 - Each shard regenerates the same Phase 1 covariate population and fails closed unless the committed freeze manifest matches the protocol ID/version, root seed, primary scenario family, replicate count, frozen Candidate B identity, and SHA-256 hashes of the protocol document, helper, runner, aggregator, workflow, Gate 2 freeze manifest, and selected learner configuration.
-- The workflow is workflow_dispatch only. It does not launch on ordinary pushes. No acceptance job should be dispatched until the freeze manifest is committed and reviewed.
+- The workflow is push-triggered only by addition of the committed freeze manifest on this research branch; ordinary pushes do not launch the study. A workflow_dispatch fallback is retained where GitHub exposes the branch workflow.
 - The aggregator requires all 91 exact shard intervals, 9,100 unique scenario/replicate units, globally unique seeds in each declared stream, identical frozen input hashes and runtime versions, and all evidence-boundary checks.
 
-Runtime planning evidence is limited: the Gate 2 v2 study processed 7,800 units in approximately 39 minutes, while the separate 1,600-unit Gate 3 pilot took approximately 22 minutes. Those workflows differ in runner implementation and parallelism; these observations are not a reliable service-level estimate. The 91-shard workflow therefore uses a conservative per-shard timeout and must report actual elapsed time and runner environment.
+Runtime planning evidence is limited: the Gate 2 v2 study processed 7,800 units in approximately 39 minutes, while the separate 1,600-unit Gate 3 pilot took approximately 22 minutes. Those workflows differ in runner implementation and parallelism; these observations are not a reliable service-level estimate. The 91-shard primary study therefore uses a conservative per-shard timeout and must report actual elapsed time and runner environment. No secondary stress scenarios are included in this confirmatory run; stress-only mechanisms remain outside the primary decision.
 
-## 10. Required review before freeze
+## 10. Freeze review record
 
-Before changing status to FROZEN and launching the acceptance workflow, review:
-1. the seven-mechanism primary family and three-null family;
-2. the exact integer Clopper–Pearson thresholds produced by the pinned runtime;
-3. Holm correction and the one-sided Monte Carlo interval implementation for the four usefulness claims;
-4. runtime/cost for 9,100 primary units plus secondary stress runs;
-5. the Gate 4 firewall and hash/seed provenance checks.
+The pre-freeze review is complete:
 
-No PR is merged by this protocol.
+1. **Scenario families:** seven identified primary coverage mechanisms and three exact-null false-action mechanisms are registered. Poor-overlap, latent-confounding, structural-non-overlap, validation, and formerly locked scenarios remain stress-only or identification-boundary diagnostics and are excluded from this acceptance study.
+2. **Exact operating thresholds:** under the repository-pinned SciPy 1.13.1, the tests confirm a minimum of 1,197/1,300 joint-coverage successes per primary mechanism (one-sided CP lower bound with Bonferroni alpha 0.05/7) and a maximum of 48/1,300 false actions per exact-null mechanism (one-sided CP upper bound with Bonferroni alpha 0.05/3).
+3. **Usefulness inference:** the one-sided Student-t tests and Holm correction across four positive-effect mechanisms are covered by unit tests. The report retains per-mechanism adjusted p-values, two-sided Monte Carlo intervals for continuous metrics, one-sided 95% lower bounds for selected net value, and exact binomial intervals for replicate-level no-action rates. Partial usefulness is reported as partial; it is not collapsed into an all-or-nothing or composite score.
+4. **Runtime and cost:** the fixed primary design is 9,100 units in 91 shards of 100, with maximum parallelism 20 and six-hour per-shard timeout. Historical Gate 2 and pilot durations are planning references only. No secondary stress run is part of this acceptance protocol.
+5. **Integrity and evidence boundaries:** runner and aggregator enforce file hashes, the separate 20261218 seed namespace, all 91 exact shard intervals, unique seeds per stream, fixed Gate 2 feature/split hashes, train/evaluation disjointness, oracle exclusion from training, no Gate 2 acceptance reuse, no validation/locked-mechanism generation, no wild bootstrap, and no Gate 4 access.
+
+The protocol is frozen only for this synthetic acceptance experiment. A statistical pass does not establish real-customer causal identification, ROI, or production readiness. No PR is merged by this protocol.

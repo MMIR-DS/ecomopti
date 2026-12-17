@@ -115,7 +115,7 @@ def _require_frozen_protocol() -> str:
     if mismatches:
         raise RuntimeError(f"Gate 3 freeze manifest does not match runner contract: {mismatches}")
     expected_files = {
-        "protocol_document_sha256": Path("docs/phase3_gate3_acceptance_protocol_v0_2_draft.md"),
+        "protocol_document_sha256": Path("docs/phase3_gate3_acceptance_protocol_v0_2.md"),
         "acceptance_helper_sha256": Path("src/ecomopti/phase3/research/gate3_acceptance_protocol_v0_2.py"),
         "acceptance_runner_sha256": Path(__file__),
         "acceptance_aggregator_sha256": Path("scripts/aggregate_phase3_gate3_acceptance_shards.py"),
