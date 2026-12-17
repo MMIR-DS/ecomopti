@@ -146,7 +146,7 @@ def run_pilot(covariates: pd.DataFrame) -> dict:
             "covariate_rows": int(len(covariates)),
             "feature_count": int(covariates.shape[1] - 1),
             "covariates_sha256": hashlib.sha256(
-                covariates.to_csv(index=False, lineterminator="\\n").encode("utf-8")
+                covariates.to_csv(index=False, lineterminator="\n").encode("utf-8")
             ).hexdigest(),
             "unique_generation_seeds": len(seed_registry),
             "expected_generation_seeds": len(SCENARIOS) * (REPLICATE_STOP - REPLICATE_START),
