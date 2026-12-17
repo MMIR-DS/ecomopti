@@ -33,7 +33,17 @@ The nested value is stale metadata. The executed v0.2.1 runner defines `ROOT_SEE
 
 The manifest's `frozen_code_commit_sha` points to `7e5e3aebdc97116ab35c87173d3d45050471128a`, the earlier v0.2.0 protocol-freeze commit. The v0.2.1 collision-free seed correction and its freeze files were committed at `7dbd09ee08978692d5455dd32386626c0fe88974`; this is the source commit recorded by the v0.2.1 acceptance workflow and shard provenance. The stale manifest field is not used by the runner's fail-closed checks. For reproducing the completed v0.2.1 study, use the execution commit `7dbd09ee08978692d5455dd32386626c0fe88974` and the exact per-file hashes in the frozen manifest.
 
-## 4. Preservation and future correction
+## 4. Stale workflow path in the frozen execution metadata
+
+The v0.2.1 freeze manifest's `execution.workflow` field points to `.github/workflows/phase3-gate3-v02-acceptance.yml`, which is the v0.2.0 workflow. This is a stale copy-forward path and does not identify the workflow that executed the v0.2.1 acceptance.
+
+The actual v0.2.1 acceptance used `.github/workflows/phase3-gate3-v021-acceptance.yml` and completed in [GitHub Actions run 50094843644](https://github.com/MMIR-DS/ecomopti/actions/runs/50094843644). The v0.2.1 workflow file is included in the freeze manifest's `file_hashes.acceptance_workflow_sha256` entry, and the completed run and shard provenance identify the v0.2.1 execution commit `7dbd09ee08978692d5455dd32386626c0fe88974`.
+
+This is a documentation/provenance-pointer inconsistency, not evidence that the v0.2.1 run used the v0.2.0 workflow. The actual workflow, run, source commit, and workflow hash are independently traceable. For reproducing the completed v0.2.1 study, use `.github/workflows/phase3-gate3-v021-acceptance.yml` and run `50094843644`; do not infer the executed workflow from the stale `execution.workflow` field.
+
+The original freeze manifest, its declared hashes, the frozen runner and aggregator, and all acceptance artifacts remain unchanged. This erratum is interpretive documentation only.
+
+## 5. Preservation and future correction
 
 Do not edit the original v0.2.1 frozen files or regenerate its acceptance artifacts. Treat this errata as the interpretive companion to the immutable study record. Any future protocol version should:
 - remove duplicated seed metadata or assert equality between all seed fields;
