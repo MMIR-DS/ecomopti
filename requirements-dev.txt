@@ -1,5 +1,5 @@
 # Shared pinned development toolchain (Python 3.9 and 3.11).
-pytest==8.4.2
+pytest==9.0.3
 pytest-cov==6.0.0
 black==25.11.0
 flake8==7.3.0
