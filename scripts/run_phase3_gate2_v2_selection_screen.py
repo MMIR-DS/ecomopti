@@ -164,8 +164,16 @@ def run_selection_screen(
     *,
     selected_config_path: Path | str,
     output_path: Path | str,
+    replicate_start: int = TRAINING_REPLICATE_START,
+    replicate_stop: int = TRAINING_REPLICATE_STOP,
+    scenario_ids: tuple[str, ...] | None = None,
 ) -> dict:
-    """Run exactly 1,300 development replicates per registered mechanism."""
+    """Run a contiguous, development-only slice of the registered screen."""
+    if not (TRAINING_REPLICATE_START <= replicate_start < replicate_stop <= TRAINING_REPLICATE_STOP):
+        raise ValueError("replicate slice must be within the registered 550-1849 selection partition")
+    replicate_count = replicate_stop - replicate_start
+    if scenario_ids is not None and not scenario_ids:
+        raise ValueError("scenario_ids must be non-empty when supplied")
     covariate_frame, feature_columns = _validate_covariates(
         covariates, "customerID"
     )
@@ -193,7 +201,14 @@ def run_selection_screen(
         active_threadpools = threadpool_info()
         X_eval = eval_frame.loc[:, feature_columns].to_numpy(dtype=float)
 
+    requested_scenarios = set(scenario_ids) if scenario_ids is not None else None
+    unknown_scenarios = requested_scenarios - {spec.scenario_id for spec in scenarios} if requested_scenarios else set()
+    if unknown_scenarios:
+        raise ValueError(f"unknown development scenarios: {sorted(unknown_scenarios)}")
+
     for scenario_index, spec in enumerate(scenarios):
+        if requested_scenarios is not None and spec.scenario_id not in requested_scenarios:
+            continue
         scenario_rows = []
         exact_null = spec.effect_regime == "exact_null"
         eval_config_for_weights = make_config(spec, seed=0)
@@ -201,7 +216,7 @@ def run_selection_screen(
             1, int(np.floor(len(X_eval) * PRIMARY_CAPACITY_FRACTION))
         )
 
-        for replicate in range(TRAINING_REPLICATE_START, TRAINING_REPLICATE_STOP):
+        for replicate in range(replicate_start, replicate_stop):
             train_seed = _derive_seed(ROOT_SEED, scenario_index, replicate, 0)
             calibration_seed = _derive_seed(ROOT_SEED, scenario_index, replicate, 2)
             nuisance_seed = _derive_seed(ROOT_SEED, scenario_index, replicate, 3)
@@ -371,7 +386,7 @@ def run_selection_screen(
             scenario_rows, spec.scenario_id, exact_null
         )
 
-    if len(used_evaluation_seeds) != 6 * N_REPLICATES:
+    if len(used_evaluation_seeds) != len(scenario_results) * replicate_count:
         raise AssertionError("unexpected number of unique selection evaluation seeds")
 
     overall = {}
@@ -425,7 +440,11 @@ def run_selection_screen(
     report = {
         "protocol": "phase3_gate2_v2_method_selection_screen_v1",
         "protocol_version": "2.0.0",
-        "status": "development_method_selection_screen_complete",
+        "status": (
+            "development_method_selection_shard_complete"
+            if len(scenario_results) != 6 or replicate_count != N_REPLICATES
+            else "development_method_selection_screen_complete"
+        ),
         "confirmatory": False,
         "decision_grade": False,
         "method_selected": False,
@@ -440,9 +459,9 @@ def run_selection_screen(
         "design": {
             "root_seed": ROOT_SEED,
             "covariate_split_seed": SPLIT_SEED,
-            "training_replicates_per_mechanism": N_REPLICATES,
-            "replicate_indices": [TRAINING_REPLICATE_START, TRAINING_REPLICATE_STOP - 1],
-            "total_mechanism_replicate_units": 6 * N_REPLICATES,
+            "training_replicates_per_mechanism": replicate_count,
+            "replicate_indices": [replicate_start, replicate_stop - 1],
+            "total_mechanism_replicate_units": len(scenario_results) * replicate_count,
             "evaluation_draws_per_replicate": 1,
             "evaluation_seed_stream_id": EVALUATION_STREAM_ID,
             "wild_bootstrap_draws_per_replicate": BOOTSTRAP_DRAWS,
@@ -514,7 +533,7 @@ def run_selection_screen(
         "replicate_results": all_rows,
         "integrity": {
             "replicate_units": len(all_rows),
-            "expected_replicate_units": 6 * N_REPLICATES,
+            "expected_replicate_units": len(scenario_results) * replicate_count,
             "all_units_unique": len({
                 (row["scenario_id"], row["replicate"]) for row in all_rows
             }) == 6 * N_REPLICATES,
@@ -548,11 +567,17 @@ def main() -> None:
     parser.add_argument("--covariates-csv", type=Path, default=Path("data/splits/train.csv"))
     parser.add_argument("--selected-config", type=Path, default=Path("configs/phase3_tuning_selected_v1.json"))
     parser.add_argument("--output", type=Path, default=Path("reports/phase3/gate2_v2_selection_screen/report.json"))
+    parser.add_argument("--replicate-start", type=int, default=TRAINING_REPLICATE_START)
+    parser.add_argument("--replicate-stop", type=int, default=TRAINING_REPLICATE_STOP)
+    parser.add_argument("--scenario-id", action="append", dest="scenario_ids")
     args = parser.parse_args()
     report = run_selection_screen(
         pd.read_csv(args.covariates_csv),
         selected_config_path=args.selected_config,
         output_path=args.output,
+        replicate_start=args.replicate_start,
+        replicate_stop=args.replicate_stop,
+        scenario_ids=tuple(args.scenario_ids) if args.scenario_ids else None,
     )
     print(json.dumps({
         "status": report["status"],
