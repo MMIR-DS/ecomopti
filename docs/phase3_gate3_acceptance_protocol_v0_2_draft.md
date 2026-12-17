@@ -118,7 +118,19 @@ Poor overlap is a support limitation, not automatically non-identification. Late
 
 All findings are conditional on the fixed Phase 1 covariate population and simulator assumptions. No population-generalization, real-customer identification, treatment effectiveness, ROI, or production-readiness claim follows.
 
-## 9. Required review before freeze
+## 9. Execution runner and freeze controls
+
+The acceptance execution path is implemented as a manually dispatched, sharded workflow:
+
+- 7 primary mechanisms × 13 shards × 100 replicates = 91 immutable shards and 9,100 primary units.
+- Maximum parallelism: 20 shard jobs; each shard has a six-hour timeout, followed by deterministic aggregation.
+- Each shard regenerates the same Phase 1 covariate population and fails closed unless the committed freeze manifest matches the protocol ID/version, root seed, primary scenario family, replicate count, frozen Candidate B identity, and SHA-256 hashes of the protocol document, helper, runner, aggregator, workflow, Gate 2 freeze manifest, and selected learner configuration.
+- The workflow is workflow_dispatch only. It does not launch on ordinary pushes. No acceptance job should be dispatched until the freeze manifest is committed and reviewed.
+- The aggregator requires all 91 exact shard intervals, 9,100 unique scenario/replicate units, globally unique seeds in each declared stream, identical frozen input hashes and runtime versions, and all evidence-boundary checks.
+
+Runtime planning evidence is limited: the Gate 2 v2 study processed 7,800 units in approximately 39 minutes, while the separate 1,600-unit Gate 3 pilot took approximately 22 minutes. Those workflows differ in runner implementation and parallelism; these observations are not a reliable service-level estimate. The 91-shard workflow therefore uses a conservative per-shard timeout and must report actual elapsed time and runner environment.
+
+## 10. Required review before freeze
 
 Before changing status to FROZEN and launching the acceptance workflow, review:
 1. the seven-mechanism primary family and three-null family;
