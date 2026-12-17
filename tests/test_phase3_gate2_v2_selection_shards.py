@@ -60,3 +60,81 @@ def test_selection_runner_rejects_empty_scenario_shard():
 def test_aggregator_rejects_missing_shards():
     with pytest.raises(AssertionError, match="shard coverage incomplete"):
         AGGREGATOR.aggregate_shard_reports([])
+
+
+def test_aggregator_reconstructs_complete_screen_from_all_78_shards():
+    scenarios = AGGREGATOR.EXPECTED_SCENARIOS
+    policies = ("s", "t", "x", "r", "dr")
+    inputs = {"covariates_sha256": "a" * 64, "selected_config_sha256": "b" * 64}
+    runtime = {"python": "3.11.0", "platform": "test"}
+    reports = []
+    seed = 0
+    for scenario in scenarios:
+        exact_null = scenario.endswith("_null")
+        for start, stop in AGGREGATOR.expected_shard_ranges():
+            rows = []
+            for replicate in range(start, stop):
+                seed += 1
+                candidate_result = {
+                    "joint_covered": True,
+                    "false_action": False,
+                    "policies": {
+                        policy: {
+                            "covered": True,
+                            "standard_error": 1.0,
+                            "estimate": 1.0,
+                            "lower_bound": 0.0,
+                        }
+                        for policy in policies
+                    },
+                }
+                rows.append({
+                    "scenario_id": scenario,
+                    "replicate": replicate,
+                    "exact_null": exact_null,
+                    "bootstrap_draws": 9999,
+                    "candidate_policy_selection_performed": True,
+                    "evaluation_seed": seed,
+                    "bootstrap_seed": seed + 100000,
+                    "validation_generated": False,
+                    "locked_test_generated": False,
+                    "oracle_training_leakage": False,
+                    "training_evaluation_ids_disjoint": True,
+                    "candidates": {
+                        candidate: candidate_result
+                        for candidate in AGGREGATOR.CANDIDATES
+                    },
+                })
+            reports.append({
+                "status": "development_method_selection_shard_complete",
+                "confirmatory": False,
+                "decision_grade": False,
+                "validation_generated": False,
+                "locked_test_generated": False,
+                "acceptance_indices_accessed": False,
+                "locked_mechanisms_accessed": False,
+                "oracle_training_leakage": False,
+                "source_commit_sha": "c" * 40,
+                "inputs": inputs,
+                "runtime": runtime,
+                "design": {
+                    "replicate_indices": [start, stop - 1],
+                    "training_replicates_per_mechanism": stop - start,
+                    "wild_bootstrap_draws_per_replicate": 9999,
+                    "outcome_horizon_months": 6,
+                    "baseline_risk_design": "generic",
+                    "economic_scope": "separate treatment value and treatment cost",
+                    "policy_family": list(policies),
+                },
+                "scenario_summaries": {scenario: {}},
+                "replicate_results": rows,
+            })
+
+    result = AGGREGATOR.aggregate_shard_reports(
+        reports, expected_source_commit="c" * 40
+    )
+    assert result["status"] == "development_method_selection_screen_complete"
+    assert result["integrity"]["replicate_units"] == 7800
+    assert result["integrity"]["shard_count"] == 78
+    assert result["aggregation"]["unique_evaluation_seeds"] == 7800
+    assert result["eligible_candidates"] == list(AGGREGATOR.CANDIDATES)
