@@ -97,7 +97,7 @@ For the four positive-effect primary mechanisms (randomized/observed × constant
 - learner-menu regret and Candidate B selection penalty as separate decompositions;
 - harmful-treatment fraction and abstention rate.
 
-A mechanism demonstrates positive synthetic policy usefulness only if the one-sided 95% Monte Carlo lower confidence bound for mean selected net value is greater than zero. Report each mechanism separately and apply a Holm family-wise correction across the four positive-effect mechanisms for the usefulness claim.
+A mechanism demonstrates positive synthetic policy usefulness only if its one-sided Student-t test of mean selected net value > 0 has a Holm-adjusted p-value ≤0.05 across the four positive-effect mechanisms. Also report the ordinary one-sided 95% Monte Carlo lower confidence bound for each mean. Holm-adjusted p-values, not unadjusted intervals, govern the familywise usefulness claim.
 
 This is a synthetic usefulness statement conditional on the fixed Phase 1 population and registered DGP—not a real-customer ROI claim. The Gate 3 report must show the inference-robustness result and usefulness result side by side. A statistical PASS with usefulness not demonstrated is explicitly **CALIBRATED BUT NOT DEMONSTRABLY USEFUL**, not an overall product GO.
 
