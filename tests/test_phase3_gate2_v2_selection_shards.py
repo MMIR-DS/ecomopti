@@ -138,3 +138,20 @@ def test_aggregator_reconstructs_complete_screen_from_all_78_shards():
     assert result["integrity"]["shard_count"] == 78
     assert result["aggregation"]["unique_evaluation_seeds"] == 7800
     assert result["eligible_candidates"] == list(AGGREGATOR.CANDIDATES)
+
+
+def test_runtime_normalization_ignores_only_ephemeral_azure_kernel_build():
+    base = {
+        "python": "3.11.18",
+        "numpy": "1.26.4",
+        "platform": "Linux-6.8.0-1073-azure-x86_64-with-glibc2.35",
+        "threadpools": [{"internal_api": "openblas", "version": "0.3.27", "architecture": "Haswell", "num_threads": 1}],
+    }
+    other_kernel = {**base, "platform": "Linux-6.8.0-1077-azure-x86_64-with-glibc2.35"}
+    assert AGGREGATOR._normalized_runtime(base) == AGGREGATOR._normalized_runtime(other_kernel)
+
+    different_libc = {**base, "platform": "Linux-6.8.0-1077-azure-x86_64-with-glibc2.36"}
+    assert AGGREGATOR._normalized_runtime(base) != AGGREGATOR._normalized_runtime(different_libc)
+
+    different_blas = {**base, "threadpools": [{"internal_api": "openblas", "version": "0.3.27", "architecture": "SkylakeX", "num_threads": 1}]}
+    assert AGGREGATOR._normalized_runtime(base) != AGGREGATOR._normalized_runtime(different_blas)
