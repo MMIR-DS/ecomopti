@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: phase3-gate3-inference-pilot-\${{ github.ref }}
+  group: phase3-gate3-inference-pilot-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -37,7 +37,7 @@ jobs:
       - name: Check out exact workflow commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
@@ -58,7 +58,7 @@ jobs:
             tests/test_phase3_gate2_v2_acceptance.py
 
   inference-shards:
-    name: \${{ matrix.scenario }} / Candidate B inference pilot
+    name: ${{ matrix.scenario }} / Candidate B inference pilot
     needs: preflight
     runs-on: ubuntu-22.04
     timeout-minutes: 360
@@ -87,7 +87,7 @@ jobs:
       - name: Check out exact workflow commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
@@ -104,21 +104,21 @@ jobs:
         run: python -m ecomopti.phase1.pipeline
       - name: Run one Candidate B inference pilot scenario
         env:
-          EXPECTED_SHA: \${{ github.sha }}
-          SCENARIO_ID: \${{ matrix.scenario }}
+          EXPECTED_SHA: ${{ github.sha }}
+          SCENARIO_ID: ${{ matrix.scenario }}
         run: |
-          output="reports/phase3/gate3_inference_pilot/\${SCENARIO_ID}/report.json"
+          output="reports/phase3/gate3_inference_pilot/${SCENARIO_ID}/report.json"
           python scripts/run_phase3_gate3_inference_pilot.py \
             --covariates-csv data/splits/train.csv \
             --selected-config configs/phase3_tuning_selected_v1.json \
-            --scenario-id "\${SCENARIO_ID}" \
+            --scenario-id "${SCENARIO_ID}" \
             --replicate-start 0 \
             --replicate-stop 100 \
-            --output "\${output}"
+            --output "${output}"
       - name: Verify scenario shard provenance and evidence boundary
         env:
-          EXPECTED_SHA: \${{ github.sha }}
-          SCENARIO_ID: \${{ matrix.scenario }}
+          EXPECTED_SHA: ${{ github.sha }}
+          SCENARIO_ID: ${{ matrix.scenario }}
         run: |
           python - <<'PY'
           import json
@@ -149,8 +149,8 @@ jobs:
       - name: Upload immutable scenario shard
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: phase3-gate3-inference-pilot-\${{ matrix.scenario }}
-          path: reports/phase3/gate3_inference_pilot/\${{ matrix.scenario }}/report.json
+          name: phase3-gate3-inference-pilot-${{ matrix.scenario }}
+          path: reports/phase3/gate3_inference_pilot/${{ matrix.scenario }}/report.json
           if-no-files-found: error
           retention-days: 30
 
@@ -163,7 +163,7 @@ jobs:
       - name: Check out exact workflow commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
       - name: Download all scenario shards
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -172,7 +172,7 @@ jobs:
           merge-multiple: false
       - name: Validate and aggregate pilot evidence
         env:
-          EXPECTED_SHA: \${{ github.sha }}
+          EXPECTED_SHA: ${{ github.sha }}
         run: |
           python - <<'PY'
           import hashlib
