@@ -354,7 +354,16 @@ def run_pilot(
                     include_wild_bootstrap=False,
                 )
                 bounds = inference["candidate_b_conditional_moments"]
-                selected = select_policy_with_abstention(bounds)
+                selected = inference["selected_policy_by_candidate"]["candidate_b_conditional_moments"]
+                if selected != select_policy_with_abstention(bounds):
+                    raise AssertionError("Candidate B selector differs from the frozen abstention rule")
+                for kind in SUPPORTED_LEARNERS:
+                    if not np.isclose(
+                        bounds[kind]["value_estimate_per_eligible"],
+                        baseline_bounds[kind]["value_estimate_per_eligible"],
+                        rtol=0.0, atol=1e-12,
+                    ):
+                        raise AssertionError("Candidate B changed the frozen policy-value point estimate")
 
                 # Oracle is read only after the learner, nuisance, policy weights,
                 # Candidate B bounds, and selected policy are fixed.
