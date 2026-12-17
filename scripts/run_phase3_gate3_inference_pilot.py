@@ -220,7 +220,9 @@ def run_pilot(
     X_eval = eval_frame.loc[:, feature_columns].to_numpy(dtype=float)
     capacity = max(1, int(np.floor(len(X_eval) * PRIMARY_CAPACITY_FRACTION)))
     rows_by_scenario = {}
-    seed_sets = {name: set() for name in (*STREAMS, "learner", "evaluation")}
+    seed_sets = {name: set() for name in STREAMS if name != "evaluation"}
+    seed_sets["learner"] = set()
+    seed_sets["evaluation"] = set()
     all_rows = []
 
     with threadpool_limits(limits=1):
@@ -243,6 +245,8 @@ def run_pilot(
                 }
                 evaluation_seed = seeds["evaluation"]
                 for name, value in seeds.items():
+                    if name == "evaluation":
+                        continue
                     if value in seed_sets[name]:
                         raise AssertionError(f"duplicate {name} seed")
                     seed_sets[name].add(value)
@@ -265,6 +269,8 @@ def run_pilot(
                     id_column="customerID", calibration=calibration,
                 )
                 train_factual = train_generated["factual"]
+                if any(str(name).startswith("true_") or name == "hidden_u" for name in train_factual.columns):
+                    raise AssertionError("oracle fields leaked into training factual data")
                 X_train = train_factual.loc[:, feature_columns].to_numpy(dtype=float)
                 A_train = train_factual["A"].to_numpy(dtype=int)
                 Y_train = train_factual["Y"].to_numpy(dtype=int)
@@ -299,6 +305,8 @@ def run_pilot(
                     id_column="customerID", calibration=calibration,
                 )
                 eval_factual = eval_generated["factual"]
+                if any(str(name).startswith("true_") or name == "hidden_u" for name in eval_factual.columns):
+                    raise AssertionError("oracle fields leaked into evaluation factual data")
                 X_eval_current = eval_factual.loc[:, feature_columns].to_numpy(dtype=float)
                 if not np.array_equal(X_eval_current, X_eval):
                     raise AssertionError("evaluation feature frame changed across replicates")
@@ -419,8 +427,9 @@ def run_pilot(
                     },
                     "evaluation_seed": int(evaluation_seed),
                     "training_evaluation_ids_disjoint": bool(train_ids.isdisjoint(eval_ids)),
+                    "training_columns": list(train_factual.columns),
                     "oracle_training_leakage": False,
-                    "validation_generated": False,
+                    "registered_validation_stress_scenario": scenario.partition_origin == "validation",
                     "blind_gate4_holdout_access": False,
                     "wild_bootstrap_draws": 0,
                 }
@@ -498,8 +507,13 @@ def run_pilot(
                 (row["scenario_id"], row["replicate"]) for row in all_rows
             }) == len(all_rows),
             "training_evaluation_customer_ids_disjoint": bool(train_ids.isdisjoint(eval_ids)),
-            "all_oracle_columns_excluded_from_training": True,
-            "validation_scenarios_generated": False,
+            "all_oracle_columns_excluded_from_training": all(
+                not any(str(name).startswith("true_") or name == "hidden_u" for name in row.get("training_columns", []))
+                for row in all_rows
+            ),
+            "registered_validation_stress_scenarios_generated": any(
+                s.partition_origin == "validation" for s in SCENARIOS if s.scenario_id in requested
+            ),
             "blind_gate4_holdout_access": False,
             "gate2_acceptance_data_access": False,
             "wild_bootstrap_draws": 0,
