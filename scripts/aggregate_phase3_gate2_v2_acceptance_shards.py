@@ -105,8 +105,8 @@ def aggregate_shard_reports(
                 raise AssertionError("shards have different source commits")
             if report.get("inputs") != reference.get("inputs"):
                 raise AssertionError("shards have different input/configuration hashes")
-            if report.get("runtime") != reference.get("runtime"):
-                raise AssertionError("shards have different runtime environments")
+            if _normalized_runtime(report.get("runtime", {})) != _normalized_runtime(reference.get("runtime", {})):
+                raise AssertionError("shards have different reproducibility-relevant runtime environments")
 
         shard_rows = report.get("replicate_results", [])
         if len(shard_rows) != stop - start:
