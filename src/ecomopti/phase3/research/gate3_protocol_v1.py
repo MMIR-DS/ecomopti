@@ -104,8 +104,10 @@ def effective_sample_size(weights) -> float:
     import numpy as np
 
     values = np.asarray(weights, dtype=float).reshape(-1)
-    if values.size == 0 or not np.isfinite(values).all() or (values < 0).any():
-        raise ValueError("weights must be a non-empty finite non-negative vector")
+    if not np.isfinite(values).all() or (values < 0).any():
+        raise ValueError("weights must be finite and non-negative")
+    if values.size == 0:
+        return 0.0
     total = float(values.sum())
     squared = float(np.square(values).sum())
     return float(total * total / squared) if squared > 0.0 else 0.0
