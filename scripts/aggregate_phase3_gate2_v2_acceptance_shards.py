@@ -67,6 +67,10 @@ def aggregate_shard_reports(
             raise AssertionError("acceptance partition flag or locked-mechanism boundary failed")
         if report.get("oracle_training_leakage"):
             raise AssertionError("oracle training leakage was reported")
+        if report.get("method_selected") is not True or report.get("frozen_candidate") != "candidate_b_conditional_moments":
+            raise AssertionError("acceptance shard does not identify the frozen Candidate B method")
+        if report.get("candidate_selection_performed") is not False:
+            raise AssertionError("acceptance shard must not perform candidate-method selection")
         if expected_source_commit and report.get("source_commit_sha") != expected_source_commit:
             raise AssertionError("shard source commit does not match workflow commit")
 
@@ -207,7 +211,7 @@ def aggregate_shard_reports(
     result = {
         **first,
         "status": "frozen_acceptance_study_complete",
-        "confirmatory": False,
+        "confirmatory": True,
         "decision_grade": False,
         "method_selected": True,
         "candidate_selection_performed": False,
@@ -215,7 +219,7 @@ def aggregate_shard_reports(
         "candidate_policy_selection_performed": True,
         "validation_generated": False,
         "locked_test_generated": False,
-        "acceptance_indices_accessed": False,
+        "acceptance_indices_accessed": True,
         "locked_mechanisms_accessed": False,
         "oracle_training_leakage": False,
         "design": design,
