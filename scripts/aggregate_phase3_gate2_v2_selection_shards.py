@@ -5,14 +5,8 @@ import argparse
 import json
 from pathlib import Path
 
-from scipy.stats import beta, binom
-
 from run_phase3_gate2_v2_selection_screen import (
     CANDIDATES,
-    COVERAGE_FLOOR,
-    COVERAGE_SUCCESS_MIN,
-    FALSE_ACTION_COUNT_MAX,
-    FALSE_ACTION_RATE_MAX,
     N_REPLICATES,
     TRAINING_REPLICATE_START,
     TRAINING_REPLICATE_STOP,
