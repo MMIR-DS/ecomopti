@@ -540,11 +540,11 @@ def run_acceptance_study(
             "expected_replicate_units": len(scenario_results) * replicate_count,
             "all_units_unique": len({
                 (row["scenario_id"], row["replicate"]) for row in all_rows
-            }) == 6 * N_REPLICATES,
+            }) == len(all_rows),
             "training_evaluation_customers_disjoint": True,
             "validation_generated": False,
             "locked_test_generated": False,
-            "acceptance_indices_accessed": False,
+            "acceptance_indices_accessed": True,
             "locked_mechanisms_accessed": False,
             "oracle_training_leakage": False,
         },
