@@ -1,18 +1,6 @@
 name: Gate 2 v2 pre-registered method-selection screen
 
 on:
-  push:
-    branches:
-      - research/phase3-gate2-v2-inference
-    paths:
-      - .github/workflows/phase3-gate2-v2-selection-screen.yml
-      - scripts/run_phase3_gate2_v2_selection_screen.py
-      - src/ecomopti/phase3/research/gate2_v2_variance.py
-      - src/ecomopti/phase3/research/abstention_policy_v1.py
-      - src/ecomopti/phase3/research/nested_training_eval_gate2_v2_benchmark.py
-      - src/ecomopti/phase3/research/scenario_registry_v1.py
-      - src/ecomopti/phase3/research/simulator_v1.py
-      - configs/phase3_tuning_selected_v1.json
   workflow_dispatch:
 
 permissions:
