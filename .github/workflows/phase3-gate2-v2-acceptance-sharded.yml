@@ -1,0 +1,333 @@
+name: Gate 2 v2 frozen Candidate B acceptance study
+
+on:
+  push:
+    branches:
+      - research/phase3-gate2-v2-acceptance-candidate-b
+    paths:
+      - .github/workflows/phase3-gate2-v2-acceptance-sharded.yml
+      - scripts/run_phase3_gate2_v2_acceptance.py
+      - scripts/aggregate_phase3_gate2_v2_acceptance_shards.py
+      - tests/test_phase3_gate2_v2_acceptance.py
+      - configs/phase3_gate2_v2_method_freeze_candidate_b.json
+      - docs/phase3_gate2_v2_method_freeze_candidate_b.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate2-v2-frozen-acceptance-candidate-b
+  cancel-in-progress: false
+
+jobs:
+  preflight-tests:
+    name: Validate frozen acceptance runner and aggregator
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install project and research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r src/ecomopti/phase2/requirements.txt
+          python -m pip install -r requirements-dev.txt
+      - name: Run acceptance boundary and aggregator regression tests
+        env:
+          PYTHONPATH: src
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          NUMEXPR_NUM_THREADS: "1"
+          OPENBLAS_CORETYPE: Haswell
+          PYTHONHASHSEED: "0"
+        run: python -m pytest -q tests/test_phase3_gate2_v2_acceptance.py
+
+  acceptance-shards:
+    name: ${{ matrix.scenario }} / acceptance reps ${{ matrix.replicate_start }}–${{ matrix.replicate_start }}+99
+    needs: preflight-tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        scenario:
+          - dev_randomized_null
+          - dev_randomized_constant
+          - dev_randomized_smooth
+          - dev_observed_null
+          - dev_observed_constant
+          - dev_observed_smooth
+        replicate_start:
+          - 1850
+          - 1950
+          - 2050
+          - 2150
+          - 2250
+          - 2350
+          - 2450
+          - 2550
+          - 2650
+          - 2750
+          - 2850
+          - 2950
+          - 3050
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      OPENBLAS_CORETYPE: "Haswell"
+      PYTHONHASHSEED: "0"
+    steps:
+      - name: Check out frozen acceptance commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install project and research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r src/ecomopti/phase2/requirements.txt
+          python -m pip install -r requirements-dev.txt
+      - name: Generate deterministic Phase 1 covariate population
+        env:
+          PYTHONPATH: src
+        run: python -m ecomopti.phase1.pipeline
+      - name: Verify frozen manifest and selected learner configuration
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("configs/phase3_gate2_v2_method_freeze_candidate_b.json").read_text())
+          config_path = Path("configs/phase3_tuning_selected_v1.json")
+          assert manifest["selected_candidate"] == "candidate_b_conditional_moments"
+          assert manifest["acceptance_partition"]["replicate_start_inclusive"] == 1850
+          assert manifest["acceptance_partition"]["replicate_stop_exclusive"] == 3150
+          assert manifest["acceptance_partition"]["total_mechanism_replicate_units"] == 7800
+          assert hashlib.sha256(config_path.read_bytes()).hexdigest() == manifest["selection_input_hashes"]["selected_config_sha256"]
+          config = json.loads(config_path.read_text())
+          assert config["confirmatory"] is False
+          assert config["decision_grade"] is False
+          PY
+      - name: Run one frozen Candidate B acceptance shard
+        env:
+          PYTHONPATH: src
+          EXPECTED_SHA: ${{ github.sha }}
+          SCENARIO_ID: ${{ matrix.scenario }}
+          REPLICATE_START: ${{ matrix.replicate_start }}
+        run: |
+          start="${REPLICATE_START}"
+          stop=$((start + 100))
+          if [ "$stop" -gt 3150 ]; then stop=3150; fi
+          output="reports/phase3/gate2_v2_acceptance_shards/${SCENARIO_ID}-${start}/report.json"
+          python scripts/run_phase3_gate2_v2_acceptance.py \
+            --covariates-csv data/splits/train.csv \
+            --selected-config configs/phase3_tuning_selected_v1.json \
+            --scenario-id "${SCENARIO_ID}" \
+            --replicate-start "$start" \
+            --replicate-stop "$stop" \
+            --output "$output"
+      - name: Verify frozen method, hashes, runtime, and partition boundary
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          SCENARIO_ID: ${{ matrix.scenario }}
+          REPLICATE_START: ${{ matrix.replicate_start }}
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          manifest = json.loads(Path("configs/phase3_gate2_v2_method_freeze_candidate_b.json").read_text())
+          start = int(os.environ["REPLICATE_START"])
+          stop = min(start + 100, 3150)
+          scenario = os.environ["SCENARIO_ID"]
+          path = Path(f"reports/phase3/gate2_v2_acceptance_shards/{scenario}-{start}/report.json")
+          report = json.loads(path.read_text())
+          assert report["status"] == "frozen_acceptance_shard_complete"
+          assert report["source_commit_sha"] == os.environ["EXPECTED_SHA"]
+          assert report["confirmatory"] is True and report["decision_grade"] is False
+          assert report["method_selected"] is True
+          assert report["candidate_selection_performed"] is False
+          assert report["frozen_candidate"] == "candidate_b_conditional_moments"
+          assert report["candidate_methods"] == ["candidate_b_conditional_moments"]
+          assert report["design"]["development_scenario_ids"] == [scenario]
+          assert report["design"]["replicate_indices"] == [start, stop - 1]
+          assert report["design"]["training_replicates_per_mechanism"] == stop - start
+          assert report["design"]["wild_bootstrap_draws_per_replicate"] == 0
+          assert report["acceptance_indices_accessed"] is True
+          assert report["locked_mechanisms_accessed"] is False
+          assert report["validation_generated"] is False
+          assert report["locked_test_generated"] is False
+          assert report["real_customer_targeting_authorized"] is False
+          assert len(report["replicate_results"]) == stop - start
+          assert all(set(row["candidates"]) == {"candidate_b_conditional_moments"} for row in report["replicate_results"])
+          assert all(row["bootstrap_draws"] == 0 and row["bootstrap_seed"] is None for row in report["replicate_results"])
+          assert all(row["training_evaluation_ids_disjoint"] for row in report["replicate_results"])
+
+          expected_hashes = manifest["selection_input_hashes"]
+          input_hashes = report["inputs"]
+          for key, value in expected_hashes.items():
+              if key == "selection_runner_module_sha256":
+                  continue
+              assert input_hashes[key] == value, (key, input_hashes.get(key), value)
+          actual_runner_hash = hashlib.sha256(Path("scripts/run_phase3_gate2_v2_acceptance.py").read_bytes()).hexdigest()
+          assert input_hashes["runner_module_sha256"] == actual_runner_hash
+
+          runtime = report["runtime"]
+          expected_runtime = manifest["runtime_contract"]
+          for key in ("python", "numpy", "pandas", "scipy", "scikit_learn"):
+              assert runtime[key] == expected_runtime[key], (key, runtime[key], expected_runtime[key])
+          platform_value = re.sub(r"^(Linux)-\d+(?:\.\d+)*-\d+-azure-", r"\1-", runtime["platform"])
+          assert platform_value == "Linux-x86_64-with-glibc2.35", platform_value
+          actual_pools = sorted(
+              (p.get("user_api"), p.get("internal_api"), p.get("version"), p.get("architecture"), p.get("num_threads"), p.get("threading_layer"))
+              for p in runtime["threadpools"]
+          )
+          expected_pools = sorted(
+              (p.get("user_api"), p.get("internal_api"), p.get("version"), p.get("architecture"), p.get("num_threads"), p.get("threading_layer"))
+              for p in expected_runtime["blas_openmp"]
+          )
+          assert actual_pools == expected_pools, (actual_pools, expected_pools)
+          PY
+      - name: Upload immutable acceptance shard
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gate2-v2-acceptance-candidate-b-${{ matrix.scenario }}-${{ matrix.replicate_start }}
+          path: reports/phase3/gate2_v2_acceptance_shards/${{ matrix.scenario }}-${{ matrix.replicate_start }}/report.json
+          if-no-files-found: error
+          retention-days: 30
+
+  aggregate-acceptance:
+    name: Validate and aggregate all 7,800 frozen acceptance units
+    needs: acceptance-shards
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      OPENBLAS_CORETYPE: "Haswell"
+      PYTHONHASHSEED: "0"
+    steps:
+      - name: Check out frozen acceptance commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install project and research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r src/ecomopti/phase2/requirements.txt
+          python -m pip install -r requirements-dev.txt
+      - name: Download all immutable acceptance shards
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: gate2-v2-acceptance-candidate-b-*
+          path: reports/phase3/gate2_v2_acceptance_shards
+          merge-multiple: false
+      - name: Aggregate and validate the full acceptance study
+        env:
+          PYTHONPATH: src
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          python scripts/aggregate_phase3_gate2_v2_acceptance_shards.py \
+            --shards-dir reports/phase3/gate2_v2_acceptance_shards \
+            --expected-source-commit "$EXPECTED_SHA" \
+            --output reports/phase3/gate2_v2_acceptance/report.json
+      - name: Publish acceptance summary and enforce the intersection-union gate
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path("reports/phase3/gate2_v2_acceptance/report.json")
+          if not path.exists():
+              print("Acceptance aggregate report was not generated.")
+              raise SystemExit(0)
+          report = json.loads(path.read_text())
+          candidate = "candidate_b_conditional_moments"
+          summary = report["scenario_summaries"]
+          lines = [
+              "# Gate 2 v2 frozen Candidate B acceptance study",
+              "",
+              "**Method:** Candidate B conditional moments; one-sided 95% Student-t/Bonferroni bounds.",
+              "**Acceptance partition:** indices 1850–3149, 1,300 replicates per mechanism.",
+              "",
+              "| Mechanism | Joint coverage | CP lower 95% | Coverage | False actions | CP upper 95% | False-action control |",
+              "|---|---:|---:|---|---:|---:|---|",
+          ]
+          for scenario, item in summary.items():
+              result = item["candidates"][candidate]
+              coverage = f"{result['joint_coverage_count']}/1300 ({result['joint_coverage_rate']:.2%})"
+              lower = f"{result['joint_coverage_cp_lower_95']:.4f}"
+              fa = "—" if result["exact_null_false_action_count"] is None else f"{result['exact_null_false_action_count']}/1300"
+              upper = "—" if result["exact_null_false_action_cp_upper_95"] is None else f"{result['exact_null_false_action_cp_upper_95']:.4f}"
+              fa_status = "—" if result["exact_null_false_action_pass"] is None else ("PASS" if result["exact_null_false_action_pass"] else "FAIL")
+              lines.append(f"| {scenario} | {coverage} | {lower} | {'PASS' if result['joint_coverage_pass'] else 'FAIL'} | {fa} | {upper} | {fa_status} |")
+          gates = report["candidate_screen_summary"][candidate]
+          integrity = report["integrity"]
+          passed = (
+              report["status"] == "frozen_acceptance_study_complete"
+              and report["confirmatory"] is True
+              and report["decision_grade"] is False
+              and report["method_selected"] is True
+              and report["candidate_selection_performed"] is False
+              and report["acceptance_indices_accessed"] is True
+              and report["locked_mechanisms_accessed"] is False
+              and report["real_customer_targeting_authorized"] is False
+              and gates["coverage_pass_all_six_mechanisms"]
+              and gates["false_action_pass_both_null_mechanisms"]
+              and integrity["replicate_units"] == 7800
+              and integrity["all_units_unique"]
+              and integrity["training_evaluation_customers_disjoint"]
+              and integrity["unique_evaluation_seeds"] == 7800
+              and integrity["unique_training_seeds"] == 7800
+              and integrity["all_expected_shards_present"]
+              and integrity["locked_mechanisms_accessed"] is False
+              and integrity["oracle_training_leakage"] is False
+          )
+          lines.extend([
+              "",
+              f"**Gate 2 v2 acceptance verdict: {'PASS' if passed else 'NOT VALIDATED / NO-GO'}**",
+              "",
+              "- All six coverage lower limits must be >=90%; each exact-null false-action upper limit must be <=5%.",
+              "- Every component and G2-C integrity check must pass; no pooling.",
+              "- Four locked mechanisms remain untouched. This synthetic result does not authorize real-customer targeting or production.",
+          ])
+          text = "\n".join(lines) + "\n"
+          print(text)
+          Path("reports/phase3/gate2_v2_acceptance/summary.md").write_text(text, encoding="utf-8")
+          if not passed:
+              raise SystemExit(1)
+          PY
+      - name: Upload final frozen acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gate2-v2-frozen-candidate-b-acceptance
+          path: reports/phase3/gate2_v2_acceptance/
+          if-no-files-found: warn
+          retention-days: 90
