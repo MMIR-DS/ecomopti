@@ -1,4 +1,5 @@
 import pytest
+from scipy.stats import beta
 
 from ecomopti.phase3.research.gate3_acceptance_protocol_v0_2 import (
     holm_adjusted_positive_mean_tests,
@@ -21,11 +22,9 @@ def test_gate3_1300_replicate_false_action_threshold():
 
 def test_coverage_threshold_is_minimal():
     successes, _ = minimum_coverage_successes(1300, family_size=7)
-    _, previous_lower = minimum_coverage_successes(
-        1300, family_size=7, lower_bound_floor=0.9005
-    )
+    previous_lower = beta.ppf(0.05 / 7, successes - 1, 1300 - (successes - 1) + 1)
     assert successes == 1197
-    assert previous_lower >= 0.9005
+    assert previous_lower < 0.90
 
 
 def test_holm_adjustment_preserves_input_order_and_controls_family():
