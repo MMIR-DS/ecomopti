@@ -138,6 +138,16 @@ def _synthetic_acceptance_reports():
                     "policy_family": list(policies),
                 },
                 "scenario_summaries": {scenario: {}},
+                "integrity": {
+                    "replicate_units": len(rows),
+                    "all_units_unique": True,
+                    "training_evaluation_customers_disjoint": True,
+                    "acceptance_indices_accessed": True,
+                    "locked_mechanisms_accessed": False,
+                    "validation_generated": False,
+                    "locked_test_generated": False,
+                    "oracle_training_leakage": False,
+                },
                 "replicate_results": rows,
             })
     return reports
