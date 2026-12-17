@@ -305,7 +305,7 @@ def run_acceptance_shard(
                     for name, stream in STREAMS.items()
                 }
                 learner_seeds = {
-                    kind: derive_gate3_seed(
+                    kind: derive_gate3_acceptance_seed(
                         scenario_index, replicate, LEARNER_STREAM_BASE + index
                     )
                     for index, kind in enumerate(SUPPORTED_LEARNERS)
@@ -454,6 +454,15 @@ def run_acceptance_shard(
                 selected_metrics = (
                     None if selected == "no_action" else oracle_metrics[selected]
                 )
+                oracle_value = float(
+                    oracle_policy["true_expected_incremental_value_per_eligible"]
+                )
+                best_learner_value = max(
+                    float(item["true_expected_incremental_value_per_eligible"])
+                    for item in oracle_metrics.values()
+                )
+                learner_menu_regret = oracle_value - best_learner_value
+                candidate_b_selection_penalty = best_learner_value - selected_value
                 policy_rows = {}
                 for kind in SUPPORTED_LEARNERS:
                     bound = bounds[kind]
@@ -485,9 +494,10 @@ def run_acceptance_shard(
                     "oracle_policy_true_value_per_eligible": float(
                         oracle_policy["true_expected_incremental_value_per_eligible"]
                     ),
-                    "regret_vs_oracle_per_eligible": float(
-                        oracle_policy["true_expected_incremental_value_per_eligible"] - selected_value
-                    ),
+                    "regret_vs_oracle_per_eligible": float(oracle_value - selected_value),
+                    "best_learner_policy_true_value_per_eligible": float(best_learner_value),
+                    "learner_menu_regret_per_eligible": float(learner_menu_regret),
+                    "candidate_b_selection_penalty_per_eligible": float(candidate_b_selection_penalty),
                     "selected_fraction": (
                         0.0 if selected_metrics is None else float(selected_metrics["selected_fraction"])
                     ),

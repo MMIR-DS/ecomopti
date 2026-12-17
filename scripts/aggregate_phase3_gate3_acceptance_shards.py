@@ -108,6 +108,17 @@ def _validate_row(row: dict, scenario_id: str, scenario_index: int) -> dict:
         raise AssertionError("no-action value must be exactly zero")
     if not isinstance(row.get("joint_covered"), bool):
         raise AssertionError("joint coverage result is missing or malformed")
+    oracle_value = float(row["oracle_policy_true_value_per_eligible"])
+    best_learner_value = float(row["best_learner_policy_true_value_per_eligible"])
+    menu_regret = float(row["learner_menu_regret_per_eligible"])
+    selection_penalty = float(row["candidate_b_selection_penalty_per_eligible"])
+    total_regret = float(row["regret_vs_oracle_per_eligible"])
+    if not all(np.isfinite(value) for value in (
+        oracle_value, best_learner_value, menu_regret, selection_penalty, total_regret
+    )):
+        raise AssertionError("policy regret decomposition contains non-finite values")
+    if not np.isclose(total_regret, menu_regret + selection_penalty, rtol=0.0, atol=1e-10):
+        raise AssertionError("learner-menu regret and Candidate B selection penalty do not sum to total regret")
 
     seed_manifest = row["training_seed_manifest"]
     for stream_name in ("training", "calibration", "nuisance", "moment_model"):
@@ -191,6 +202,15 @@ def _scenario_summary(rows: list[dict], scenario_id: str) -> dict:
         ])),
         "mean_regret_vs_oracle_per_eligible": float(np.mean([
             row["regret_vs_oracle_per_eligible"] for row in rows
+        ])),
+        "mean_best_learner_policy_true_value_per_eligible": float(np.mean([
+            row["best_learner_policy_true_value_per_eligible"] for row in rows
+        ])),
+        "mean_learner_menu_regret_per_eligible": float(np.mean([
+            row["learner_menu_regret_per_eligible"] for row in rows
+        ])),
+        "mean_candidate_b_selection_penalty_per_eligible": float(np.mean([
+            row["candidate_b_selection_penalty_per_eligible"] for row in rows
         ])),
         "mean_selected_fraction": float(np.mean([row["selected_fraction"] for row in rows])),
         "no_action_fraction": float(np.mean([
@@ -380,6 +400,12 @@ def aggregate_shard_reports(
             ])),
             "mean_regret_vs_oracle_per_eligible": float(np.mean([
                 row["regret_vs_oracle_per_eligible"] for row in rows
+            ])),
+            "mean_learner_menu_regret_per_eligible": float(np.mean([
+                row["learner_menu_regret_per_eligible"] for row in rows
+            ])),
+            "mean_candidate_b_selection_penalty_per_eligible": float(np.mean([
+                row["candidate_b_selection_penalty_per_eligible"] for row in rows
             ])),
         }
 
