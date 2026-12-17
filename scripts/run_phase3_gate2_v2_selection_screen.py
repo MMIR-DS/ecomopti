@@ -505,16 +505,16 @@ def run_selection_screen(
                 Path(__file__).parents[1].joinpath("src", "ecomopti", "phase3", "research", "gate2_v2_variance.py").read_bytes()
             ).hexdigest(),
             "base_policy_module_sha256": hashlib.sha256(
-                Path(__file__).parents[1].joinpath("ecomopti", "phase3", "research", "abstention_policy_v1.py").read_bytes()
+                Path(__file__).parents[1].joinpath("src", "ecomopti", "phase3", "research", "abstention_policy_v1.py").read_bytes()
             ).hexdigest(),
             "nested_diagnostic_module_sha256": hashlib.sha256(
-                Path(__file__).parents[1].joinpath("ecomopti", "phase3", "research", "nested_training_eval_gate2_v2_benchmark.py").read_bytes()
+                Path(__file__).parents[1].joinpath("src", "ecomopti", "phase3", "research", "nested_training_eval_gate2_v2_benchmark.py").read_bytes()
             ).hexdigest(),
             "simulator_module_sha256": hashlib.sha256(
-                Path(__file__).parents[1].joinpath("ecomopti", "phase3", "research", "simulator_v1.py").read_bytes()
+                Path(__file__).parents[1].joinpath("src", "ecomopti", "phase3", "research", "simulator_v1.py").read_bytes()
             ).hexdigest(),
             "scenario_registry_module_sha256": hashlib.sha256(
-                Path(__file__).parents[1].joinpath("ecomopti", "phase3", "research", "scenario_registry_v1.py").read_bytes()
+                Path(__file__).parents[1].joinpath("src", "ecomopti", "phase3", "research", "scenario_registry_v1.py").read_bytes()
             ).hexdigest(),
         },
         "runtime": {
