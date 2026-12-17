@@ -4,11 +4,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import numpy as np
 from scipy.stats import beta, t
 
+from ecomopti.phase3.research.abstention_policy_v1 import PRIMARY_CAPACITY_FRACTION
 from ecomopti.phase3.research.estimators import SUPPORTED_LEARNERS
 from ecomopti.phase3.research.gate3_acceptance_protocol_v0_2 import (
     holm_adjusted_positive_mean_tests,
@@ -72,9 +74,32 @@ def expected_shards() -> set[tuple[str, int]]:
 
 
 def _runtime_contract(runtime: dict) -> dict:
+    platform_value = re.sub(
+        r"^(Linux)-\\d+(?:\\.\\d+)*-\\d+-azure-",
+        r"\\1-",
+        str(runtime.get("platform", "")),
+    )
+    pools = [
+        (
+            pool.get("user_api"),
+            pool.get("internal_api"),
+            pool.get("version"),
+            pool.get("architecture"),
+            pool.get("num_threads"),
+            pool.get("threading_layer"),
+        )
+        for pool in runtime.get("threadpools", [])
+    ]
+    pools.sort(
+        key=lambda item: tuple("" if value is None else str(value) for value in item)
+    )
     return {
-        key: runtime.get(key)
-        for key in ("python", "numpy", "pandas", "scipy", "scikit_learn")
+        **{
+            key: runtime.get(key)
+            for key in ("python", "numpy", "pandas", "scipy", "scikit_learn")
+        },
+        "platform": platform_value,
+        "blas_openmp": pools,
     }
 
 
@@ -146,6 +171,31 @@ def _validate_row(row: dict, scenario_id: str, scenario_index: int) -> dict:
     }
 
 
+def _continuous_summary(values) -> dict:
+    array = np.asarray(values, dtype=float).reshape(-1)
+    if array.size == 0 or not np.isfinite(array).all():
+        raise ValueError("continuous Monte Carlo values must be non-empty and finite")
+    mean = float(np.mean(array))
+    sd = float(np.std(array, ddof=1)) if array.size > 1 else 0.0
+    mcse = sd / np.sqrt(array.size)
+    critical = float(t.ppf(0.975, array.size - 1)) if array.size > 1 else 0.0
+    return {
+        "mean": mean,
+        "sd": sd,
+        "monte_carlo_standard_error": float(mcse),
+        "two_sided_95_mc_lower": float(mean - critical * mcse),
+        "two_sided_95_mc_upper": float(mean + critical * mcse),
+    }
+
+
+def _exact_binomial_interval(events: int, n: int) -> tuple[float, float]:
+    if not 0 <= events <= n or n <= 0:
+        raise ValueError("binomial event count must lie within a positive sample size")
+    lower = 0.0 if events == 0 else float(beta.ppf(0.025, events, n - events + 1))
+    upper = 1.0 if events == n else float(beta.ppf(0.975, events + 1, n - events))
+    return lower, upper
+
+
 def _scenario_summary(rows: list[dict], scenario_id: str) -> dict:
     n = len(rows)
     coverage_count = sum(bool(row["joint_covered"]) for row in rows)
@@ -172,14 +222,37 @@ def _scenario_summary(rows: list[dict], scenario_id: str) -> dict:
         false_threshold = None
         false_pass = None
 
-    values = np.asarray(
-        [row["selected_policy_true_value_per_eligible"] for row in rows],
-        dtype=float,
-    )
-    sd = float(np.std(values, ddof=1))
-    mean = float(np.mean(values))
-    mcse = sd / np.sqrt(n)
-    lower = mean - float(t.ppf(0.95, n - 1)) * mcse
+    value_stats = _continuous_summary([
+        row["selected_policy_true_value_per_eligible"] for row in rows
+    ])
+    oracle_stats = _continuous_summary([
+        row["oracle_policy_true_value_per_eligible"] for row in rows
+    ])
+    best_learner_stats = _continuous_summary([
+        row["best_learner_policy_true_value_per_eligible"] for row in rows
+    ])
+    regret_stats = _continuous_summary([
+        row["regret_vs_oracle_per_eligible"] for row in rows
+    ])
+    menu_regret_stats = _continuous_summary([
+        row["learner_menu_regret_per_eligible"] for row in rows
+    ])
+    selection_penalty_stats = _continuous_summary([
+        row["candidate_b_selection_penalty_per_eligible"] for row in rows
+    ])
+    selected_fraction_stats = _continuous_summary([
+        row["selected_fraction"] for row in rows
+    ])
+    harmful_fraction_stats = _continuous_summary([
+        row["harmful_treatment_fraction_selected"] for row in rows
+    ])
+    selected_policy_counts = {
+        policy: sum(row["selected_policy"] == policy for row in rows)
+        for policy in (*SUPPORTED_LEARNERS, "no_action")
+    }
+    no_action_count = selected_policy_counts["no_action"]
+    no_action_lower, no_action_upper = _exact_binomial_interval(no_action_count, n)
+
     return {
         "replicates": n,
         "joint_coverage_count": int(coverage_count),
@@ -193,32 +266,38 @@ def _scenario_summary(rows: list[dict], scenario_id: str) -> dict:
         "false_action_cp_upper_familywise": false_upper,
         "false_action_count_maximum": false_threshold,
         "false_action_pass": false_pass,
-        "mean_selected_policy_value_per_eligible": mean,
-        "selected_policy_value_sd": sd,
-        "selected_policy_value_mcse": float(mcse),
-        "selected_policy_value_one_sided_95_mc_lower": float(lower),
-        "mean_oracle_policy_value_per_eligible": float(np.mean([
-            row["oracle_policy_true_value_per_eligible"] for row in rows
-        ])),
-        "mean_regret_vs_oracle_per_eligible": float(np.mean([
-            row["regret_vs_oracle_per_eligible"] for row in rows
-        ])),
-        "mean_best_learner_policy_true_value_per_eligible": float(np.mean([
-            row["best_learner_policy_true_value_per_eligible"] for row in rows
-        ])),
-        "mean_learner_menu_regret_per_eligible": float(np.mean([
-            row["learner_menu_regret_per_eligible"] for row in rows
-        ])),
-        "mean_candidate_b_selection_penalty_per_eligible": float(np.mean([
-            row["candidate_b_selection_penalty_per_eligible"] for row in rows
-        ])),
-        "mean_selected_fraction": float(np.mean([row["selected_fraction"] for row in rows])),
-        "no_action_fraction": float(np.mean([
-            row["selected_policy"] == "no_action" for row in rows
-        ])),
-        "mean_harmful_treatment_fraction_selected": float(np.mean([
-            row["harmful_treatment_fraction_selected"] for row in rows
-        ])),
+        "mean_selected_policy_value_per_eligible": value_stats["mean"],
+        "selected_policy_value_sd": value_stats["sd"],
+        "selected_policy_value_mcse": value_stats["monte_carlo_standard_error"],
+        "selected_policy_value_two_sided_95_mc_interval": [
+            value_stats["two_sided_95_mc_lower"],
+            value_stats["two_sided_95_mc_upper"],
+        ],
+        "selected_policy_value_one_sided_95_mc_lower": (
+            value_stats["mean"]
+            - float(t.ppf(0.95, n - 1)) * value_stats["monte_carlo_standard_error"]
+        ),
+        "mean_oracle_policy_value_per_eligible": oracle_stats["mean"],
+        "oracle_policy_value_mc_summary": oracle_stats,
+        "mean_best_learner_policy_true_value_per_eligible": best_learner_stats["mean"],
+        "best_learner_policy_value_mc_summary": best_learner_stats,
+        "mean_regret_vs_oracle_per_eligible": regret_stats["mean"],
+        "regret_vs_oracle_mc_summary": regret_stats,
+        "mean_learner_menu_regret_per_eligible": menu_regret_stats["mean"],
+        "learner_menu_regret_mc_summary": menu_regret_stats,
+        "mean_candidate_b_selection_penalty_per_eligible": selection_penalty_stats["mean"],
+        "candidate_b_selection_penalty_mc_summary": selection_penalty_stats,
+        "selected_policy_counts": selected_policy_counts,
+        "selected_policy_selection_fractions": {
+            policy: float(count / n) for policy, count in selected_policy_counts.items()
+        },
+        "mean_selected_fraction": selected_fraction_stats["mean"],
+        "selected_fraction_mc_summary": selected_fraction_stats,
+        "no_action_count": int(no_action_count),
+        "no_action_fraction": float(no_action_count / n),
+        "no_action_fraction_exact_95_ci": [no_action_lower, no_action_upper],
+        "mean_harmful_treatment_fraction_selected": harmful_fraction_stats["mean"],
+        "harmful_treatment_fraction_mc_summary": harmful_fraction_stats,
     }
 
 
@@ -273,6 +352,34 @@ def aggregate_shard_reports(
         if len(scenario_ids) != 1 or scenario_ids[0] not in PRIMARY_SCENARIO_IDS:
             raise AssertionError("shard must contain exactly one registered primary scenario")
         scenario_id = scenario_ids[0]
+        design = report["design"]
+        expected_design = {
+            "root_seed": ROOT_SEED,
+            "replicates_per_scenario": REPLICATE_STOP,
+            "shard_size": SHARD_SIZE,
+            "policy_family": list(SUPPORTED_LEARNERS),
+            "outcome_horizon_months": 6,
+            "baseline_risk_design": "generic",
+            "treatment_value": 100.0,
+            "treatment_cost": 2.0,
+            "capacity_fraction": float(PRIMARY_CAPACITY_FRACTION),
+            "confidence_level": 0.95,
+            "seed_streams": {**STREAMS, "learner_random_state_base": LEARNER_STREAM_BASE},
+            "wild_bootstrap_draws": 0,
+        }
+        design_mismatches = {
+            key: {"expected": value, "actual": design.get(key)}
+            for key, value in expected_design.items()
+            if design.get(key) != value
+        }
+        if design_mismatches:
+            raise AssertionError(f"shard design differs from the frozen Gate 3 contract: {design_mismatches}")
+        if report.get("method_selected") is not True:
+            raise AssertionError("frozen Candidate B method was not recorded")
+        if report.get("frozen_candidate") != "candidate_b_conditional_moments":
+            raise AssertionError("frozen Candidate B identifier mismatch")
+        if report.get("exposed_former_locked_scenarios_used_as_stress_only") is not False:
+            raise AssertionError("formerly locked stress scenarios must not be generated in primary acceptance")
         start, last = report["design"]["replicate_indices"]
         stop = last + 1
         if start % SHARD_SIZE != 0 or stop != min(start + SHARD_SIZE, REPLICATE_STOP):
@@ -295,6 +402,16 @@ def aggregate_shard_reports(
             raise AssertionError("integrity report indicates formerly locked mechanism access")
         if report["integrity"]["wild_bootstrap_draws"] != 0:
             raise AssertionError("wild bootstrap draws must be zero")
+        if report["integrity"].get("replicate_units") != len(report.get("replicate_results", [])):
+            raise AssertionError("shard integrity replicate count does not match rows")
+        if report["integrity"].get("all_scenario_replicate_units_unique") is not True:
+            raise AssertionError("shard reports duplicate scenario/replicate units")
+        if report["integrity"].get("training_evaluation_customer_ids_disjoint") is not True:
+            raise AssertionError("shard integrity does not confirm train/evaluation disjointness")
+        if report["integrity"].get("all_oracle_columns_excluded_from_training") is not True:
+            raise AssertionError("shard integrity does not confirm oracle-column exclusion")
+        if report["integrity"].get("registered_validation_stress_scenarios_generated") is not False:
+            raise AssertionError("primary acceptance shard generated validation stress data")
 
         inputs = report["inputs"]
         runtime = _runtime_contract(report["runtime"])
@@ -388,25 +505,43 @@ def aggregate_shard_reports(
         lower = float(test["mean"]) - float(t.ppf(0.95, n - 1)) * float(
             test["monte_carlo_standard_error"]
         )
+        selected_fraction_stats = _continuous_summary([
+            row["selected_fraction"] for row in rows
+        ])
+        harmful_fraction_stats = _continuous_summary([
+            row["harmful_treatment_fraction_selected"] for row in rows
+        ])
+        regret_stats = _continuous_summary([
+            row["regret_vs_oracle_per_eligible"] for row in rows
+        ])
+        menu_regret_stats = _continuous_summary([
+            row["learner_menu_regret_per_eligible"] for row in rows
+        ])
+        selection_penalty_stats = _continuous_summary([
+            row["candidate_b_selection_penalty_per_eligible"] for row in rows
+        ])
+        no_action_count = sum(row["selected_policy"] == "no_action" for row in rows)
+        no_action_lower, no_action_upper = _exact_binomial_interval(no_action_count, n)
+        selected_policy_counts = {
+            policy: sum(row["selected_policy"] == policy for row in rows)
+            for policy in (*SUPPORTED_LEARNERS, "no_action")
+        }
         usefulness[scenario_id] = {
             **test,
             "one_sided_95_mc_lower": lower,
-            "mean_selected_fraction": float(np.mean([row["selected_fraction"] for row in rows])),
-            "no_action_fraction": float(np.mean([
-                row["selected_policy"] == "no_action" for row in rows
-            ])),
-            "mean_harmful_treatment_fraction_selected": float(np.mean([
-                row["harmful_treatment_fraction_selected"] for row in rows
-            ])),
-            "mean_regret_vs_oracle_per_eligible": float(np.mean([
-                row["regret_vs_oracle_per_eligible"] for row in rows
-            ])),
-            "mean_learner_menu_regret_per_eligible": float(np.mean([
-                row["learner_menu_regret_per_eligible"] for row in rows
-            ])),
-            "mean_candidate_b_selection_penalty_per_eligible": float(np.mean([
-                row["candidate_b_selection_penalty_per_eligible"] for row in rows
-            ])),
+            "selected_policy_value_two_sided_95_mc_interval": [
+                float(test["mean"]) - float(t.ppf(0.975, n - 1)) * float(test["monte_carlo_standard_error"]),
+                float(test["mean"]) + float(t.ppf(0.975, n - 1)) * float(test["monte_carlo_standard_error"]),
+            ],
+            "selected_policy_counts": selected_policy_counts,
+            "selected_fraction_mc_summary": selected_fraction_stats,
+            "no_action_count": int(no_action_count),
+            "no_action_fraction": float(no_action_count / n),
+            "no_action_fraction_exact_95_ci": [no_action_lower, no_action_upper],
+            "harmful_treatment_fraction_mc_summary": harmful_fraction_stats,
+            "regret_vs_oracle_mc_summary": regret_stats,
+            "learner_menu_regret_mc_summary": menu_regret_stats,
+            "candidate_b_selection_penalty_mc_summary": selection_penalty_stats,
         }
 
     inference_pass = bool(coverage_pass and false_action_pass and integrity_pass)

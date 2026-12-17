@@ -199,6 +199,9 @@ def test_aggregator_accepts_complete_9100_unit_synthetic_fixture():
                 "confirmatory": True,
                 "decision_grade": False,
                 "candidate": "candidate_b_conditional_moments_frozen_at_gate2_v2",
+                "method_selected": True,
+                "frozen_candidate": "candidate_b_conditional_moments",
+                "exposed_former_locked_scenarios_used_as_stress_only": False,
                 "candidate_selection_performed": False,
                 "hyperparameter_tuning_performed": False,
                 "gate2_acceptance_data_access": False,
@@ -213,6 +216,16 @@ def test_aggregator_accepts_complete_9100_unit_synthetic_fixture():
                     "replicate_indices": [start, stop - 1],
                     "root_seed": runner.ROOT_SEED,
                     "replicates_per_scenario": 1300,
+                    "shard_size": 100,
+                    "policy_family": list(SUPPORTED_LEARNERS),
+                    "outcome_horizon_months": 6,
+                    "baseline_risk_design": "generic",
+                    "treatment_value": 100.0,
+                    "treatment_cost": 2.0,
+                    "capacity_fraction": float(runner.PRIMARY_CAPACITY_FRACTION),
+                    "confidence_level": 0.95,
+                    "seed_streams": {**runner.STREAMS, "learner_random_state_base": runner.LEARNER_STREAM_BASE},
+                    "wild_bootstrap_draws": 0,
                 },
                 "inputs": {
                     "runner_module_sha256": "runner-hash",
@@ -227,6 +240,11 @@ def test_aggregator_accepts_complete_9100_unit_synthetic_fixture():
                     "scikit_learn": "1.5.2",
                 },
                 "integrity": {
+                    "replicate_units": len(rows),
+                    "all_scenario_replicate_units_unique": True,
+                    "training_evaluation_customer_ids_disjoint": True,
+                    "all_oracle_columns_excluded_from_training": True,
+                    "registered_validation_stress_scenarios_generated": False,
                     "blind_gate4_holdout_access": False,
                     "gate2_acceptance_data_access": False,
                     "acceptance_indices_accessed": True,
@@ -249,3 +267,12 @@ def test_aggregator_accepts_complete_9100_unit_synthetic_fixture():
     assert result["gate_results"]["policy_usefulness_all_four_mechanisms"] is False
     assert result["verdict"] == "CALIBRATED_BUT_NOT_DEMONSTRABLY_USEFUL"
     assert result["gate_results"]["policy_usefulness_positive_mechanism_count"] == 0
+    randomized_constant = result["scenario_summaries"]["dev_randomized_constant"]
+    assert randomized_constant["selected_policy_counts"]["no_action"] == 1300
+    assert randomized_constant["mean_learner_menu_regret_per_eligible"] == pytest.approx(0.05)
+    assert randomized_constant["mean_candidate_b_selection_penalty_per_eligible"] == pytest.approx(0.05)
+    assert len(randomized_constant["no_action_fraction_exact_95_ci"]) == 2
+    utility = result["policy_usefulness"]["dev_randomized_constant"]
+    assert utility["holm_adjusted_p_value"] == pytest.approx(1.0)
+    assert utility["positive_value_demonstrated"] is False
+    assert utility["no_action_fraction"] == pytest.approx(1.0)

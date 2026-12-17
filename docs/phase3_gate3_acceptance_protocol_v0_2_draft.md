@@ -103,9 +103,9 @@ This is a synthetic usefulness statement conditional on the fixed Phase 1 popula
 
 ## 7. Precision and reporting
 
-- Report exact binomial counts/rates and adjusted one-sided confidence limits per mechanism.
-- For continuous policy-value/regret metrics, report replicate mean, SD, Monte Carlo SE, and adjusted confidence intervals.
-- Report abstention and selection fractions with exact binomial intervals.
+- Report exact binomial counts/rates and familywise-adjusted one-sided Clopper–Pearson limits for the seven coverage and three false-action components.
+- For continuous policy-value, regret-decomposition, customer-selection-fraction, and harmful-treatment-fraction metrics, report replicate mean, SD, Monte Carlo SE, and ordinary two-sided 95% Monte Carlo t intervals. For selected-policy net value, also report the ordinary one-sided 95% Monte Carlo lower bound. Holm-adjusted p-values—not these unadjusted intervals—govern the four familywise usefulness claims.
+- Report selected-policy counts by learner. Report the replicate-level no-action/any-action rate with exact two-sided 95% Clopper–Pearson intervals. The customer-level selected fraction is a continuous replicate-level metric and must not be pooled as if all repeated customer rows were independent binomial trials.
 - Report learner-menu regret separately from Candidate B's selection penalty.
 - Include all input hashes, scenario registry version, source commit, seed manifests, environment, runtime, artifact digests, and evidence-boundary fields.
 - The 100-replicate pilot is exploratory. Its point estimates must not be used to change Candidate B or tune acceptance thresholds.

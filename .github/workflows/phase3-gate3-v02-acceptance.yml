@@ -293,7 +293,22 @@ jobs:
               lines.append(f"| {scenario} | {coverage} | {lower} | {'PASS' if item['coverage_pass'] else 'FAIL'} | {false_count} | {false_upper} | {false_status} |")
           lines.extend([
               "",
-              "Policy usefulness is a separate synthetic-only axis. No result authorizes real-customer targeting or production use.",
+              "## Policy usefulness (separate synthetic-only axis)",
+              "",
+              "| Mechanism | Mean selected net value | One-sided 95% MC lower | Holm-adjusted p | Positive value | No-action rate (exact 95% CI) |",
+              "|---|---:|---:|---:|---|---:|",
+          ])
+          for scenario, item in report["policy_usefulness"].items():
+              no_action_ci = item["no_action_fraction_exact_95_ci"]
+              lines.append(
+                  f"| {scenario} | {item['mean']:.6f} | {item['one_sided_95_mc_lower']:.6f} | "
+                  f"{item['holm_adjusted_p_value']:.6g} | "
+                  f"{'YES' if item['positive_value_demonstrated'] else 'NO'} | "
+                  f"{item['no_action_fraction']:.2%} [{no_action_ci[0]:.2%}, {no_action_ci[1]:.2%}] |"
+              )
+          lines.extend([
+              "",
+              "No result authorizes real-customer targeting or production use.",
           ])
           Path("reports/phase3/gate3_acceptance/summary.md").write_text("\n".join(lines) + "\n")
           print("\n".join(lines))
