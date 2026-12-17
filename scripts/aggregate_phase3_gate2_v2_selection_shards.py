@@ -31,7 +31,7 @@ def _normalized_runtime(runtime: dict) -> dict:
     platform_value = normalized.get("platform")
     if isinstance(platform_value, str):
         normalized["platform"] = re.sub(
-            r"^(Linux)-\\d+(?:\\.\\d+)*-\\d+-azure-", r"\\1-", platform_value
+            r"^(Linux)-\d+(?:\.\d+)*-\d+-azure-", r"\1-", platform_value
         )
     return normalized
 
