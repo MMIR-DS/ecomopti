@@ -14,7 +14,6 @@ from ecomopti.phase3.research.gate3_protocol_v1 import (
     GENERATION_STREAM,
     REPLICATE_START,
     REPLICATE_STOP,
-    ROOT_SEED,
     SCENARIOS,
     assignment_diagnostics,
     derive_gate3_seed,
