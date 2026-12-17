@@ -109,6 +109,19 @@ def aggregate_shard_reports(
                 raise AssertionError("shards have different reproducibility-relevant runtime environments")
 
         shard_rows = report.get("replicate_results", [])
+        shard_integrity = report.get("integrity", {})
+        if shard_integrity.get("replicate_units") != len(shard_rows):
+            raise AssertionError("shard integrity replicate count does not match its rows")
+        if not shard_integrity.get("all_units_unique"):
+            raise AssertionError("shard reports duplicate mechanism/replicate units")
+        if not shard_integrity.get("training_evaluation_customers_disjoint"):
+            raise AssertionError("shard training/evaluation customer disjointness flag failed")
+        if not shard_integrity.get("acceptance_indices_accessed") or shard_integrity.get("locked_mechanisms_accessed"):
+            raise AssertionError("shard integrity acceptance/locked boundary flags failed")
+        if shard_integrity.get("validation_generated") or shard_integrity.get("locked_test_generated"):
+            raise AssertionError("shard integrity validation/locked data flags failed")
+        if shard_integrity.get("oracle_training_leakage"):
+            raise AssertionError("shard integrity reports oracle training leakage")
         if len(shard_rows) != stop - start:
             raise AssertionError("acceptance shard row count does not match its declared replicate range")
         for row in shard_rows:
