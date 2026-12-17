@@ -276,3 +276,39 @@ def test_aggregator_accepts_complete_9100_unit_synthetic_fixture():
     assert utility["holm_adjusted_p_value"] == pytest.approx(1.0)
     assert utility["positive_value_demonstrated"] is False
     assert utility["no_action_fraction"] == pytest.approx(1.0)
+
+
+
+def test_runtime_contract_normalizes_linux_kernel_and_threadpool_order():
+    from scripts.aggregate_phase3_gate3_acceptance_shards import _runtime_contract
+
+    runtime = {
+        "python": "3.11.18",
+        "numpy": "1.26.4",
+        "pandas": "2.2.3",
+        "scipy": "1.13.1",
+        "scikit_learn": "1.5.2",
+        "platform": "Linux-6.8.0-1024-azure-x86_64-with-glibc2.35",
+        "threadpools": [
+            {
+                "user_api": "openmp",
+                "internal_api": "openmp",
+                "version": "2021.10.0",
+                "architecture": "SkylakeX",
+                "num_threads": 1,
+                "threading_layer": "gnu",
+            },
+            {
+                "user_api": "blas",
+                "internal_api": "openblas",
+                "version": "0.3.27",
+                "architecture": "Haswell",
+                "num_threads": 1,
+                "threading_layer": "pthreads",
+            },
+        ],
+    }
+    result = _runtime_contract(runtime)
+    assert result["platform"] == "Linux-x86_64-with-glibc2.35"
+    assert result["blas_openmp"][0][0] == "blas"
+    assert result["blas_openmp"][1][0] == "openmp"

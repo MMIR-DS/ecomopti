@@ -75,8 +75,8 @@ def expected_shards() -> set[tuple[str, int]]:
 
 def _runtime_contract(runtime: dict) -> dict:
     platform_value = re.sub(
-        r"^(Linux)-\\d+(?:\\.\\d+)*-\\d+-azure-",
-        r"\\1-",
+        r"^(Linux)-\d+(?:\.\d+)*-\d+-azure-",
+        r"\1-",
         str(runtime.get("platform", "")),
     )
     pools = [
