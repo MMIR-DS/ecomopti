@@ -222,6 +222,7 @@ def aggregate_shard_reports(
         "acceptance_indices_accessed": True,
         "locked_mechanisms_accessed": False,
         "oracle_training_leakage": False,
+        "real_customer_targeting_authorized": False,
         "design": design,
         "scenario_summaries": scenario_summaries,
         "candidate_screen_summary": candidate_screen_summary,
