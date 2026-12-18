@@ -57,7 +57,7 @@ A defensible numerical replicate count for policy value cannot yet be calculated
 
 For the three positive-effect cells, use a conservative one-sided family-wise planning allocation of alpha=0.05/3 and target 90% power to detect the predeclared `delta_min` against exact no-action. A normal-approximation planning expression is:
 
-`n_policy = ceil(((z_(1-alpha/3) + z_0.90) * sigma_dev / delta_min)^2)`.
+`n_policy = ceil(((z_(1-0.05/3) + z_0.90) * sigma_dev / delta_min)^2)`.
 
 The final per-cell replicate count must be at least:
 
