@@ -7,13 +7,13 @@ EcomOpti is a research and engineering prototype built around the public Telco c
 | Phase | Scope | Current status |
 |---|---|---|
 | 1 | Data preparation, leakage controls, and splits | Implemented; covered by unit and integration tests |
-| 2 | Snapshot churn classification, exploratory Cox/RSF survival, synthetic prediction/survival validation | Implemented, numerically reviewed, and CI-verified on the feature branch |
-| 3 | Causal/uplift research and Version A engineering bridge | **NO-GO for decision-grade targeting; synthetic Phase 3 → Phase 4 integration verified separately** |
+| 2 | Snapshot churn classification, exploratory Cox/RSF survival, synthetic prediction/survival validation | Implemented; main-branch integration workflow verified; scientific limits documented |
+| 3 | Causal/uplift research and Version A engineering bridge | **Final Gate 3 v0.2.1: calibrated with partial synthetic usefulness evidence; real-customer use NO-GO** |
 | 4 | Six-month synthetic economic optimization | Known-truth benchmark plus estimated-input ILP experiment pass CI; **not decision-grade** |
 | 5 | Unified API | v1 analytics, risk-priority, synthetic-benefit, and budget-sensitivity job endpoints implemented and CI-verified |
 | 6 | Interactive dashboard | Two-mode dashboard with editable costs, budget-sensitivity curves, job polling, and evidence labels implemented and CI-verified |
 
-Phase 3's NO-GO is scoped to the tested estimator/policy procedures and available semi-synthetic evidence. It is not a general rejection of uplift modeling. Do not use Phase 3 outputs to select real customers.
+Phase 3 is complete at Gate 3 v0.2.1. Inference-robustness criteria passed on the registered synthetic family, while positive synthetic policy usefulness was demonstrated in only two of four positive-effect mechanisms. This is not a real-world validation or deployment approval; do not use Phase 3 outputs to select real customers. Gate 4 was cancelled by the project owner; Gate 5 was not a formal Phase 3 gate.
 
 ## Scientific and business boundaries
 
@@ -26,31 +26,44 @@ Phase 3's NO-GO is scoped to the tested estimator/policy procedures and availabl
 - The known-truth Phase 4 path compares a risk-only baseline, greedy approximation, random feasible allocations, and an exact ILP synthetic-truth oracle. Version A's estimated-input ILP is an exact optimum conditional on estimated values, not an oracle.
 - The oracle is not a deployable policy. The tested Phase 4 output is always marked `decision_grade: false` and `phase3_policy_status: NO_GO`.
 - Synthetic value units are not currency, revenue, profit, CLV, or ROI.
-- No deployable customer-targeting list, CRM export, or campaign launch is supported. The Phase 4 CLI does write local diagnostic selection CSVs keyed by the public dataset's `customerID`; these are synthetic evaluation artifacts, not valid targeting instructions. The API and dashboard expose aggregate metrics only.
+- No deployable customer-targeting list, CRM export, or campaign launch is supported. The Phase 4 CLI writes local diagnostic selection CSVs keyed by the public dataset's `customerID`; these are synthetic evaluation artifacts, not valid targeting instructions. The dashboard presents aggregate summaries. The API also exposes a local-only snapshot analytics endpoint that returns public-dataset customer IDs with snapshot churn probabilities; this is descriptive risk analytics, not a treatment-effect or targeting recommendation.
 
-See [survival-data limitations](docs/survival_data_limitations.md), [Phase 4 input contract](docs/phase4_input_contract.md), and the [Phase 3 research status and evidence](#phase-3-research-status).
+See [survival-data limitations](docs/survival_data_limitations.md), [Phase 4 input contract](docs/phase4_input_contract.md), and the [Phase 3 research status and evidence](#phase-3-final-research-outcome).
 
-## Phase 3 research status
+## Phase 3 final research outcome
 
-**Current verdict: NO-GO for decision-grade targeting.** The original S-Learner / lower-confidence-bound (LCB) policy-selection procedure did not establish reliable superiority over its risk-priority comparator. Subsequent exploratory work expanded the research infrastructure to S-, T-, X-, R-, and DR-Learners, multiple semi-synthetic effect scenarios, and repeated seed combinations. It did not identify a reliable learner/policy suitable for real-customer decisions.
+**Final Gate 3 verdict: CALIBRATED WITH PARTIAL SYNTHETIC USEFULNESS EVIDENCE.** Phase 3 is closed at Gate 3 v0.2.1. Gate 4 was cancelled by the project owner; Gate 5 was not a formal Phase 3 gate. No further synthetic confirmation gate is part of this project scope.
 
-The expanded exploratory pilot used 32 benchmark replicates across eight scenarios, conditional on the same Phase 1 Telco customer rows. It varied parameter and assignment/outcome seeds while holding the model seed fixed. These are conditional Monte Carlo experiments, not independent-population validation, population confidence intervals, or formal confirmatory tests.
+### Inference robustness
 
-Key observations from [exploratory pilot run #9](https://github.com/MMIR-DS/ecomopti/actions/runs/48735823240):
+The frozen Candidate B acceptance study passed all three registered integrity/robustness components:
 
-- Under the exact-null scenario, the true treatment effect is zero. S-Learner predicted little effect variation and selected no customers at the 10% capacity setting. T-, X-, R-, and DR-Learners produced apparent effect variation and selected customers despite the null; their simulated policy value was negative.
-- Across heterogeneous, sparse, risk-orthogonalized, mixed benefit/harm, and mechanism-shift scenarios, no learner consistently established safe and reliable policy value. No-action was at least as good as most learned policies in six of eight scenarios.
-- The risk-only comparator in this pilot was trained on historical churn labels from training data; it did not use the synthetic oracle baseline risk as a deployable predictor.
-- Lower CATE prediction error alone did not establish good customer ranking or useful policy value. No learner winner was selected.
+- **G3-A coverage:** all seven registered identified synthetic mechanisms passed their simultaneous coverage guardrails.
+- **G3-B exact-null control:** all three registered exact-null mechanisms passed their false-action guardrails.
+- **G3-C integrity:** all 91 shards and 9,100 mechanism/replicate units passed provenance, uniqueness, split-separation, and evidence-boundary checks.
 
-The pilot remains exploratory. Its four replicates per scenario are descriptive summaries, not confidence intervals. Because the same customer covariate population is reused, the results do not establish external-population generalization, real campaign effectiveness, or formal false-positive rate/power. The parameter-seed distribution and economic assumptions are exploratory, not a frozen confirmatory protocol. No acceptance thresholds were relaxed or used to manufacture a GO.
+The frozen acceptance thresholds were at least 1,197/1,300 coverage successes per primary mechanism and no more than 48/1,300 false actions per exact-null mechanism. The acceptance run was [GitHub Actions run 50094843644](https://github.com/MMIR-DS/ecomopti/actions/runs/50094843644), using source commit `7dbd09ee08978692d5455dd32386626c0fe88974`. The [frozen protocol](docs/phase3_gate3_acceptance_protocol_v0_2_1.md) and its [metadata errata](docs/phase3_gate3_acceptance_v0_2_1_errata.md) must be read together; do not edit the frozen study files or reinterpret stale metadata as execution inputs.
 
-The current decision is to **close this line of Phase 3 investigation at NO-GO for deployment and prioritize the engineering portfolio**. Retain the generators, five meta-learners, benchmark runner, diagnostics, reports, and reproducibility workflows as research infrastructure. The original Phase 1 test split was evaluated four times across actual exploratory pilot runs and is now explicitly contaminated; the benchmark runner evaluates validation only. Do not use the historical test metrics for tuning, confirmatory inference, or a GO decision, and do not promote a learner to deployment. Any future causal-targeting study should be treated as a new research phase, with a materially justified design and preregistered evaluation protocol before confirmatory runs; real treatment-outcome data would materially strengthen the evidence.
+### Synthetic policy usefulness — separate result
 
-- [Expanded OC pilot v0.3](https://github.com/MMIR-DS/ecomopti/actions/runs/48626065238).
-- [Nested cross-fit sensitivity v0.1](https://github.com/MMIR-DS/ecomopti/actions/runs/48633689444).
-- [32-replicate, five-meta-learner exploratory pilot #9](https://github.com/MMIR-DS/ecomopti/actions/runs/48735823240) — artifact SHA-256: `d2d1711aabb1e6da9674e098bcef294ff7788ee6a0877967db26aac857384d13` (artifact retained until 25 December 2026).
+Positive selected synthetic policy value was demonstrated in **2 of 4** positive-effect mechanisms:
 
+| Mechanism | Mean selected true net value | One-sided MC lower bound | Holm-adjusted p-value | No-action rate | Positive value |
+|---|---:|---:|---:|---:|---|
+| Observed constant | 0.018184 | 0.015568 | 9.06e-29 | 90.69% | Yes |
+| Observed smooth | -0.003198 | -0.004648 | 1.000 | 96.92% | No |
+| Randomized constant | 0.019657 | 0.016945 | 6.54e-31 | 90.08% | Yes |
+| Randomized smooth | -0.000946 | -0.001869 | 1.000 | 96.92% | No |
+
+Candidate B's high abstention and the two smooth-effect failures are substantive limitations. Do not describe the estimator as broadly effective or useful for customer targeting.
+
+### Interpretation boundary
+
+All findings are conditional on the fixed Phase 1 covariate population and registered synthetic mechanisms. They do not establish new-population generalization, real-customer causal identification, actual campaign effectiveness, ROI, or production readiness. Real-customer targeting and production use remain **NO-GO**.
+
+Earlier multi-learner exploratory pilots remain historical research evidence, not the final Gate 3 acceptance study. The Phase 3 → Phase 4 Version A workflow remains a synthetic engineering integration experiment; its estimated-input ILP is optimal only conditional on estimated inputs and is not an oracle.
+
+For a concise final record, see [Phase 3 Gate 3 final outcome](docs/phase3_gate3_final_outcome_v0_2_1.md).
 ## Architecture
 
 ```text
@@ -90,10 +103,10 @@ The artifact-independent unit suite is tested on Python 3.9 and 3.11. The full P
 python -m venv .venv
 # Activate the environment using your operating system's instructions.
 python -m pip install --upgrade pip
-python -m pip install -e ".[phase2,phase3,phase5,phase6,dev]"
+python -m pip install -e ".[phase2,phase5,phase6,dev]"
 ```
 
-The repository-root `requirements.txt` is the canonical pinned manifest for shared core dependencies. The installable package exposes explicit `phase2`, `phase3`, `phase5`, and `phase6` extras; the `all` extra includes every optional runtime. Per-phase `requirements-dev.txt` files include the shared pinned development toolchain. Phase 2's LightGBM dependency remains required, with no fallback to another estimator. See [dataset provenance and redistribution notice](DATA_NOTICE.md). The raw Telco CSV is intentionally excluded from built wheels and source distributions until its data-specific redistribution terms are confirmed; obtain the source data separately and verify the documented SHA-256 before running Phase 1.
+The repository-root `requirements.txt` is the canonical pinned manifest for shared core dependencies. The installable package exposes `phase2`, `phase5`, and `phase6` runtime extras; there is no `phase3` extra. The `all` extra includes every optional runtime. Per-phase `requirements-dev.txt` files include the shared pinned development toolchain. Phase 2's LightGBM dependency remains required, with no fallback to another estimator. See [dataset provenance and redistribution notice](DATA_NOTICE.md). The raw Telco CSV is intentionally excluded from built wheels and source distributions until its data-specific redistribution terms are confirmed; obtain the source data separately and verify the documented SHA-256 before running Phase 1.
 
 ## Run individual phases
 
@@ -181,21 +194,21 @@ Both services bind to loopback. The API rejects non-loopback clients and the das
 
 ## CI and verification
 
-The post-merge main-branch CI run [#699](https://github.com/MMIR-DS/ecomopti/actions/runs/48895006258) passed on commit `120c8f5afb71435f581bb304edd4f786934c8ac8`. All six jobs completed successfully:
+The latest verified main-branch integration run is [EcomOpti CI #1222](https://github.com/MMIR-DS/ecomopti/actions/runs/50165244054) on commit `1058fcf2da17890b82dad06b8fab598c31d724f8`. All seven jobs passed:
 
-- Core unit tests: 129 passed on each of Python 3.9 and Python 3.11.
-- Configured core coverage subset: 81.21% (this is not whole-repository coverage).
-- Phase 5 API tests: 21 passed.
-- Phase 6 dashboard tests: 33 passed.
-- Phase 1 → Phase 2 → Phase 4 integration passed.
-- Phase 3 → Phase 4 Version A integration passed.
-- The runtime dependency audit reported no known vulnerabilities in the audited manifests.
+- Artifact-independent core tests: 289 passed on Python 3.9 and 289 on Python 3.11.
+- Configured core coverage subset: 83.75% (not whole-repository coverage).
+- Phase 5 API safety/lifecycle tests: 24 passed.
+- Phase 6 dashboard contract tests: 37 passed.
+- Phase 1 → Phase 2 artifact integration and Phase 3 → Phase 4 synthetic engineering integration passed.
+- Packaging and optional-dependency smoke test passed.
+- Runtime dependency audit reported no known vulnerabilities in the manifests it audited.
 
-The six CI jobs verify the declared software contracts and synthetic workflows on this commit. They do not establish causal validity, real campaign impact, production readiness, or external security validation. Lint/format checks are selective rather than repository-wide; Phase 5 and Phase 6 tests are reported separately from the configured core coverage subset.
+These checks verify the declared software contracts and synthetic workflows on this commit. They do not establish causal validity, real campaign impact, production readiness, or external security validation. Lint/format checks are selective rather than repository-wide; Phase 5 and Phase 6 tests are reported separately from the configured core coverage subset. The detailed branch-protection rules were not independently readable, so required status-check enforcement is not claimed.
 
-The Phase 5 v1 API is mounted under `/v1`, including `GET /v1/health/live` and `GET /v1/health/ready`. The unversioned `/health/live` and `/health/ready` routes remain as legacy Phase 4 API compatibility endpoints; their readiness check is narrower and should not be confused with v1 readiness.
+The Phase 5 v1 API is mounted under `/v1`, including `GET /v1/health/live` and `GET /v1/health/ready`. The unversioned `/health/live` and `/health/ready` routes remain legacy Phase 4 compatibility endpoints; their readiness check is narrower and should not be confused with v1 readiness.
 
-The current Phase 3 findings are summarized in the [canonical exploratory pilot report](docs/phase3_pilot_report.md), with immutable run/commit/digest references in the [evidence provenance record](docs/phase3_evidence_provenance.md). Both supersede earlier summaries whose run metadata does not match the latest pilot.
+The final Gate 3 outcome is summarized in [Phase 3 Gate 3 final outcome](docs/phase3_gate3_final_outcome_v0_2_1.md). The frozen protocol and [metadata errata](docs/phase3_gate3_acceptance_v0_2_1_errata.md) preserve the exact study provenance and interpretation boundaries.
 
 ## Not supported
 
