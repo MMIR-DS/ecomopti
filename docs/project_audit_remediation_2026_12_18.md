@@ -48,3 +48,29 @@ No model retraining, statistical re-analysis, new DGP, Gate 4 holdout, Gate 5 wo
 ## Change and verification log
 
 This checklist is a remediation plan tied to the audited baseline. Update the status only after the relevant branch/PR check or repository setting has been inspected.
+
+## Execution record — 18 December 2026
+
+### Documentation remediation branch
+
+- Opened draft PR [#69](https://github.com/MMIR-DS/ecomopti/pull/69) from `audit/project-remediation-2026-12-18` into `main`.
+- Updated root README: final Gate 3 outcome, API endpoint disclosure, valid install extras, and current main CI evidence.
+- Updated Phase 3 README: final Gate 3 status, Gate 4 cancellation, Gate 5 correction, and historical pilot distinction.
+- Added [Gate 3 final outcome v0.2.1](phase3_gate3_final_outcome_v0_2_1.md).
+- Added this audit checklist.
+- The latest PR #69 CI run [50254054657](https://github.com/MMIR-DS/ecomopti/actions/runs/50254054657) was still running its Phase 1→Phase 2 integration job at the time of this update; the other six jobs had passed. Do not treat the PR as fully verified until that final job completes.
+
+### Pull-request hygiene completed
+
+Closed without merging; all branches and commits were preserved:
+
+- **Cancelled Gate 4:** #68.
+- **Superseded/integrated Gate 2/Gate 3 stack:** #62, #63, #64, #65. The final stack is present on main through PR #66; these intermediate PRs were closed as superseded, not marked merged.
+- **Out-of-scope historical Phase 3 drafts:** #50, #51, #53, #54, #55, #56, #57, #58.
+- **Python 3.9-incompatible pytest 9.0.3 updates:** #38, #41, #60, #67. The shared pinned pytest 8.4.2 toolchain remains unchanged.
+
+Seven unrelated Dependabot PRs remain open for separate compatibility review: #34, #35, #36, #37, #40, #48, and #61. No broad dependency upgrades were accepted.
+
+### Notion status
+
+The existing Notion remediation plan still contains the historical Gate 4 proposal. No Notion write has been made; the append-only correction is awaiting explicit owner approval.
