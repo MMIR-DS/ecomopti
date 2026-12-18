@@ -18,7 +18,7 @@ EcomOpti is a credible research-and-engineering portfolio prototype, not a valid
 | P0 | README says API/dashboard expose aggregate metrics only | Disclose the local-only customer-level snapshot churn-candidates endpoint and distinguish it from treatment targeting | Compare README with Phase 5 API contract/route |
 | P1 | README lists a nonexistent `phase3` install extra | Remove the extra from installation command and package-extra description | Validate command against `pyproject.toml` |
 | P1 | README CI evidence points to stale run/commit | Replace with main CI run #1222 and accurate job/test/coverage counts | Cross-check GitHub Actions run |
-| P1 | Phase 3 historical gates and cancelled Gate 4 remain in Notion plan | Prepare append-only decision record: Gate 3 final; Gate 4 cancelled; Gate 5 never formal; PR #68 retained as closed historical draft | Await owner approval for Notion update |
+| P1 | Phase 3 historical gates and cancelled Gate 4 remain in Notion plan | Append the approved decision record to the existing Notion plan: Gate 3 final; Gate 4 cancelled; Gate 5 never formal; PR #68 retained as closed historical draft | Completed and subsequently verified; a dated correction records PR #69's final CI result |
 | P1 | Open PR backlog contains already-integrated or superseded Phase 3 work | Close superseded PRs with explicit reason; preserve branches and commit history | Re-query open PRs after closure |
 | P1 | pytest 9.0.3 Dependabot updates conflict with Python 3.9 support | Reject pytest 9.0.3 PRs; retain pytest 8.4.2 until Python 3.9 support is intentionally retired or a compatible matrix is adopted | PR CI failure and declared Python matrix |
 | P2 | Dataset redistribution rights are not established | Keep CSV out of built distributions; confirm source-specific terms before further redistribution | Legal/provenance review |
@@ -37,7 +37,7 @@ EcomOpti is a credible research-and-engineering portfolio prototype, not a valid
 
 - Close PR #68 as cancelled by the project owner; preserve its branch and commits, do not merge.
 - Close PRs #62–#65 as superseded/integrated through PR #66; do not label them individually merged.
-- Close stale exploratory Phase 3 PRs #50–#58 and #51 as out of scope after Gate 3 closure; preserve branches and discussion.
+- Close stale exploratory Phase 3 PRs #50, #51, and #53–#58 as out of scope after Gate 3 closure; preserve branches and discussion. PR #52 was already merged and is not part of this closure list.
 - Close pytest 9.0.3 PRs #38, #41, #60, and #67 as incompatible with the current Python 3.9 support matrix.
 - Leave unrelated Black, wheel, and setuptools Dependabot updates open for separate compatibility review.
 
@@ -58,7 +58,7 @@ This checklist is a remediation plan tied to the audited baseline. Update the st
 - Updated Phase 3 README: final Gate 3 status, Gate 4 cancellation, Gate 5 correction, and historical pilot distinction.
 - Added [Gate 3 final outcome v0.2.1](phase3_gate3_final_outcome_v0_2_1.md).
 - Added this audit checklist.
-- The latest PR #69 CI run [50254054657](https://github.com/MMIR-DS/ecomopti/actions/runs/50254054657) was still running its Phase 1→Phase 2 integration job at the time of this update; the other six jobs had passed. Do not treat the PR as fully verified until that final job completes.
+- The subsequent PR #69 CI run [50254571911](https://github.com/MMIR-DS/ecomopti/actions/runs/50254571911) completed successfully on head commit `a6d44be32e7e8ff7557f5d0884a45b1202b0bdc2`; all seven jobs passed. This supersedes the earlier partial-run status.
 
 ### Pull-request hygiene completed
 
@@ -73,4 +73,4 @@ Seven unrelated Dependabot PRs remain open for separate compatibility review: #3
 
 ### Notion status
 
-The existing Notion remediation plan still contains the historical Gate 4 proposal. No Notion write has been made; the append-only correction is awaiting explicit owner approval.
+The existing Notion remediation plan was updated through an authorized append-only write. A subsequent dated verification correction records PR #69 head `a6d44be32e7e8ff7557f5d0884a45b1202b0bdc2`, successful CI run `50254571911` (all seven jobs passed), and the fact that PR #69 remains open, draft, and unmerged.
