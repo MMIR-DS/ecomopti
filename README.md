@@ -28,7 +28,7 @@ Phase 3 is complete at Gate 3 v0.2.1. Inference-robustness criteria passed on th
 - Synthetic value units are not currency, revenue, profit, CLV, or ROI.
 - No deployable customer-targeting list, CRM export, or campaign launch is supported. The Phase 4 CLI writes local diagnostic selection CSVs keyed by the public dataset's `customerID`; these are synthetic evaluation artifacts, not valid targeting instructions. The dashboard presents aggregate summaries. The API also exposes a local-only snapshot analytics endpoint that returns public-dataset customer IDs with snapshot churn probabilities; this is descriptive risk analytics, not a treatment-effect or targeting recommendation.
 
-See [survival-data limitations](docs/survival_data_limitations.md), [Phase 4 input contract](docs/phase4_input_contract.md), and the [Phase 3 research status and evidence](#phase-3-research-status).
+See [survival-data limitations](docs/survival_data_limitations.md), [Phase 4 input contract](docs/phase4_input_contract.md), and the [Phase 3 research status and evidence](#phase-3-final-research-outcome).
 
 ## Phase 3 final research outcome
 
