@@ -209,6 +209,7 @@ These checks verify the declared software contracts and synthetic workflows on t
 The Phase 5 v1 API is mounted under `/v1`, including `GET /v1/health/live` and `GET /v1/health/ready`. The unversioned `/health/live` and `/health/ready` routes remain legacy Phase 4 compatibility endpoints; their readiness check is narrower and should not be confused with v1 readiness.
 
 The final Gate 3 outcome is summarized in [Phase 3 Gate 3 final outcome](docs/phase3_gate3_final_outcome_v0_2_1.md). The frozen protocol and [metadata errata](docs/phase3_gate3_acceptance_v0_2_1_errata.md) preserve the exact study provenance and interpretation boundaries.
+
 ## Not supported
 
 - Production or public-network deployment.
