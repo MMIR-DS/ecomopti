@@ -2,10 +2,6 @@
 
 # Phase 3 — Causal/Uplift Research Infrastructure
 
-> **Holdout warning:** the original Phase 1 test split was evaluated in four actual exploratory pilot runs. It is contaminated and is not a clean holdout. The current benchmark runner evaluates validation only; historical test metrics are retained as descriptive evidence and cannot support confirmatory claims.
-
-# Phase 3 — Causal/Uplift Research Infrastructure
-
 **Final Phase 3 status: CLOSED at Gate 3 v0.2.1 — CALIBRATED WITH PARTIAL SYNTHETIC USEFULNESS EVIDENCE.** The inference-robustness acceptance criteria passed on the registered synthetic family. Positive selected synthetic policy value was demonstrated in only two of four positive-effect mechanisms. Real-customer targeting and production use remain **NO-GO**.
 
 The project owner cancelled Gate 4. Gate 5 was not a formal Phase 3 gate. No further synthetic confirmation gate is part of the project scope. This closure does not mean that real-world causal readiness was achieved; the separate real-world research readiness status remains **NO-GO / NOT EVALUABLE**.
