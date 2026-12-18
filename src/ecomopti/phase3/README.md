@@ -2,9 +2,25 @@
 
 # Phase 3 — Causal/Uplift Research Infrastructure
 
-**Status: NO-GO for decision-grade customer targeting.**
+> **Holdout warning:** the original Phase 1 test split was evaluated in four actual exploratory pilot runs. It is contaminated and is not a clean holdout. The current benchmark runner evaluates validation only; historical test metrics are retained as descriptive evidence and cannot support confirmatory claims.
 
-Phase 3 is retained as an exploratory research and engineering component. The current evidence does not justify using its estimated treatment effects to select real customers, launch retention campaigns, or claim incremental business impact. This is a scoped conclusion about the tested estimator/policy procedures and available semi-synthetic evidence, not a general rejection of uplift modeling.
+# Phase 3 — Causal/Uplift Research Infrastructure
+
+**Final Phase 3 status: CLOSED at Gate 3 v0.2.1 — CALIBRATED WITH PARTIAL SYNTHETIC USEFULNESS EVIDENCE.** The inference-robustness acceptance criteria passed on the registered synthetic family. Positive selected synthetic policy value was demonstrated in only two of four positive-effect mechanisms. Real-customer targeting and production use remain **NO-GO**.
+
+The project owner cancelled Gate 4. Gate 5 was not a formal Phase 3 gate. No further synthetic confirmation gate is part of the project scope. This closure does not mean that real-world causal readiness was achieved; the separate real-world research readiness status remains **NO-GO / NOT EVALUABLE**.
+
+## Final Gate 3 v0.2.1 evidence
+
+- **G3-A coverage: PASS** across all seven registered identified synthetic mechanisms.
+- **G3-B exact-null false-action control: PASS** across all three registered null mechanisms.
+- **G3-C provenance and execution integrity: PASS** across 91 shards and 9,100 unique mechanism/replicate units.
+- **Policy usefulness: PARTIAL.** Positive selected synthetic value in observed-constant and randomized-constant mechanisms; not demonstrated in observed-smooth or randomized-smooth mechanisms.
+- Candidate B abstained in approximately 90–97% of positive-effect replicates.
+
+The frozen acceptance study is [GitHub Actions run 50094843644](https://github.com/MMIR-DS/ecomopti/actions/runs/50094843644), source commit `7dbd09ee08978692d5455dd32386626c0fe88974`. Read the [frozen protocol](../../../docs/phase3_gate3_acceptance_protocol_v0_2_1.md) with its [metadata errata](../../../docs/phase3_gate3_acceptance_v0_2_1_errata.md). The detailed [final outcome record](../../../docs/phase3_gate3_final_outcome_v0_2_1.md) separates inference robustness from policy usefulness.
+
+All findings are conditional on the fixed Phase 1 covariate population and registered synthetic mechanisms. They do not establish new-population generalization, real-customer causal identification, actual campaign effectiveness, ROI, or production readiness.
 
 ## Supported implementation
 
@@ -27,7 +43,7 @@ PYTHONPATH=src python scripts/run_phase3_exploratory_pilot.py
 
 The runner uses a fixed exploratory configuration. It does not tune hyperparameters, select a winner, or establish a confirmatory GO/NO-GO gate.
 
-## Latest exploratory evidence
+## Historical exploratory learner pilot (not the final Gate 3 acceptance study)
 
 The 11 December 2026 pilot completed 32 benchmark replicates across eight scenarios using the same Phase 1 customer rows. It varied two DGP parameter seeds and two assignment/outcome seeds per scenario while holding the model seed fixed.
 
